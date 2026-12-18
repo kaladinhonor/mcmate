@@ -527,6 +527,7 @@ test('K8: real icacls on a temp file - the inherited entries are gone and this p
   const me = /S-1-5-[0-9-]+/.exec(spawnSync(whoamiExe, ['/user', '/fo', 'csv', '/nh'], { encoding: 'utf8', windowsHide: true }).stdout ?? '')?.[0]
   assert.ok(me, 'whoami /user gives this process its SID')
   const alias = { SY: 'S-1-5-18', BA: 'S-1-5-32-544' } // SDDL writes these two well-known SIDs short
+  // and the built-in Administrator account (RID 500, the account GitHub's Windows runners use) as LA
   const windowsOwn = new Set(Object.values(alias))
   const acl = (file) => {
     const out = path.join(dir, `acl-${path.basename(file)}.txt`)
@@ -534,7 +535,7 @@ test('K8: real icacls on a temp file - the inherited entries are gone and this p
     assert.equal(r.status, 0, 'icacls can save the access list')
     const dacl = fs.readFileSync(out, 'utf16le').replace(/^\uFEFF/, '').split(/\r?\n/).find((l) => /^D:/.test(l)) ?? ''
     fs.rmSync(out, { force: true })
-    const aces = [...dacl.matchAll(/\(([^)]*)\)/g)].map((m) => m[1].split(';')).map((a) => { a[5] = alias[a[5]] ?? a[5]; return a })
+    const aces = [...dacl.matchAll(/\(([^)]*)\)/g)].map((m) => m[1].split(';')).map((a) => { a[5] = a[5] === 'LA' && /-500$/.test(me) ? me : (alias[a[5]] ?? a[5]); return a })
     return {
       inherited: aces.some((a) => /ID/.test(a[1] ?? '')),
       mine: aces.some((a) => a[5] === me),

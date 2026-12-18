@@ -22,7 +22,8 @@ test('A46(2): sandbox input goes to stdin, argv stays small', async () => {
 })
 
 test('A46(2): the runner reads stdin under the Node permission model', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mcai-runner-'))
+  // real path: macOS os.tmpdir() is under /var, a symlink the permission model does not let Node resolve
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'mcai-runner-')))
   const file = path.join(dir, 'runner.mjs')
   fs.writeFileSync(file, generatedRunnerSource('(input) => [{ skillId: "social.chat", params: { message: String(input.params.n) } }]'))
   const r = spawnSync(process.execPath, ['--permission', `--allow-fs-read=${file}`, file], { input: JSON.stringify({ params: { n: 7 } }), encoding: 'utf8', timeout: 10_000 })

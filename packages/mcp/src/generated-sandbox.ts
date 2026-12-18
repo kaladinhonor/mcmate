@@ -1,6 +1,6 @@
 import { execFile, spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { z } from 'zod'
@@ -103,7 +103,8 @@ export class GeneratedSkillSandbox {
     if (!support.supported) throw new Error(support.reason)
     const maxSourceBytes = this.options.maxSourceBytes ?? 64 * 1024
     if (Buffer.byteLength(source, 'utf8') > maxSourceBytes) throw new Error(`Generated source exceeds ${maxSourceBytes} bytes`)
-    const dir = await mkdtemp(join(tmpdir(), 'mc-agent-skill-'))
+    // The real path: with --permission Node resolves the entry file and may not read a symlinked parent (macOS /var).
+    const dir = await realpath(await mkdtemp(join(tmpdir(), 'mc-agent-skill-')))
     const file = join(dir, 'runner.mjs')
     const wrapped = generatedRunnerSource(source)
     try {
