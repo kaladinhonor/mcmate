@@ -16,7 +16,7 @@
 - **Her yerden konuş.** Oyun içi sohbet, Discord yazı ve ses, Telegram ve yerel web paneli. Konuşma tanıma ve seslendirme yerelde ya da bulutta çalışır.
 - **Varsayılan olarak güvenli.** Sahip, arkadaş ve misafir rolleri, güvenli alanlar, oyun saatleri, saatlik bütçe, isteğe bağlı günlük ve aylık bütçeler ve model gerektirmeyen "dur".
 - **Hatırlar.** Notlar ve hafıza bağımsız süpervizör ile eklenti modu arasında ortaktır.
-- **Senin olduğun yerde çalışır.** Windows, Linux ve macOS; servis olarak, Docker'da ya da bir Google Colab not defterinde (ikisi de *deneysel*). İngilizce ve Türkçe arayüz.
+- **Senin olduğun yerde çalışır.** Windows, Linux ve macOS; servis olarak, Docker'da ya da bir Google Colab not defterinde (ikisi de *deneysel*). Testler üç sistemde de koşuyor; canlı oyun Windows ve Linux'ta denendi, macOS'ta henüz denenmedi. İngilizce ve Türkçe arayüz.
 
 ## Hızlı başlangıç
 

@@ -16,7 +16,7 @@
 - **Talk to it anywhere.** In-game chat, Discord text and voice, Telegram and a local web panel. Speech-to-text and text-to-speech run locally or in the cloud.
 - **Safe by default.** Owner, friend and guest roles, safe zones, play hours, an hourly budget, optional daily and monthly budgets, and a "stop" that needs no model.
 - **Remembers.** Notes and memory shared between the standalone supervisor and plugin mode.
-- **Runs where you do.** Windows, Linux and macOS, as a service, in Docker or in a Google Colab notebook (both *experimental*). English and Turkish interface.
+- **Runs where you do.** Windows, Linux and macOS, as a service, in Docker or in a Google Colab notebook (both *experimental*). The tests run on all three systems; live play has been tried on Windows and Linux, not yet on macOS. English and Turkish interface.
 
 ## Quick start
 
