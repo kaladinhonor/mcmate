@@ -1,0 +1,7 @@
+{
+  "object": "list",
+  "data": [
+    { "id": "llamaq:8b", "object": "model", "created": 1780000000, "owned_by": "library" },
+    { "id": "nomic-embed-text:latest", "object": "model", "created": 1770000000, "owned_by": "library" }
+  ]
+}

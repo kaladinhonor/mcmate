@@ -1,0 +1,71 @@
+{
+  "anthropic": {
+    "id": "anthropic",
+    "env": ["ANTHROPIC_API_KEY"],
+    "models": {
+      "acme-swift-5-5": {
+        "id": "acme-swift-5-5",
+        "name": "Acme Swift 5.5",
+        "family": "acme-swift",
+        "tool_call": true,
+        "reasoning": true,
+        "structured_output": true,
+        "release_date": "2026-09-01",
+        "modalities": { "input": ["text", "image"], "output": ["text"] },
+        "cost": { "input": 1, "output": 5, "cache_read": 0.1, "cache_write": 1.25 },
+        "limit": { "context": 200000, "output": 64000 }
+      },
+      "acme-deep-5-1": {
+        "id": "acme-deep-5-1",
+        "name": "Acme Deep 5.1",
+        "family": "acme-deep",
+        "tool_call": true,
+        "reasoning": true,
+        "release_date": "2026-06-01",
+        "modalities": { "input": ["text"], "output": ["text"] },
+        "cost": { "input": 5, "output": 25 },
+        "limit": { "context": 1000000, "output": 128000 }
+      },
+      "acme-swift-4-5": {
+        "id": "acme-swift-4-5",
+        "name": "Acme Swift 4.5",
+        "family": "acme-swift",
+        "tool_call": true,
+        "status": "deprecated",
+        "release_date": "2025-10-01",
+        "cost": { "input": 1, "output": 5 },
+        "limit": { "context": 200000, "output": 64000 }
+      }
+    }
+  },
+  "openai": {
+    "id": "openai",
+    "models": {
+      "gpt-q-6": {
+        "id": "gpt-q-6",
+        "family": "gpt-q",
+        "tool_call": true,
+        "reasoning": true,
+        "cost": { "input": 2, "output": 10 },
+        "limit": { "context": 400000, "output": 128000 }
+      },
+      "gpt-q-6-mini": {
+        "id": "gpt-q-6-mini",
+        "family": "gpt-q-mini",
+        "tool_call": true,
+        "reasoning": false,
+        "cost": { "input": 0.2, "output": 0.8 },
+        "limit": { "context": 400000, "output": 128000 }
+      },
+      "gpt-q-free": {
+        "id": "gpt-q-free",
+        "tool_call": true,
+        "cost": { "input": 0, "output": 0 }
+      }
+    }
+  },
+  "unrelated-vendor": {
+    "id": "unrelated-vendor",
+    "models": { "x-1": { "id": "x-1", "tool_call": true } }
+  }
+}

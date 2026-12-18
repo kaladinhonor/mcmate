@@ -1,0 +1,257 @@
+{
+  "$comment": "Pinned recipe for the patched Minecraft Java 26.3 (protocol 777) PrismarineJS stack. npm has no 26.3 release yet, so `node scripts/vendor-stack.mjs` rebuilds vendor/packages/*.tgz from upstream pull-request commits. The branch tree hash is authoritative; the tgz SHA256 is advisory because npm pack output can depend on the npm/zlib version.",
+  "lockVersion": 1,
+  "stack": "minecraft-java-26.3",
+  "reference": {
+    "packedAt": "2026-12-14",
+    "npm": "11.21.3",
+    "git": {
+      "core.autocrlf": "true"
+    },
+    "note": "The reference tarballs were packed from a CRLF checkout (Windows default core.autocrlf=true). The tool sets the same value in its cache repositories on every platform so the packed bytes match, and normalizes file modes to 0644 before packing."
+  },
+  "mergeIdentity": {
+    "name": "mc-ai vendor",
+    "email": "mcai@localhost"
+  },
+  "packages": [
+    {
+      "name": "minecraft-data",
+      "repo": "https://github.com/PrismarineJS/minecraft-data.git",
+      "branch": "mcai-26.3",
+      "fetch": {
+        "filter": "blob:none",
+        "sparse": ["/data/dataPaths.json", "/data/pc/26.3/", "/data/pc/common/", "/data/pc/latest/", "/data/pc/26.1/"]
+      },
+      "upstreamBase": {
+        "commit": "e4cbec4b17815d6ce8d8ba991dd3b2d9d8f4a57d",
+        "note": "#1300 pc_26_3 (informational)"
+      },
+      "base": {
+        "pr": 1345,
+        "ref": "refs/pull/1345/head",
+        "commit": "312f3cada17a7d9e2e1a1834fe26f17296163096",
+        "note": "suisarbre port-26.3: #1301 26.2/26.3 data plus 9 fixes"
+      },
+      "steps": [
+        {
+          "op": "fast-forward",
+          "pr": 1348,
+          "ref": "refs/pull/1348/head",
+          "commit": "d94e06a1067d6b3c33fe6a70ccd91f60d3e5ff4d",
+          "note": "lantern-eight: entity attribute key mapper in registry order"
+        },
+        {
+          "op": "merge",
+          "pr": 1353,
+          "ref": "refs/pull/1353/head",
+          "commit": "440b6bb0f126e9459d125abef6e90dc8c59cb05e",
+          "message": "Merge branch 'pr1353' into mcai-26.3",
+          "date": "1797263152 +0300",
+          "expectCommit": "4367ba513e702b6527aadc024a6aed377d99eb43",
+          "expectTree": "bd689224e45c9e096f7105a14bc96793a8370c68",
+          "note": "Pix3lPirat3: player_info action bits and listed type"
+        },
+        {
+          "op": "merge",
+          "pr": 1354,
+          "ref": "refs/pull/1354/head",
+          "commit": "07fa80d8775507afa93fc7dd2690f5283fa88ca2",
+          "message": "Merge branch 'pr1354' into mcai-26.3",
+          "date": "1797263153 +0300",
+          "expectCommit": "2d23af723405741affeb9adcc09ff043d1a8a3aa",
+          "expectTree": "2eaf9799d30e32367328dc661f237f08a5b4e17b",
+          "note": "Pix3lPirat3: animateWithoutSwings feature"
+        }
+      ],
+      "expect": {
+        "head": "2d23af723405741affeb9adcc09ff043d1a8a3aa",
+        "tree": "2eaf9799d30e32367328dc661f237f08a5b4e17b"
+      },
+      "recipe": {
+        "type": "minecraft-data-overlay",
+        "base": {
+          "package": "minecraft-data",
+          "version": "3.120.0",
+          "url": "https://registry.npmjs.org/minecraft-data/-/minecraft-data-3.120.0.tgz",
+          "integrity": "sha512-YIh9ph3LAbeo6LZrQPgVTI63ouN+Rh/qN7LD9GaOLMVILFX2TLUHCAZLIiPdpTV0WCRimOTTl1NvRRf2MlpyBQ=="
+        },
+        "dataDir": "minecraft-data/data",
+        "edition": "pc",
+        "version": "26.3",
+        "addedFeatures": [
+          "clientTickEndPacket",
+          "entityActionUsesStringMapper",
+          "playerActionHasChangeDestroyDirection",
+          "swingUsesPunchPacket",
+          "teleportConfirmHasPosition",
+          "animateWithoutSwings"
+        ],
+        "mcaiPatch": "pc 26.3 from vendor/minecraft-data branch mcai-26.3 @ {head}",
+        "steps": [
+          "extract the npm base tarball (integrity-checked) into an empty directory",
+          "copy data/pc/26.3/* from the branch checkout",
+          "add the branch's dataPaths.json pc['26.3'] entry",
+          "for each pc['26.3'] key with no file in the base package, add data/<loc>/<key>.json from the branch (raw git blob)",
+          "append branch features.json entries whose name is missing from the base list",
+          "regenerate data.js (port of bin/generate_data.js)",
+          "set package.json mcaiPatch",
+          "npm pack --ignore-scripts"
+        ]
+      },
+      "output": {
+        "file": "minecraft-data-3.120.0-mcai263.tgz",
+        "size": 27611176,
+        "sha256": "045985e43082c5c7bee8fa953d25d80acfe2c1109867f04894485183b3c52f1c"
+      }
+    },
+    {
+      "name": "minecraft-protocol",
+      "repo": "https://github.com/PrismarineJS/node-minecraft-protocol.git",
+      "branch": "mcai-26.3",
+      "fetch": {
+        "filter": "blob:none"
+      },
+      "upstreamBase": {
+        "commit": "a3c018efbf1b8645f16427e7b4a8185ea4218ee2",
+        "note": "#1532 pc26_3 (informational)"
+      },
+      "base": {
+        "pr": 1553,
+        "ref": "refs/pull/1553/head",
+        "commit": "3473413d32ee09af55aa77579000391be3bb9753",
+        "note": "suisarbre port-26.3: master merge plus #1538 entityDelta and 26.3 round-trip tests"
+      },
+      "steps": [],
+      "expect": {
+        "head": "3473413d32ee09af55aa77579000391be3bb9753",
+        "tree": "6cba7a4e542ce35fbc76f47d2fcfe2c8be796fdd"
+      },
+      "recipe": {
+        "type": "npm-pack"
+      },
+      "output": {
+        "file": "minecraft-protocol-1.68.0-mcai263.tgz",
+        "size": 97452,
+        "sha256": "f6b5f71fe177ac018cf2f00157a4eb1a9d494c328f3cc8de9d5f09593c481646"
+      }
+    },
+    {
+      "name": "mineflayer",
+      "repo": "https://github.com/PrismarineJS/mineflayer.git",
+      "branch": "mcai-26.3",
+      "fetch": {
+        "filter": "blob:none"
+      },
+      "upstreamBase": {
+        "commit": "78424bf5abf0f351b1a3751b2f8e0423ab54b350",
+        "note": "#4124 pc26_3 (informational)"
+      },
+      "base": {
+        "pr": 4206,
+        "ref": "refs/pull/4206/head",
+        "commit": "ad4af12611fd55309bb387b2b416212bffb0eddf",
+        "note": "suisarbre port-26.3: includes #4125, #4144, #4146, #4194"
+      },
+      "steps": [
+        {
+          "op": "merge",
+          "pr": 4245,
+          "ref": "refs/pull/4245/head",
+          "commit": "a265a764ce545f63a3b9f69fefa9e0f53e9512e8",
+          "message": "Merge branch 'pr4245' into mcai-26.3",
+          "date": "1797263174 +0300",
+          "expectCommit": "4cc0c2d0580438708a3386176956f02af7a94453",
+          "expectTree": "f29cbb9b9f09df996e2ddfb759fd3447a4158751",
+          "note": "Pix3lPirat3: 26.3 animation table, swing_animation -> entitySwingArm"
+        }
+      ],
+      "expect": {
+        "head": "4cc0c2d0580438708a3386176956f02af7a94453",
+        "tree": "f29cbb9b9f09df996e2ddfb759fd3447a4158751"
+      },
+      "recipe": {
+        "type": "npm-pack"
+      },
+      "output": {
+        "file": "mineflayer-4.39.0-mcai263.tgz",
+        "size": 358761,
+        "sha256": "40179a37bec9e05e24bba1ca16a3ccb3814c07ad47298c692a58ffb2281f15e1"
+      }
+    },
+    {
+      "name": "prismarine-chunk",
+      "repo": "https://github.com/PrismarineJS/prismarine-chunk.git",
+      "branch": "mcai-26.3",
+      "fetch": {
+        "filter": "blob:none"
+      },
+      "upstreamBase": {
+        "commit": "a08dc2c689005c9630335c289d5c34175916f21a",
+        "note": "master at the time of #347 (informational)"
+      },
+      "base": {
+        "pr": 347,
+        "ref": "refs/pull/347/head",
+        "commit": "a96fd7050163b5ae3cbce240deab453a03cd3bc2",
+        "note": "suisarbre port-26.3: #334 light masks as byte arrays, 26.2/26.3 -> 1.18 mapping"
+      },
+      "steps": [
+        {
+          "op": "merge",
+          "pr": 349,
+          "ref": "refs/pull/349/head",
+          "commit": "9e6ec47dc192ad8d1ab5f888f0f1592e338037e8",
+          "message": "Merge branch 'pr349' into mcai-26.3",
+          "date": "1797470236 +0300",
+          "expectCommit": "f7fa47ac744b2b56d7aac81236b4396ecc559c13",
+          "expectTree": "9df844f7450799135a939a1b4a3a7a4bd10a5184",
+          "note": "Pix3lPirat3: sky/block light nibbles in vanilla (little-endian) byte order; squashed on master as 7fe2d54"
+        }
+      ],
+      "expect": {
+        "head": "f7fa47ac744b2b56d7aac81236b4396ecc559c13",
+        "tree": "9df844f7450799135a939a1b4a3a7a4bd10a5184"
+      },
+      "recipe": {
+        "type": "npm-pack"
+      },
+      "output": {
+        "file": "prismarine-chunk-1.41.0-mcai263.tgz",
+        "size": 43473,
+        "sha256": "15a889138d2adfd5cb82b4e8f6b9c4214df814fc9ad38f8a9915f52a1b596d91"
+      }
+    },
+    {
+      "name": "prismarine-physics",
+      "repo": "https://github.com/PrismarineJS/prismarine-physics.git",
+      "branch": "mcai-26.3",
+      "fetch": {
+        "filter": "blob:none"
+      },
+      "upstreamBase": {
+        "commit": "b31cc87eff7d154aeecce211b06314c7cdb92d21",
+        "note": "master at the time of #145 (informational)"
+      },
+      "base": {
+        "pr": 145,
+        "ref": "refs/pull/145/head",
+        "commit": "b928638645a56a110a51da1f2080c6455b27984a",
+        "note": "26.2/26.3 proportionalLiquidGravity (mineflayer #4206 depends on it)"
+      },
+      "steps": [],
+      "expect": {
+        "head": "b928638645a56a110a51da1f2080c6455b27984a",
+        "tree": "a1673f1781950cda3c0ac30da5875d93240e7047"
+      },
+      "recipe": {
+        "type": "npm-pack"
+      },
+      "output": {
+        "file": "prismarine-physics-1.11.1-mcai263.tgz",
+        "size": 25201,
+        "sha256": "e45c35f9918c58d28841438066c2e0e9141953af6c3997a5ac39c42de8638e6c"
+      }
+    }
+  ]
+}

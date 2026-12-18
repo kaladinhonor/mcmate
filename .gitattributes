@@ -1,0 +1,46 @@
+# Line endings: normalize text to LF in the repository; check out per platform.
+# Shell scripts must stay LF (bash rejects CRLF); Windows scripts stay CRLF.
+# Added in Gorev 12 (cross-platform). Existing files were NOT renormalized.
+* text=auto
+
+*.sh   text eol=lf
+# Notebooks are JSON that tests and the leak gate read byte for byte: keep LF on every platform.
+*.ipynb text eol=lf
+# Executable entry points with a shebang: a CRLF check-out copied into Linux (WSL, Docker COPY) fails as 'node\r'.
+tools/cli.mjs text eol=lf
+*.cmd  text eol=crlf
+*.bat  text eol=crlf
+*.ps1  text eol=crlf
+
+# Hash-pinned patch sources (the vendor patch script checks SHA256 of the exact bytes):
+# never convert line endings, or the hash differs per platform. Both folder names are listed (vendor/yamalar/ is the
+# older layout, vendor-patches/ the current one).
+vendor/yamalar/** -text
+vendor-patches/** -text
+vendor/**/*.tgz binary
+
+# Binaries: no line-ending conversion, no textual diff.
+*.png    binary
+*.jpg    binary
+*.jpeg   binary
+*.gif    binary
+*.ico    binary
+*.webp   binary
+*.jar    binary
+*.zip    binary
+*.tgz    binary
+*.gz     binary
+*.7z     binary
+*.onnx   binary
+*.bin    binary
+*.pt     binary
+*.safetensors binary
+*.wav    binary
+*.ogg    binary
+*.opus   binary
+*.mp3    binary
+*.sqlite binary
+*.db     binary
+*.exe    binary
+*.dll    binary
+*.node   binary

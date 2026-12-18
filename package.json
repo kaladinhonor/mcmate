@@ -1,0 +1,85 @@
+{
+  "name": "mcmate",
+  "version": "0.1.0",
+  "private": true,
+  "description": "An AI companion that plays Minecraft: Java Edition with you: MCP server, supervisor, voice and harness plugins",
+  "license": "MIT",
+  "type": "module",
+  "homepage": "https://github.com/kaladinhonor/mcmate#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kaladinhonor/mcmate.git"
+  },
+  "bugs": {
+    "url": "https://github.com/kaladinhonor/mcmate/issues"
+  },
+  "keywords": [
+    "minecraft",
+    "mineflayer",
+    "ai",
+    "agent",
+    "companion",
+    "bot",
+    "mcp",
+    "model-context-protocol",
+    "llm",
+    "claude",
+    "opencode",
+    "codex"
+  ],
+  "workspaces": [
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "bin": {
+    "mcmate": "tools/cli.mjs"
+  },
+  "files": [
+    "tools/*.mjs",
+    "tools/*.cjs",
+    "tools/mcmate/",
+    "!tools/leak-gate.mjs",
+    "!tools/docs-i18n-check.mjs",
+    "!tools/changelog-section.mjs",
+    "!tools/ref-gate.mjs",
+    "locales/",
+    "plugin/",
+    "config/mcp-clients/",
+    "packages/*/package.json",
+    "packages/bot/",
+    "packages/mcp/dist/",
+    "packages/mcp/scripts/",
+    "packages/mcp/vendor-patches.json",
+    "packages/supervisor/dist/",
+    "packages/supervisor/presets/",
+    "packages/voice/src/",
+    "packages/voice/tts/",
+    "!packages/*/dist/**/*.test.js",
+    "!packages/*/dist/**/*.d.ts",
+    "!packages/*/dist/test/",
+    "!packages/voice/tts/__pycache__/",
+    "vendor-patches/",
+    "scripts/vendor-stack.mjs",
+    "scripts/vendor-stack.lock.json",
+    "README.tr.md",
+    "CHANGELOG.md",
+    "THIRD_PARTY_NOTICES.md"
+  ],
+  "scripts": {
+    "bootstrap": "node scripts/vendor-stack.mjs && npm ci --include=dev && npm run build",
+    "vendor:stack": "node scripts/vendor-stack.mjs",
+    "vendor:check": "node scripts/vendor-stack.mjs --check",
+    "build": "npm run build --workspaces --if-present",
+    "test": "npm test --workspaces --if-present && node --test \"tools/test/*.test.mjs\" \"tools/test/*.test.cjs\"",
+    "prepack": "npm run build",
+    "start": "node tools/cli.mjs start"
+  },
+  "overrides": {
+    "vec3": "0.2.0",
+    "minecraft-protocol": "file:vendor/packages/minecraft-protocol-1.68.0-mcai263.tgz",
+    "prismarine-chunk": "file:vendor/packages/prismarine-chunk-1.41.0-mcai263.tgz",
+    "prismarine-physics": "file:vendor/packages/prismarine-physics-1.11.1-mcai263.tgz"
+  }
+}

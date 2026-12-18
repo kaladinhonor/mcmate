@@ -1,0 +1,14 @@
+{
+  "id": "opencode-zen",
+  "label": "OpenCode Zen",
+  "adapter": "openai-compatible",
+  "kind": "custom",
+  "baseUrl": "https://opencode.ai/zen/v1",
+  "apiKeyEnv": "OPENCODE_API_KEY",
+  "costMode": "auto",
+  "subscription": false,
+  "verified": true,
+  "source": "opencodex cbf9de29 src/providers/registry/entries-extended.ts:1227",
+  "docs": "https://opencode.ai/docs/zen/",
+  "notes": "Pay-per-use gateway; free models may be short-window rate limited and may retain prompts."
+}

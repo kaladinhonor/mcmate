@@ -1,0 +1,22 @@
+{
+  "language": "en",
+  "providers": [
+    { "preset": "anthropic", "apiKey": "example-anthropic-value-0001" },
+    { "preset": "openrouter", "apiKeyEnv": "MY_OPENROUTER_KEY" },
+    { "preset": "commandcode" },
+    { "preset": "ollama" }
+  ],
+  "roles": {
+    "player": { "provider": "anthropic", "model": "auto" },
+    "advisor": { "provider": "openrouter", "model": "example/advisor-model" }
+  },
+  "server": { "host": "127.0.0.1", "port": 25565, "version": "26.3", "auth": "offline", "username": "MateBot" },
+  "botName": "Mate",
+  "owner": { "minecraftName": "Owner", "displayName": "Owner" },
+  "friends": [
+    { "minecraftName": "Alice", "displayName": "Alice", "discordId": "100000000000001" },
+    { "minecraftName": "Bob" }
+  ],
+  "discord": { "enabled": true, "token": "example-discord-value-0002", "guildId": "100000000000002", "textChannelId": "100000000000003" },
+  "voice": { "enabled": true, "language": "en", "sttModel": "example-stt", "ttsEngine": "example-tts" }
+}

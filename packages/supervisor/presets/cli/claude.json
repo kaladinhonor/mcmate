@@ -1,0 +1,33 @@
+{
+  "id": "claude",
+  "label": "Claude Code CLI (your own login)",
+  "command": "claude",
+  "args": [
+    "-p",
+    "--output-format",
+    "json",
+    "--no-session-persistence",
+    "--strict-mcp-config",
+    "--tools",
+    ""
+  ],
+  "modelArgs": [
+    "--model",
+    "{model}"
+  ],
+  "effortArgs": [
+    "--effort",
+    "{effort}"
+  ],
+  "webArgs": [
+    "--tools",
+    "WebSearch,WebFetch",
+    "--allowedTools",
+    "WebSearch,WebFetch"
+  ],
+  "parser": "claude-json",
+  "timeoutSec": 600,
+  "verified": true,
+  "docs": "https://docs.claude.com/en/docs/claude-code/cli-reference",
+  "notes": "Flags checked against `claude --help` (Claude Code 2.1.346). Prompt via stdin; total_cost_usd → costSource provider."
+}

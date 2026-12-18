@@ -1,0 +1,24 @@
+name: Release
+on:
+  push: { tags: ['v*.*.*'] }
+permissions: { contents: write }
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 26, cache: npm }
+      - run: node tools/leak-gate.mjs --root .
+      - run: node tools/docs-i18n-check.mjs --root . --strict   # outdated translations block a release
+      - run: node tools/ref-gate.mjs --root .                    # every referenced file exists
+      - name: Release notes from CHANGELOG (fails on leftover [Unreleased] entries or a heading without a date)
+        run: node tools/changelog-section.mjs "${GITHUB_REF_NAME#v}" --require-released > release-notes.md
+      - run: npm run vendor:stack && npm ci --include=dev && npm run build && npm test
+        env:
+          MCMATE_TEST_REQUIRE_BUILD: '1'   # same as CI: a missing build fails the tests instead of skipping them
+      - name: Third-party license list (fails on unknown licenses)
+        run: node tools/npm-licenses.mjs package-lock.json > npm-licenses.md
+      - name: Create GitHub release
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file release-notes.md npm-licenses.md

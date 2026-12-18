@@ -1,0 +1,25 @@
+{
+  "id": "codex",
+  "label": "OpenAI Codex CLI (your own login)",
+  "command": "codex",
+  "args": [
+    "exec",
+    "--json",
+    "--skip-git-repo-check",
+    "--sandbox",
+    "read-only"
+  ],
+  "modelArgs": [
+    "--model",
+    "{model}"
+  ],
+  "effortArgs": [
+    "-c",
+    "model_reasoning_effort={effort}"
+  ],
+  "parser": "codex-jsonl",
+  "timeoutSec": 600,
+  "verified": false,
+  "docs": "https://github.com/openai/codex",
+  "notes": "codex is not installed on the development machine: `exec --json` and the other flags are from public docs, not checked with `codex exec --help`. The answer is the last agent_message item. No prompt argument: codex exec reads the prompt from stdin when none is given."
+}

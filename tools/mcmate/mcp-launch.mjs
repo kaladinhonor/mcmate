@@ -1,0 +1,294 @@
+// `mcmate mcp`: starts the mcmate MCP server on stdio for a harness plugin (Gorev 15, plugin mode).
+// The harness (Claude Code, Codex, OpenCode, Gemini/Antigravity CLI, Cursor) launches this command from its plugin
+// manifest. stdout belongs to the MCP protocol: this module never writes to it (errors go to stderr).
+// Plugin mode env (read by the MCP server, minecraft-agent-mcp/src/plugin-mode.ts):
+//   MCMATE_PLUGIN_MODE=1, MCMATE_NOTES_DIR (memory.notesDir), MCMATE_NOTE_MAX_BYTES (memory.maxNoteBytes),
+//   MCMATE_BOT_NAME (botName), MCMATE_LANGUAGE (language), MCMATE_PERSONA (persona.* text fields), FRIENDS (people),
+//   MCMATE_EVENT_HUB_URL + MCMATE_EVENT_HUB_KEY_FILE (local event hub), MCMATE_PLUGIN_* budgets (passed through).
+// The real-server profile ('gercek') is refused: plugin mode is for local/test servers until it is proven there.
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { DEFAULT_EVENT_PORT } from './runtime.mjs'
+import { childEnv } from '../child-env.mjs'
+// Import cycle with plugin-service.mjs (it reads HUB_KEY_FILE and mcpLayout from here): both sides use the other's
+// exports only inside functions, never while the modules load.
+import { configuredSecretNames } from './plugin-service.mjs'
+
+// Görev 20: the same settings mapping and connection plan as the standalone supervisor (single source, compiled
+// supervisor: settings/runtime.js + settings/connection.js). Missing build → null; mcpLaunchPlan then refuses (mcp.notBuilt)
+// only when the config needs it (a server target or safe zones); other settings give a warning.
+const CHECKOUT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
+const SUP_DIST = fs.existsSync(path.join(CHECKOUT, 'packages', 'supervisor')) ? path.join(CHECKOUT, 'packages', 'supervisor', 'dist') : path.join(CHECKOUT, 'supervisor', 'dist')
+async function importSup(rel) {
+  try { return await import(pathToFileURL(path.join(SUP_DIST, rel)).href) } catch { return null }
+}
+const RUNTIME = await importSup('settings/runtime.js')
+export const CONNECTION = await importSup('settings/connection.js')
+
+/** Profile env keys that hold paths (same list as supervisor/src/config.ts PROFIL_YOL_ANAHTARLARI). */
+export const PROFILE_PATH_KEYS = Object.freeze(['AGENT_DB', 'MINECRAFT_PROFILES_FOLDER', 'MCAI_LOG_DIR', 'MCAI_STATE_FILE', 'SERVER_LOGIN_PASSWORD_FILE'])
+/** Plugin-mode settings the launcher passes through from its own environment (harness manifest `env`). */
+export const PASS_THROUGH = Object.freeze([
+  'MCMATE_PLUGIN_MAX_TOOL_CALLS_PER_HOUR', 'MCMATE_PLUGIN_MAX_ACTIONS_PER_HOUR', 'MCMATE_PLUGIN_SESSION_MAX_MIN',
+  'MCMATE_PLUGIN_CHANNELS', 'MCMATE_PLUGIN_EVENT_QUEUE', 'MCMATE_PLUGIN_STATE_MS', 'MCMATE_MCP_NO_CONNECT',
+])
+/**
+ * Görev 21 EK 2: model credentials never reach the MCP server (it calls no model). The harness may launch `mcmate mcp`
+ * with its own API key in the environment; the server gets the environment without them.
+ */
+export const MODEL_KEY_ENV = /^(?:ANTHROPIC_API_KEY|ANTHROPIC_AUTH_TOKEN|CLAUDE_CODE_OAUTH_TOKEN)$|(?:^|_)API_?KEY$/i
+export function withoutModelKeys(env) {
+  const out = {}
+  for (const [k, v] of Object.entries(env ?? {})) if (v !== undefined && !MODEL_KEY_ENV.test(k)) out[k] = v
+  return out
+}
+/**
+ * Release fix 26 (B4d): child env of the plugin-mode MCP server. The harness environment is no longer inherited
+ * minus a short deny list: the `mcp` role passes the system baseline, the project settings (MCMATE_*, MCAI_*,
+ * MINECRAFT_*, MCP_*) and the names the server reads; every secret-shaped name (chat tokens, passwords, credentials,
+ * the harness's own keys) stays out. `pluginEnv` (what the launcher set) is applied last.
+ * MCMATE_MCP_ENV_LEGACY=1 restores the old rule (everything except model API keys). Model keys never pass, also with
+ * MCMATE_CHILD_ENV_LEGACY=1.
+ *
+ * `secretNames`: the key names the settings point at (apiKeyEnv / tokenEnv / passwordEnv). The role passes
+ * project-prefixed names, so a key kept under a name like MCMATE_MYROUTER, which does not look like a secret, reached
+ * the server without this list. mcpLaunchPlan passes the names from the config it was given.
+ */
+export function mcpChildEnv(env, pluginEnv = {}, { platform, secretNames = [] } = {}) {
+  const base = withoutModelKeys(env)
+  if (env?.MCMATE_MCP_ENV_LEGACY === '1') return { ...base, ...pluginEnv }
+  return childEnv('mcp', base, { extra: pluginEnv, secretNames, ...(platform ? { platform } : {}) })
+}
+export const REAL_PROFILE = 'gercek'
+export const HUB_KEY_FILE = path.join('.runtime', 'olay-anahtari')
+
+export class McpLaunchError extends Error {
+  constructor(code, vars = {}) {
+    super(code)
+    this.code = code
+    this.vars = vars
+  }
+}
+
+/** Private layout: <root>/minecraft-agent-mcp + <root>/bot. Open-source layout: <root>/packages/{mcp,bot}. */
+export function mcpLayout(root, exists = fs.existsSync) {
+  const oss = exists(path.join(root, 'packages', 'mcp'))
+  const installRoot = oss ? path.join(root, 'packages') : root
+  return {
+    oss,
+    installRoot,
+    server: oss ? path.join(root, 'packages', 'mcp', 'dist', 'mcp-server.js') : path.join(root, 'minecraft-agent-mcp', 'dist', 'mcp-server.js'),
+    profiles: path.join(installRoot, 'bot', 'mcp-profiles.json'),
+  }
+}
+
+const isPathArg = (a) => !a.startsWith('-') && !path.isAbsolute(a) && /[\\/]|\.[cm]?js$/i.test(a)
+
+function personaText(persona) {
+  if (!persona || typeof persona !== 'object') return undefined
+  const parts = []
+  for (const k of ['name', 'style', 'description', 'tone', 'disclosure']) {
+    const v = persona[k]
+    if (typeof v === 'string' && v.trim()) parts.push(k === 'description' || k === 'style' ? v.trim() : `${k}: ${v.trim()}`)
+  }
+  return parts.length ? parts.join('; ').replace(/[\x00-\x1f]+/g, ' ').slice(0, 400) : undefined
+}
+
+export function isLoopbackHostName(host) {
+  const v = String(host ?? '127.0.0.1').trim().toLowerCase().replace(/^\[|\]$/g, '')
+  return v === 'localhost' || v === '::1' || /^127(?:\.\d{1,3}){3}$/.test(v)
+}
+
+/** permissions.grant → MCMATE_GRANT_LIMITS JSON (the MCP only narrows its fixed limits with it); undefined when nothing is set. */
+export function grantLimitsEnv(cfg) {
+  const g = cfg?.permissions?.grant
+  const out = {}
+  if (g && typeof g === 'object') for (const k of ['defaultMinutes', 'maxMinutes', 'maxLongMinutes', 'maxRadius']) if (Number.isInteger(g[k]) && g[k] >= 1) out[k] = g[k]
+  if (!Object.keys(out).length) return undefined
+  const owners = []
+  if (cfg?.owner?.minecraftName) owners.push(cfg.owner.minecraftName)
+  for (const p of Array.isArray(cfg?.people) ? cfg.people : []) if (p?.role === 'owner' && p.minecraftName) owners.push(p.minecraftName)
+  const names = [...new Set(owners.filter((n) => /^[A-Za-z0-9_]{1,16}$/.test(n)))]
+  if (names.length) out.owners = names
+  return JSON.stringify(out)
+}
+
+/** Friends for the MCP: every configured person except guests, plus the owner. Minecraft names only. */
+export function friendNames(cfg) {
+  const names = []
+  if (cfg?.owner?.minecraftName) names.push(cfg.owner.minecraftName)
+  for (const p of Array.isArray(cfg?.people) ? cfg.people : []) if (p?.minecraftName && p.role !== 'guest') names.push(p.minecraftName)
+  return [...new Map(names.filter((n) => /^[A-Za-z0-9_]{1,16}$/.test(n)).map((n) => [n.toLowerCase(), n])).values()]
+}
+
+/**
+ * Builds the launch plan. Nothing is started and nothing is written.
+ * Returns { command, args, cwd, env (full child env), pluginEnv (only what the launcher set), profile, layout }.
+ */
+export function mcpLaunchPlan({ root, config = null, env = process.env, execPath = process.execPath, profile, noConnect = false, hubPort, exists = fs.existsSync, readFile = (f) => fs.readFileSync(f, 'utf8'), runtime = RUNTIME, connection = CONNECTION }) {
+  const layout = mcpLayout(root, exists)
+  if (!exists(layout.server)) throw new McpLaunchError('mcp.notBuilt', { file: layout.server })
+  let file
+  try { file = JSON.parse(readFile(layout.profiles)) } catch { throw new McpLaunchError('mcp.noProfiles', { file: layout.profiles }) }
+  let name = profile || file.varsayilan || 'yerel'
+  if (name === REAL_PROFILE) throw new McpLaunchError('mcp.realProfile', { profile: name })
+  const profEnv = file.profiller?.[name]
+  if (!profEnv || typeof profEnv !== 'object') throw new McpLaunchError('mcp.unknownProfile', { profile: name, list: Object.keys(file.profiller ?? {}).join(', ') })
+  const pluginEnv = {}
+  for (const [k, v] of Object.entries(profEnv)) {
+    if (typeof v !== 'string') continue
+    pluginEnv[k] = PROFILE_PATH_KEYS.includes(k) && v.trim() && !path.isAbsolute(v) ? path.resolve(layout.installRoot, v) : v
+  }
+  // Görev 20 C01: the server/port/bot name saved by setup (open-source layout; private: MCMATE_SETTINGS_SERVER=1).
+  // Plugin mode is local only: a remote target is refused like the real profile.
+  const settingsServer = env.MCMATE_PROFILE_ONLY !== '1' && (layout.oss || env.MCMATE_SETTINGS_SERVER === '1')
+  if (config?.server && typeof config.server === 'object' && settingsServer) {
+    if (!connection) throw new McpLaunchError('mcp.notBuilt', { file: path.join(SUP_DIST, 'settings', 'connection.js') })
+    if (connection.useSettingsServerDefault(layout.oss, env)) {
+      if (!connection.isLoopbackHost(config.server.host)) throw new McpLaunchError('mcp.realProfile', { profile: String(config.server.host) })
+      let plan
+      try {
+        plan = connection.connectionPlan({ profiles: file, server: config.server, real: false, useSettingsServer: true, root: layout.installRoot, profile: name, env })
+      } catch (e) {
+        throw new McpLaunchError('mcp.unknownProfile', { profile: `${name} (${e?.message ?? e})`, list: Object.keys(file.profiller ?? {}).join(', ') })
+      }
+      for (const k of ['MINECRAFT_HOST', 'MINECRAFT_PORT', 'MINECRAFT_AUTH', 'MINECRAFT_USERNAME', 'MINECRAFT_VERSION', 'SERVER_PROFILE', 'MINECRAFT_PROFILES_FOLDER', 'AGENT_DB'])
+        if (plan.env[k] !== undefined) pluginEnv[k] = plan.env[k]
+      name = plan.ad
+    }
+  }
+  // Görev 20 A39(2): a non-loopback MINECRAFT_HOST (profile value or typo) is refused up front with a clear message
+  // (the MCP real-server lock would refuse it later, at connect time).
+  if (pluginEnv.MINECRAFT_HOST !== undefined && !isLoopbackHostName(pluginEnv.MINECRAFT_HOST))
+    throw new McpLaunchError('mcp.realProfile', { profile: `${name} (${pluginEnv.MINECRAFT_HOST})` })
+  // No supervisor in plugin mode: game events go to the MCP's own queue, not to the supervisor's /event.
+  pluginEnv.EVENT_PUSH_URL = ''
+  pluginEnv.MCMATE_PLUGIN_MODE = '1'
+  // Görev 17: plugin istemcileri (OpenCode, Codex, …) MCP sonucunun yalnız metnini modele verir; fast profilin özet metni
+  // ("status{...}") orada bilgi taşımaz. Profil ya da ortam açıkça vermediyse tam JSON metni.
+  if (pluginEnv.MCP_TEXT_MIRROR === undefined && !env.MCP_TEXT_MIRROR) pluginEnv.MCP_TEXT_MIRROR = 'full'
+  const mem = config?.memory ?? {}
+  const notesRaw = mem.localNotesDir || mem.notesDir
+  pluginEnv.MCMATE_NOTES_DIR = notesRaw ? path.resolve(root, notesRaw) : path.join(root, 'data', 'notes')
+  if (Number.isInteger(mem.maxNoteBytes)) pluginEnv.MCMATE_NOTE_MAX_BYTES = String(mem.maxNoteBytes)
+  if (typeof config?.botName === 'string' && config.botName.trim()) pluginEnv.MCMATE_BOT_NAME = config.botName.trim()
+  if (typeof config?.language === 'string') pluginEnv.MCMATE_LANGUAGE = config.language
+  const persona = personaText(config?.persona)
+  if (persona) pluginEnv.MCMATE_PERSONA = persona
+  if (!pluginEnv.FRIENDS) {
+    const friends = friendNames(config)
+    if (friends.length) pluginEnv.FRIENDS = friends.join(',')
+  }
+  // Görev 20: settings → MCP env, same function as the standalone supervisor (safeZones, coordinates, play hours,
+  // budgets.player → plugin tool-call limit). Profile PROTECTED_CENTERS is extended; harness env values win below.
+  const warnings = []
+  if (config && typeof config === 'object' && !runtime) {
+    // Safe zones are a safety setting: never start without them. Everything else: say it is not applied.
+    if (Array.isArray(config.safeZones) && config.safeZones.length && env.MCMATE_SAFE_ZONES !== '0')
+      throw new McpLaunchError('mcp.notBuilt', { file: path.join(SUP_DIST, 'settings', 'runtime.js') })
+    warnings.push(`settings are not applied in plugin mode: the compiled supervisor is missing (${path.join(SUP_DIST, 'settings', 'runtime.js')}; run npm run build)`)
+  } else if (config && typeof config === 'object') {
+    for (const [k, v] of Object.entries(runtime.settingsMcpEnv(config, 'plugin', env))) {
+      if (k === 'PROTECTED_CENTERS') pluginEnv.PROTECTED_CENTERS = runtime.mergeProtectedCenters(pluginEnv.PROTECTED_CENTERS, v)
+      else if (pluginEnv[k] === undefined) pluginEnv[k] = v
+    }
+    for (const u of runtime.unappliedSettings(config, 'plugin')) warnings.push(`setting not applied in plugin mode: ${u.field} (${u.note})`)
+  }
+  const grant = grantLimitsEnv(config)
+  if (grant && pluginEnv.MCMATE_GRANT_LIMITS === undefined) pluginEnv.MCMATE_GRANT_LIMITS = grant
+  const port = hubPort ?? config?.eventApi?.port ?? DEFAULT_EVENT_PORT
+  pluginEnv.MCMATE_EVENT_HUB_URL = `http://127.0.0.1:${port}`
+  pluginEnv.MCMATE_EVENT_HUB_KEY_FILE = path.join(layout.installRoot, HUB_KEY_FILE)
+  for (const k of PASS_THROUGH) if (env[k] !== undefined && env[k] !== '') pluginEnv[k] = String(env[k])
+  if (noConnect) pluginEnv.MCMATE_MCP_NO_CONNECT = '1'
+  const args = (Array.isArray(file.argumanlar) ? file.argumanlar : [layout.server, '--fast']).map((a) => (isPathArg(a) ? path.resolve(layout.installRoot, a) : a))
+  // The profile names the server script; in the open-source layout it is relative to packages/.
+  if (!args.some((a) => /mcp-server\.js$/i.test(a))) args.unshift(layout.server)
+  return {
+    command: execPath,
+    args,
+    cwd: path.dirname(path.dirname(layout.server)),
+    env: mcpChildEnv(env, pluginEnv, { secretNames: configuredSecretNames(config) }),
+    pluginEnv,
+    profile: name,
+    layout,
+    warnings,
+  }
+}
+
+/** Dry-run view: plan without the inherited environment; personal values (friend names) only counted. */
+export function planView(plan) {
+  const env = { ...plan.pluginEnv }
+  if (env.FRIENDS) env.FRIENDS = `<${env.FRIENDS.split(',').length} names>`
+  if (env.MCMATE_PERSONA) env.MCMATE_PERSONA = '<set>'
+  for (const k of Object.keys(env)) if (/KEY$|TOKEN|PASSWORD|SECRET/i.test(k) && !/_FILE$/.test(k)) env[k] = '<hidden>'
+  return { command: plan.command, args: plan.args, cwd: plan.cwd, profile: plan.profile, env, ...(plan.warnings?.length ? { warnings: plan.warnings } : {}) }
+}
+
+/** How long a server that was asked to stop may take before it is killed (MCMATE_MCP_STOP_GRACE_SEC, default 10 s). */
+export const MCP_STOP_GRACE_DEFAULT_MS = 10_000
+export function mcpStopGraceMs(env = process.env) {
+  const raw = String(env?.MCMATE_MCP_STOP_GRACE_SEC ?? '').trim()
+  const n = raw === '' ? NaN : Number(raw) // an empty value is "not set", not 0 seconds
+  return Number.isFinite(n) && n >= 0 ? Math.round(n * 1000) : MCP_STOP_GRACE_DEFAULT_MS
+}
+
+/**
+ * Runs the server until it exits and resolves its exit code. stdout and stderr are inherited (stdout is the MCP stream).
+ * Release fix 26 (class 8a): stdin goes through a pipe this launcher owns, so the server can be asked to stop the
+ * clean way on every platform: closing its stdin closes the MCP transport and the server runs its shutdown (leaves
+ * the game, closes its files). On SIGINT/SIGTERM the pipe is closed; POSIX also gets the signal (the server handles
+ * both). Windows gets no child.kill() at first: there it is a hard kill, which skipped the shutdown. A server that is
+ * still alive after the grace period (mcpStopGraceMs) is killed. A launcher that is killed outright takes the pipe
+ * with it, which ends the server too (it used to be left behind on the harness's pipe).
+ * MCMATE_MCP_STDIN_PIPE=0 restores the old wiring: inherited stdin, the signal passed on with child.kill() at once.
+ */
+export function runMcp(plan, { spawn, signals = process, stdin = process.stdin, stderr = process.stderr, platform = process.platform, env = process.env, graceMs } = {}) {
+  // stdout belongs to the MCP protocol: settings warnings go to stderr.
+  for (const w of plan.warnings ?? []) stderr.write(`mcmate: ${w}\n`)
+  const piped = env?.MCMATE_MCP_STDIN_PIPE !== '0'
+  const grace = graceMs ?? mcpStopGraceMs(env)
+  return new Promise((resolve) => {
+    const child = spawn(plan.command, plan.args, { cwd: plan.cwd, env: plan.env, stdio: piped ? ['pipe', 'inherit', 'inherit'] : 'inherit', windowsHide: true })
+    const pipe = piped && child.stdin ? child.stdin : null
+    let killTimer = null
+    let stopping = false
+    if (pipe) {
+      // The server may exit while bytes are still on their way: a write error on the pipe is not an error of ours.
+      pipe.on('error', () => {})
+      stdin.pipe(pipe)
+    }
+    const stop = (sig) => {
+      if (!pipe) { try { child.kill(sig) } catch {} ; return }
+      if (stopping) return
+      stopping = true
+      try { stdin.unpipe(pipe) } catch {}
+      try { pipe.end() } catch {}
+      if (platform !== 'win32') { try { child.kill(sig) } catch {} }
+      killTimer = setTimeout(() => { try { child.kill(platform === 'win32' ? undefined : 'SIGKILL') } catch {} }, grace)
+      killTimer.unref?.()
+    }
+    const onInt = () => stop('SIGINT')
+    const onTerm = () => stop('SIGTERM')
+    signals.on('SIGINT', onInt)
+    signals.on('SIGTERM', onTerm)
+    let finished = false
+    const done = (code) => {
+      if (finished) return
+      finished = true
+      if (killTimer) clearTimeout(killTimer)
+      signals.removeListener('SIGINT', onInt)
+      signals.removeListener('SIGTERM', onTerm)
+      if (pipe) {
+        // Let this process end: stop reading our own stdin (a flowing stdin keeps the event loop alive).
+        try { stdin.unpipe(pipe) } catch {}
+        try { stdin.pause?.() } catch {}
+        try { stdin.unref?.() } catch {}
+      }
+      resolve(code)
+    }
+    child.on('error', () => done(1))
+    child.on('exit', (code) => done(code ?? 1))
+  })
+}

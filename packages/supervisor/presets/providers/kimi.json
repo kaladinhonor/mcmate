@@ -1,0 +1,14 @@
+{
+  "id": "kimi",
+  "label": "Kimi Code Plan",
+  "adapter": "openai-compatible",
+  "kind": "custom",
+  "baseUrl": "https://api.kimi.com/coding/v1",
+  "apiKeyEnv": "KIMI_API_KEY",
+  "costMode": "unknown",
+  "subscription": true,
+  "verified": false,
+  "source": "opencodex cbf9de29 src/providers/registry/entries-core.ts:640-660",
+  "docs": "https://platform.kimi.com/docs/api/chat",
+  "notes": "Endpoint from opencodex, which authenticates with a Kimi account login; API-key auth on this endpoint is not verified."
+}

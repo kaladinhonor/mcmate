@@ -1,0 +1,3 @@
+# Files (globs) where retired names may appear: the gates themselves and their lists.
+tools/leak-gate.mjs
+tools/ref-gate.mjs

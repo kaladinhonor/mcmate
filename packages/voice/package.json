@@ -1,0 +1,26 @@
+{
+  "name": "@mcmate/voice",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "mcmate voice bridge: Discord voice, speech-to-text and text-to-speech",
+  "main": "src/bridge.js",
+  "engines": {
+    "node": ">=24.17.0"
+  },
+  "scripts": {
+    "start": "node src/bridge.js",
+    "test": "node --test \"test/*.test.mjs\""
+  },
+  "dependencies": {
+    "@discordjs/opus": "0.11.0",
+    "@discordjs/voice": "1.0.0-dev.1797206530-a48c46c3d",
+    "discord.js": "14.28.1",
+    "prism-media": "1.3.5",
+    "sherpa-onnx-node": "2.0.4"
+  },
+  "allowScripts": {
+    "@discordjs/opus@0.11.0": true
+  },
+  "license": "MIT"
+}

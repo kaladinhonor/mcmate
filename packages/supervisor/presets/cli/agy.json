@@ -1,0 +1,10 @@
+{
+  "id": "agy",
+  "label": "Antigravity CLI (your own login)",
+  "command": "agy",
+  "args": [],
+  "parser": "text",
+  "timeoutSec": 600,
+  "verified": false,
+  "notes": "Headless flags unknown: check `agy --help` on a machine with agy installed and fill args / modelArgs / modelsCommand (e.g. `agy models`). Only the official CLI is used; Antigravity internal endpoints are never called."
+}

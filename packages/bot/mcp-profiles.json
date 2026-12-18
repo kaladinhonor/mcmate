@@ -1,0 +1,22 @@
+{
+  "_aciklama": "MCP environment profiles. 'yerel' (local) is the default: a local offline test server on 127.0.0.1. Relative paths (script arguments, AGENT_DB) are resolved against the install root (the folder that holds bot/ and supervisor/). FRIENDS is added by the supervisor from the install settings. Put no secrets here.",
+  "varsayilan": "yerel",
+  "komut": "node",
+  "argumanlar": [
+    "mcp/dist/mcp-server.js",
+    "--fast"
+  ],
+  "profiller": {
+    "yerel": {
+      "MINECRAFT_HOST": "127.0.0.1",
+      "MINECRAFT_PORT": "25565",
+      "MINECRAFT_AUTH": "offline",
+      "MINECRAFT_USERNAME": "McmateBot",
+      "MINECRAFT_VERSION": "26.3",
+      "SERVER_PROFILE": "local",
+      "EVENT_PUSH_URL": "http://127.0.0.1:47811/event",
+      "STATUS_PORT": "47814",
+      "AGENT_DB": "bot/data/agent-local.sqlite"
+    }
+  }
+}

@@ -1,0 +1,44 @@
+name: Bug report
+description: Something does not work as described. (Türkçe yazabilirsiniz.)
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for the report. Please remove tokens, keys, IP addresses, server addresses and player names from everything you paste.
+  - type: textarea
+    id: what
+    attributes: { label: What happened?, description: What did you expect instead? }
+    validations: { required: true }
+  - type: textarea
+    id: steps
+    attributes: { label: Steps to reproduce }
+    validations: { required: true }
+  - type: input
+    id: version
+    attributes: { label: Version, placeholder: "0.1.0 or commit hash" }
+    validations: { required: true }
+  - type: dropdown
+    id: os
+    attributes: { label: Operating system, options: [Windows, Linux, macOS, Docker] }
+    validations: { required: true }
+  - type: input
+    id: node
+    attributes: { label: Node.js version }
+  - type: input
+    id: minecraft
+    attributes: { label: Minecraft version and server software, placeholder: "e.g. 26.3, Paper, anti-cheat plugin if any" }
+  - type: input
+    id: provider
+    attributes: { label: Model provider and model per role, placeholder: "player: … / advisor: …" }
+  - type: textarea
+    id: logs
+    attributes: { label: Relevant log lines, render: shell }
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I run the bot only on servers where I have permission.
+          required: true
+        - label: I removed tokens, keys, IP addresses and player names from the logs above.
+          required: true

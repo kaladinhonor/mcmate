@@ -1,0 +1,41 @@
+# Build context for docker/Dockerfile. Patterns are relative to the repository root; ** matches any depth.
+# Dependencies, build output and caches (rebuilt inside the image)
+node_modules
+**/node_modules
+**/dist
+.cache
+.runtime
+**/.runtime
+**/.venv
+**/__pycache__
+test-results
+.git
+
+# Your settings, secrets and data: never part of an image
+.env
+.env.*
+**/*.env
+secrets
+**/secrets
+gizli
+**/gizli
+config.json
+config.local.json
+data
+packages/bot/data
+packages/voice/ayarlar.json
+*.sqlite*
+**/*.sqlite*
+
+# Logs
+logs
+**/logs
+**/loglar
+**/*.log
+
+# Voice models, cached audio and debug recordings
+models
+packages/voice/models
+packages/voice/modeller
+packages/voice/sesler
+packages/voice/kayitlar

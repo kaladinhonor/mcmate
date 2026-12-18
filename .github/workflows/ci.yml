@@ -1,0 +1,51 @@
+name: CI
+on:
+  push: { branches: [main] }
+  pull_request: {}
+permissions: { contents: read }
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  gates:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v7
+        with: { node-version: 26 }
+      - name: Leak gate (secrets, personal data, local paths)
+        run: node tools/leak-gate.mjs --root .
+      - name: Documentation translations (EN + TR)
+        run: node tools/docs-i18n-check.mjs --root .
+      - name: References (imports, scripts, workflows and document links point at files that exist)
+        run: node tools/ref-gate.mjs --root .
+  test:
+    needs: gates
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        node: [24, 26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm run vendor:stack   # builds the pinned protocol stack from source commits
+      - run: npm ci --include=dev   # postinstall applies vendor patches after checking the original files
+      - run: npm run build
+      - run: npm test               # unit tests only; no network, no server, no model keys
+        env:
+          MCMATE_TEST_REQUIRE_BUILD: '1'   # a missing build fails the tool tests instead of skipping them
+      - name: CLI from the clone (npx mcmate --help)
+        if: runner.os == 'Linux'
+        run: |
+          test "$(git ls-files -s tools/cli.mjs | cut -d' ' -f1)" = 100755
+          npx --no-install mcmate --help
+      - name: Python syntax (TTS helper)
+        if: runner.os == 'Linux'
+        run: python3 -m py_compile packages/voice/tts/server.py

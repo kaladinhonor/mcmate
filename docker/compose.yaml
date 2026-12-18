@@ -1,0 +1,26 @@
+# Experimental. Run from the repository root: docker compose -f docker/compose.yaml up -d --build
+# Put config.json in ./data (create it with `mcmate setup`) and secrets in .env (see .env.example), both in the repository root.
+# The Minecraft server must be reachable from the container: for a server on the same machine use
+# host.docker.internal in packages/bot/mcp-profiles.json instead of 127.0.0.1.
+# The container runs as the node user (uid 1000). On Linux the ./data folder must be writable by that user
+# (create it yourself before the first start; a folder that Docker creates is owned by root).
+services:
+  mcmate:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    image: mcmate:local
+    env_file: ../.env
+    volumes:
+      # Settings, notes, the Microsoft sign-in cache and logs (data/logs).
+      - ../data:/app/data
+      # The bot's memory database. A named volume, so it keeps the ownership set in the image.
+      - bot-data:/app/packages/bot/data
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+    # Docker stops a container with SIGTERM and kills it after 10 seconds by default. A clean stop takes longer:
+    # the bot leaves the game safely, the session summary is written and stop hooks run.
+    stop_grace_period: 3m
+volumes:
+  bot-data: {}

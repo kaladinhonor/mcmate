@@ -1,0 +1,19 @@
+{
+  "_aciklama": "Modelsiz 'dur' derlemi (Gorev 7 O3). Hem ses koprusu (ses/src/stop.js) hem supervizor (supervisor/src/status.ts durIstegiMi) ayni derlemle test edilir; iki uygulama ayni kalmali.",
+  "dur": [
+    "dur", "Dur.", "DUR!", "dur dur", "dur dur dur", "durr", "durrr", "dursana", "durun", "durunuz",
+    "stop", "Stop!", "iptal", "iptal et", "bırak", "yeter", "kes", "hemen dur", "dur artık", "dur hemen",
+    "tamam dur", "tamam tamam dur", "botley dur", "Botley, dur!", "botleyim dur", "bötley dur", "bot ley dur",
+    "bota dur", "bot dur", "botum dur", "dur botley", "dur bot", "botley dur lütfen", "lütfen dur",
+    "hey botley dur", "botley yeter", "botley iptal", "botley bırak", "Botley stop", "abi dur",
+    "botlay dur", "botley dur dur", "yeter artık", "dur be", "botley hemen dur"
+  ],
+  "degil": [
+    "durum ne", "durumun ne", "dur bakalım ne var", "dur bakalım", "dur sana bir şey diyeceğim",
+    "botley dur da bir bakayım şuna", "orada dur", "evin önünde dur", "kapının yanında dur", "burada dur bekle",
+    "ağacı kes", "odun kes", "bırak onu sandığa", "yeter mi odun", "yeterince odun var mı", "kesin mi",
+    "durdurak yok", "botley", "tamam", "lütfen", "iptal etme", "durma devam et", "durmadan kaz",
+    "botley neden durdun", "stop yazısı", "kes şu ağacı", "dur bakalım ne oluyor botley", "bot",
+    "neden durdun", "botley durum ne"
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "providers": {
+    "anthropic": {
+      "kind": "anthropic",
+      "endpoint": "anthropic|live|",
+      "fetchedAt": "2026-12-01T00:00:00.000Z",
+      "models": [
+        { "id": "example-model-large", "provider": "anthropic", "fetchedAt": "2026-12-01T00:00:00.000Z" },
+        { "id": "example-model-small", "provider": "anthropic", "fetchedAt": "2026-12-01T00:00:00.000Z" }
+      ]
+    }
+  }
+}

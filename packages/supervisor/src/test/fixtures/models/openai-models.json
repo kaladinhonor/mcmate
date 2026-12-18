@@ -1,0 +1,15 @@
+{
+  "object": "list",
+  "data": [
+    { "id": "gpt-q-6", "object": "model", "created": 1780000000, "owned_by": "system" },
+    { "id": "gpt-q-6-mini", "object": "model", "created": 1781000000, "owned_by": "system" },
+    { "id": "gpt-q-6-mini", "object": "model", "created": 1781000000, "owned_by": "system" },
+    { "id": "text-embedding-3-large", "object": "model", "created": 1705000000 },
+    { "id": "tts-1", "object": "model", "created": 1681000000 },
+    { "id": "whisper-1", "object": "model", "created": 1677000000 },
+    { "id": "dall-e-3", "object": "model", "created": 1698000000 },
+    { "id": "omni-moderation-latest", "object": "model", "created": 1731000000 },
+    { "id": "ft:gpt-q-6-mini:acme-org::abc123", "object": "model", "created": 1782000000 },
+    { "id": "gpt-q-5", "object": "model", "created": 1750000000, "shutdown_date": "2026-12-31" }
+  ]
+}

@@ -1,0 +1,101 @@
+**English** | [Türkçe](README.tr.md)
+
+# mcmate
+
+**An AI companion that joins your Minecraft: Java Edition server as its own player, talks with you and plays alongside you, inside the limits you set.**
+
+[![CI](https://github.com/kaladinhonor/mcmate/actions/workflows/ci.yml/badge.svg)](https://github.com/kaladinhonor/mcmate/actions/workflows/ci.yml)
+[![GitHub release](https://img.shields.io/github/v/release/kaladinhonor/mcmate)](https://github.com/kaladinhonor/mcmate/releases)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+## Features
+
+- **A real player, not a chat bot.** It joins as its own account, aims to move like the vanilla client and mines, builds, farms and follows you through an MCP toolset.
+- **Bring any model.** A *player* model acts in the game and an *advisor* model plans bigger jobs. Anthropic is the default; OpenAI, Gemini, OpenRouter, Ollama and any OpenAI-compatible endpoint work through a local translation gateway (*experimental*).
+- **No API key needed.** Let your installed OpenCode (including its free models) or Codex CLI be the player (*experimental*), or install mcmate as a plugin in your coding harness.
+- **Talk to it anywhere.** In-game chat, Discord text and voice, Telegram and a local web panel. Speech-to-text and text-to-speech run locally or in the cloud.
+- **Safe by default.** Owner, friend and guest roles, safe zones, play hours, an hourly budget, optional daily and monthly budgets, and a "stop" that needs no model.
+- **Remembers.** Notes and memory shared between the standalone supervisor and plugin mode.
+- **Runs where you do.** Windows, Linux and macOS, as a service, in Docker or in a Google Colab notebook (both *experimental*). English and Turkish interface.
+
+## Quick start
+
+Requirements: Node.js 24+ (24.17+ for Discord voice), Git, a Minecraft: Java Edition 26.3 server you are allowed to use, and a model: an API key, a local Ollama, or an installed OpenCode / Codex CLI.
+
+```sh
+git clone https://github.com/kaladinhonor/mcmate.git && cd mcmate
+npm run bootstrap     # builds the pinned 26.3 protocol stack, installs and compiles
+npx mcmate setup      # language, model per role, server, bot name, owner and friends
+npx mcmate start
+```
+
+`npx mcmate doctor` checks the installation, `npx mcmate status` shows what runs, `npx mcmate stop` stops everything. Details: [docs/setup.md](docs/setup.md).
+
+> 0.1.0 is a GitHub release installed from a clone; it is not on the npm registry. The bot needs a patched Minecraft 26.3 protocol stack that `npm run bootstrap` builds from source. Inside the clone, `npx mcmate` runs the clone's own CLI (nothing is downloaded); `node tools/cli.mjs` does the same.
+
+## Ways to play
+
+| | Standalone (`mcmate start`) | Plugin mode |
+|---|---|---|
+| Who thinks | mcmate's player loop (Claude Agent SDK) with the provider you chose, or your installed harness driven headless | The model of your harness session |
+| What mcmate adds | Event queue, Discord / voice / Telegram, memory, advisor, budgets, "stop" | MCP tools, skills (persona, rules, how to play), memory, event queue, tool limits, "stop" |
+| Best for | Unattended play, voice replies, real servers | Playing with the harness you already use, on your own local server |
+
+Plugin mode applies safe zones, the hourly tool-call limit and play hours (the MCP action gate). The daily and monthly money budgets (`budgets.dailyUsd`, `budgets.monthlyUsd`) limit only what mcmate itself spends there, which is the advisor (`ask_advisor`): the harness pays for the player model and mcmate cannot see that cost. The Discord coordinate mask (`privacy.coordinates.discord`) is **not applied in any mode** yet. <!-- claim: setting=privacy.coordinates.discord standalone=unapplied plugin=unapplied --> Details and environment variables: [docs/setup.md](docs/setup.md#environment-variables-and-plugin-mode-limits); the switches that restore a default this release changed: [docs/flags.md](docs/flags.md).
+
+**Harnesses.** A *wake class* says how game and chat events reach the model: class 1, the plugin pushes them into the session itself; class 2, mcmate drives the harness from outside through one ACP client; class 3, the model polls with `wait_for_events`.
+
+| Harness | Plugin | Wake class today | Player driver (standalone) |
+|---|---|---|---|
+| Claude Code | yes | 1 with Channels (research preview, interactive sessions), else 3 | Default loop (API key or opt-in Claude login) |
+| OpenCode | yes | 1, plugin `session.prompt` (*experimental*) | `opencode-serve` (*experimental*) |
+| Codex CLI | yes | 3 (class 2 is planned) | `codex-app-server` (*experimental*, tested against a simulated server) |
+| Antigravity, Gemini CLI, Cursor | yes | 3 (class 2 is planned) | — |
+| Any other MCP client (VS Code, Zed, Warp, …) | MCP config | 3 | — |
+| DeepSeek Harness (recommended for DeepSeek models; written and tested with `@deepseek-ai/dsh` `0.3.0-rc.4`, accepted range `>=0.3.0-rc.4 <0.4.0`; needs `pnpm`) | yes | 1 | — |
+| Command Code (supported alternative for DeepSeek models; no interrupt) | yes | 1 | — |
+| Amp, Copilot CLI, Pi, Crush | planned | 1 (planned) | — |
+
+**Providers.** Anthropic (default), OpenAI, Google Gemini, OpenRouter, Ollama, any OpenAI-compatible endpoint, and opt-in subscription logins (ChatGPT, Claude, GitHub Copilot). Non-Anthropic players are *experimental*. See [docs/providers.md](docs/providers.md).
+
+## How it works
+
+```mermaid
+flowchart LR
+  you["You: game chat, Discord, voice, Telegram, web"] --> sup
+  subgraph sup["mcmate supervisor"]
+    q["event queue, roles, budgets, stop"]
+  end
+  sup <--> player["player model<br/>(Agent SDK, gateway or harness)"]
+  sup <--> advisor["advisor model"]
+  player --> mcp["mcmate MCP server<br/>skills, physics, memory"]
+  harness["harness plugin<br/>(Claude Code, OpenCode, Codex, ...)"] --> mcp
+  mcp --> mc[("Minecraft server")]
+```
+
+## Docs
+
+- [Setup](docs/setup.md): install, wizard, voice prerequisites, security, service, Docker, roles
+- [Google Colab](docs/colab.md): run the bot in a Colab notebook with its state saved to Google Drive (*experimental*)
+- [Minecraft knowledge library](docs/knowledge.md): game data and minecraft.wiki pages kept on your computer, so the bot looks facts up locally instead of guessing
+- [Environment switches](docs/flags.md): the switches that restore a default this release changed, and the older ones that affect safety
+- [Providers and models](docs/providers.md): API keys, local models, subscription logins, harness as player
+- [Harness plugins](docs/plugins/README.md): Claude Code, Codex, OpenCode, Antigravity, Gemini CLI, Cursor
+- [MCP clients](docs/mcp-clients.md) · [Chat channels](docs/channels.md) · [mcmate plugins](docs/plugins.md) (providers, channels, speech, skills)
+- [Changelog](CHANGELOG.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+
+## Safety & fair play
+
+- Run the bot only where you have permission (your own server, or one whose rules allow bots), and give it **its own** Minecraft account.
+- It aims to move like the vanilla client and never tries to evade anti-cheat; pull requests that add evasion are declined. One known difference: right after it stops moving it sends one extra position packet, where the vanilla client would wait for its once-a-second update. Movement is tested with GrimAC on the maintainers' own servers; other anti-cheat plugins are untested.
+- Only the owner changes settings, budgets and models. A verified friend's "stop" is handled without a model: it cancels the running action, and in standalone mode the bot starts no new action until that turn has ended or a friend asks for something new. A guest's "stop" is only chat. In plugin mode the MCP server refuses action tools after a stop; whether the running model turn is also cut depends on the harness (see [Harness plugins](docs/plugins/README.md)).
+
+## Contributing
+
+Bug reports, test reports and pull requests are welcome. Read [CONTRIBUTING](.github/CONTRIBUTING.md), the [code of conduct](.github/CODE_OF_CONDUCT.md) and the [security policy](.github/SECURITY.md).
+
+## License
+
+[MIT](LICENSE). Third-party code and its licenses are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Standalone mode (`mcmate start`) depends on the Claude Agent SDK, which npm installs and which has its own, non-MIT terms. In plugin mode the MCP server does not load it; only the advisor code of the background service does. Model weights are not part of this repository.
+
+**Not an official Minecraft product. Not approved by or associated with Mojang or Microsoft.**

@@ -1,0 +1,43 @@
+{
+  "data": [
+    {
+      "id": "acme/swift-2",
+      "name": "Acme: Swift 2",
+      "created": 1780000000,
+      "context_length": 262144,
+      "architecture": { "input_modalities": ["text"], "output_modalities": ["text"] },
+      "pricing": { "prompt": "0.0000001", "completion": "0.0000004", "input_cache_read": "0.00000001" },
+      "top_provider": { "context_length": 262144, "max_completion_tokens": 32768 },
+      "supported_parameters": ["tools", "tool_choice", "reasoning", "response_format"]
+    },
+    {
+      "id": "acme/swift-2:free",
+      "name": "Acme: Swift 2 (free)",
+      "created": 1780000000,
+      "context_length": 262144,
+      "architecture": { "output_modalities": ["text"] },
+      "pricing": { "prompt": "0", "completion": "0" },
+      "supported_parameters": ["tools"]
+    },
+    {
+      "id": "acme/painter-1",
+      "name": "Acme: Painter",
+      "architecture": { "output_modalities": ["image"] },
+      "pricing": { "prompt": "0.000001", "completion": "0.00004" }
+    },
+    {
+      "id": "acme/old-1",
+      "name": "Acme: Old",
+      "created": 1700000000,
+      "context_length": 32768,
+      "expiration_date": "2026-12-31",
+      "pricing": { "prompt": "0.000001", "completion": "0.000002" },
+      "supported_parameters": ["max_tokens"]
+    },
+    {
+      "id": "acme/router",
+      "name": "Acme: Router",
+      "pricing": { "prompt": "-1", "completion": "-1" }
+    }
+  ]
+}

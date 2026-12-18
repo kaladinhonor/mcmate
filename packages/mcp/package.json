@@ -1,0 +1,31 @@
+{
+  "name": "@mcmate/mcp",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "npm run build && node --test --test-timeout=60000 dist/*.test.js",
+    "mcp": "node dist/mcp-server.js",
+    "mcp:fast": "node dist/mcp-server.js --fast",
+    "postinstall": "node scripts/apply-vendor-patches.cjs"
+  },
+  "dependencies": {
+    "@eksses/eafe": "11.0.4",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "minecraft-data": "file:../../vendor/packages/minecraft-data-3.120.0-mcai263.tgz",
+    "minecrafthawkeye": "1.3.9",
+    "mineflayer": "file:../../vendor/packages/mineflayer-4.39.0-mcai263.tgz",
+    "mineflayer-pathfinder": "2.4.5",
+    "mineflayer-tool": "1.2.0",
+    "vec3": "0.2.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "typescript": "7.0.2"
+  },
+  "description": "mcmate MCP server: Minecraft tools, skills and physics",
+  "license": "MIT"
+}

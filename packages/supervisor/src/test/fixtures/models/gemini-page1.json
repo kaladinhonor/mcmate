@@ -1,0 +1,18 @@
+{
+  "models": [
+    {
+      "name": "models/gem-3-flash",
+      "displayName": "Gem 3 Flash",
+      "inputTokenLimit": 1048576,
+      "outputTokenLimit": 65536,
+      "supportedGenerationMethods": ["generateContent", "countTokens"],
+      "thinking": true
+    },
+    { "name": "models/text-embedding-005", "supportedGenerationMethods": ["embedContent"] },
+    { "name": "models/gem-embedding-001", "supportedGenerationMethods": ["generateContent", "embedContent"] },
+    { "name": "models/gem-3-flash-tts", "supportedGenerationMethods": ["generateContent"] },
+    { "name": "models/gem-3-flash-image", "inputTokenLimit": 32768, "supportedGenerationMethods": ["generateContent"] },
+    { "name": "models/gem-legacy", "supportedGenerationMethods": "generateContent" }
+  ],
+  "nextPageToken": "tok-2"
+}

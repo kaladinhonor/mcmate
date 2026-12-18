@@ -1,0 +1,5 @@
+
+Node,CommandLine,HandleCount,KernelModeTime,Name,ParentProcessId,ProcessId,UserModeTime,WorkingSetSize
+PC,"C:\Program Files\nodejs\node.exe" dist/index.js --a=1,2,3,420,1500000,node.exe,1,100,2500000,104857600
+PC,,0,0,System Idle Process,0,0,0,8192
+PC,C:\apps\voice\tts\.venv\Scripts\python.exe -I server.py,250,10,python.exe,1,300,20,419430400

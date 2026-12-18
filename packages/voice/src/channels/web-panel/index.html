@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>mcmate panel</title>
+<link rel="stylesheet" href="/panel.css">
+<script src="/panel.js" defer></script>
+</head>
+<body>
+<header>
+  <h1>mcmate</h1>
+  <span id="state" class="state">connecting…</span>
+  <button id="stop" type="button" class="stop" title="Stop the current task (no model call)">Stop</button>
+</header>
+<main>
+  <section id="status" aria-label="Status"><pre id="status-text">–</pre></section>
+  <section aria-label="Chat" class="chat">
+    <ol id="log" aria-live="polite"></ol>
+    <form id="form" autocomplete="off">
+      <input id="text" maxlength="600" placeholder="Message the bot…" aria-label="Message">
+      <button type="submit">Send</button>
+    </form>
+  </section>
+  <p id="nokey" class="hidden">No panel key. Open the URL printed in the console when the bridge started (it ends with <code>#k=…</code>).</p>
+</main>
+</body>
+</html>

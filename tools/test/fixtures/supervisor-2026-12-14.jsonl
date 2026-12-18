@@ -1,0 +1,12 @@
+{"ts":"2026-12-14T20:55:00.000Z","t":"query_basla"}
+{"ts":"2026-12-14T20:58:00.000Z","t":"sonuc","turns":3,"cost":0.010}
+{"ts":"2026-12-14T21:01:00.000Z","t":"sonuc","turns":2,"cost":0.025}
+{"ts":"2026-12-14T21:02:00.000Z","t":"arac","name":"mcp__minecraft__run_skill"}
+{"ts":"2026-12-14T21:02:01.000Z","t":"arac_sonuc","name":"mcp__minecraft__run_skill","ozet":"{\"background\":true,\"jobId\":\"job-1\"}"}
+{"ts":"2026-12-14T21:03:00.000Z","t":"arac_sonuc","name":"mcp__minecraft__run_skill","ozet":"{\"ok\":true,\"code\":\"OK\"}"}
+{"ts":"2026-12-14T21:04:00.000Z","t":"arac_sonuc","name":"mcp__minecraft__run_skill","ozet":"{\"ok\":false,\"code\":\"ACTION_TIMEOUT\"}"}
+{"ts":"2026-12-14T21:05:00.000Z","t":"is_sonuc","ok":true,"jobId":"job-1"}
+{"ts":"2026-12-14T21:06:00.000Z","t":"basla"}
+{"ts":"2026-12-14T21:07:00.000Z","t":"sonuc","turns":1,"cost":0.004}
+{"ts":"2026-12-14T21:08:00.000Z","t":"oyun_olayi","kind":"kick"}
+{"ts":"2026-12-14T21:09:00.000Z","t":"rate_limit","status":"allowed","resetsAt":1797300000}

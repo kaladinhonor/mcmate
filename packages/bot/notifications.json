@@ -1,0 +1,23 @@
+{
+  "_aciklama": "Oyun olayi yonlendirme (MCP EVENT_PUSH_URL -> supervizor /event, source:game + kind). bildirim: modelsiz ses koprusu /say (kanal voice|text|both; sablon {user} {text} {kind} {data.alan}). model: now|next|later (model turu), baglam (model turu acmadan baglama ekle), null (iletme). yalnizArkadas: kisi bot/kisiler.json'da degilse tamamen yok say. arkadasIse: kisi arkadassa bu alt kural kullanilir (arkadas vurusu alarm ve model turu acmaz). bastirmaSn: ayni tur + ayni kisi icin tekrar bastirma. Koordinat Discord'a gidebilir, oyun ici sohbete asla.",
+  "bastirmaSn": 30,
+  "bilinmeyenTur": { "bildirim": null, "model": "later" },
+  "turler": {
+    "death":               { "bildirim": { "kanal": "text", "sablon": "Öldüm: {text}" }, "model": "next" },
+    "attacked_by_player":  { "bildirim": { "kanal": "both", "sablon": "Dikkat, {user} bana saldırıyor!" }, "model": "now",
+                             "arkadasIse": { "bildirim": { "kanal": "text", "sablon": "{text}" }, "model": "baglam" } },
+    "low_health":          { "bildirim": { "kanal": "both", "sablon": "Canım azaldı: {text}" }, "model": null },
+    "friend_joined":       { "bildirim": { "kanal": "text", "sablon": "{text}" }, "model": "baglam" },
+    "friend_left":         { "bildirim": { "kanal": "text", "sablon": "{text}" }, "model": "baglam" },
+    "stranger_nearby":     { "bildirim": { "kanal": "text", "sablon": "Yakında yabancı: {text}" }, "model": "baglam" },
+    "kick":                { "bildirim": { "kanal": "both", "sablon": "Oyundan atıldım: {text}" }, "model": "baglam" },
+    "connection_stopped":  { "bildirim": { "kanal": "both", "sablon": "Oyun bağlantım koptu: {text}" }, "model": "baglam" },
+    "whisper":             { "yalnizArkadas": true, "bildirim": { "kanal": "text", "sablon": "[oyun fısıltı] {user}: {text}" }, "model": "next" },
+    "mentioned_in_chat":   { "yalnizArkadas": true, "bildirim": { "kanal": "text", "sablon": "[oyun sohbeti] {user}: {text}" }, "model": "next" },
+    "tool_low_durability": { "bildirim": null, "model": "later" },
+    "permission_granted":  { "bildirim": { "kanal": "text", "sablon": "İzin kaydedildi ({user} adına): {text}" }, "model": null },
+    "job_done":            { "bildirim": null, "model": "next" },
+    "job_failed":          { "bildirim": null, "model": "next" },
+    "setback_storm":       { "bildirim": null, "model": "baglam" }
+  }
+}

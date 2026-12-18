@@ -1,0 +1,12 @@
+{
+  "id": "opencode-go",
+  "label": "OpenCode Go",
+  "adapter": "openai-compatible",
+  "kind": "custom",
+  "baseUrl": "https://opencode.ai/zen/go/v1",
+  "apiKeyEnv": "OPENCODE_API_KEY",
+  "costMode": "unknown",
+  "subscription": true,
+  "verified": true,
+  "source": "opencodex cbf9de29 src/types/opencode-go.ts:5, src/providers/registry/entries-core.ts:920-922"
+}

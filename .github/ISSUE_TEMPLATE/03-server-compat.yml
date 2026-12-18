@@ -1,0 +1,28 @@
+name: Server compatibility
+description: The bot gets kicked, flagged or behaves differently on a server or with an anti-cheat. (Türkçe yazabilirsiniz.)
+labels: [compatibility]
+body:
+  - type: markdown
+    attributes:
+      value: We aim for vanilla-identical movement, not evasion. Reports help us find where the bot differs from the vanilla client. Do not name public servers.
+  - type: input
+    id: software
+    attributes: { label: Server software and version, placeholder: "Paper 26.3-…" }
+    validations: { required: true }
+  - type: input
+    id: anticheat
+    attributes: { label: Anti-cheat plugin and version (if any) }
+  - type: textarea
+    id: what
+    attributes: { label: What was flagged, and what was the bot doing? }
+    validations: { required: true }
+  - type: textarea
+    id: logs
+    attributes: { label: Anti-cheat alert lines and bot log lines, render: shell }
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I have permission to run a bot on this server (or it is my own test server).
+          required: true

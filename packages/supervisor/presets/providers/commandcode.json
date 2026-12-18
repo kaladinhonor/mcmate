@@ -1,0 +1,14 @@
+{
+  "id": "commandcode",
+  "label": "Command Code",
+  "adapter": "openai-compatible",
+  "kind": "custom",
+  "baseUrl": "https://api.commandcode.ai/provider/v1",
+  "apiKeyEnv": "COMMANDCODE_API_KEY",
+  "costMode": "unknown",
+  "subscription": true,
+  "verified": true,
+  "pace": { "urgentPreempt": true, "maxToolsPerTurn": 12, "maxTurnSec": 150, "advisorTimeoutSec": 90 },
+  "source": "opencodex cbf9de29 src/providers/registry/entries-core.ts:532-545 (models URL https://api.commandcode.ai/provider/v1/models)",
+  "notes": "Base URL from the owner decision (EK 10); the /models URL matches opencodex. Verified 2026-12-17 with an API key: GET /models (113 models, DeepSeek as deepseek/deepseek-v4.1-flash etc.) and POST /chat/completions with OpenAI tool calls."
+}

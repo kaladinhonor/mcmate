@@ -1,0 +1,10 @@
+{
+  "language": "tr",
+  "providers": [
+    { "preset": "claude-subscription", "acceptRisk": "I understand" },
+    { "preset": "chatgpt-subscription", "acceptRisk": "i understand " }
+  ],
+  "roles": { "player": { "provider": "claude-subscription" }, "advisor": { "provider": "chatgpt-subscription", "model": "auto" } },
+  "server": { "auth": "microsoft" },
+  "owner": { "minecraftName": "Owner" }
+}

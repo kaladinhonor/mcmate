@@ -1,0 +1,13 @@
+{
+  "id": "minimax",
+  "label": "MiniMax Coding Plan",
+  "adapter": "openai-compatible",
+  "kind": "custom",
+  "baseUrl": "https://api.minimax.io/v1",
+  "apiKeyEnv": "MINIMAX_API_KEY",
+  "costMode": "unknown",
+  "subscription": true,
+  "verified": true,
+  "source": "opencodex cbf9de29 src/providers/registry/entries-extended.ts:1161",
+  "docs": "https://platform.minimax.io"
+}

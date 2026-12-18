@@ -1,0 +1,15 @@
+{
+  "id": "zai",
+  "label": "Z.ai GLM Coding Plan",
+  "adapter": "openai-compatible",
+  "kind": "custom",
+  "baseUrl": "https://api.z.ai/api/coding/paas/v4",
+  "apiKeyEnv": "ZAI_API_KEY",
+  "modelsUrl": "https://api.z.ai/api/v1/models",
+  "costMode": "unknown",
+  "subscription": true,
+  "verified": true,
+  "source": "opencodex cbf9de29 src/providers/registry/entries-extended.ts:607-627, src/providers/free-directory.ts:136",
+  "docs": "https://docs.z.ai/guides/overview/quick-start",
+  "notes": "Chat Completions path of the coding plan; opencodex defaults to the Responses wire at /api/v1 and notes the chat path misbehaves for some models."
+}

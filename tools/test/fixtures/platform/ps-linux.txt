@@ -1,0 +1,4 @@
+      1       0  12345 00:00:03 systemd         /sbin/init splash
+    100       1 102400 00:01:02 node            /usr/bin/node /home/u/mc-ai/supervisor/dist/index.js --port 47811
+    300       1 409600 1-02:03:04 python3.12    /home/u/mc-ai/ses/tts/.venv/bin/python -I sunucu.py
+    400     100   2048 00:00:00 kworker/0:1     [kworker/0:1]

@@ -1,0 +1,15 @@
+:root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+body { margin: 0; max-width: 48rem; margin-inline: auto; padding: 1rem; }
+header { display: flex; align-items: center; gap: 1rem; }
+h1 { font-size: 1.25rem; margin: 0; }
+.state { flex: 1; opacity: .8; }
+.state.bad { color: #c0392b; }
+.stop { background: #c0392b; color: #fff; border: 0; padding: .5rem 1rem; border-radius: .4rem; font-weight: 600; cursor: pointer; }
+#status pre { background: rgba(127,127,127,.12); padding: .5rem; border-radius: .4rem; white-space: pre-wrap; }
+.chat ol { list-style: none; padding: 0; height: 50vh; overflow-y: auto; border: 1px solid rgba(127,127,127,.3); border-radius: .4rem; }
+.chat li { padding: .35rem .6rem; }
+.chat li.me { text-align: right; }
+.chat li.sys { opacity: .6; font-size: .9em; }
+form { display: flex; gap: .5rem; }
+form input { flex: 1; padding: .5rem; }
+.hidden { display: none; }

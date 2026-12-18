@@ -1,0 +1,22 @@
+name: Feature request
+description: Suggest an idea or an improvement. (Türkçe yazabilirsiniz.)
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes: { label: Problem, description: What are you trying to do, and what gets in the way? }
+    validations: { required: true }
+  - type: textarea
+    id: proposal
+    attributes: { label: Proposal }
+    validations: { required: true }
+  - type: dropdown
+    id: area
+    attributes: { label: Area, options: [gameplay skills, providers / models, voice, channels, setup / config, plugins, docs, other] }
+  - type: checkboxes
+    id: fairplay
+    attributes:
+      label: Fair play
+      options:
+        - label: This does not help evade anti-cheat, grief other players or share accounts.
+          required: true

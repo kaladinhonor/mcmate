@@ -1,0 +1,33 @@
+{
+  "data": [
+    {
+      "type": "model",
+      "id": "acme-swift-5-5",
+      "display_name": "Acme Swift 5.5",
+      "created_at": "2026-09-01T00:00:00Z",
+      "max_input_tokens": 200000,
+      "max_tokens": 64000,
+      "capabilities": {
+        "thinking": { "supported": true },
+        "structured_outputs": { "supported": true }
+      }
+    },
+    {
+      "type": "model",
+      "id": "acme-deep-5-1",
+      "display_name": "Acme Deep 5.1",
+      "created_at": "2026-06-01T00:00:00Z",
+      "max_input_tokens": 1000000,
+      "max_tokens": 128000,
+      "capabilities": {
+        "thinking": { "types": { "adaptive": { "supported": true } } },
+        "structured_outputs": { "supported": false }
+      }
+    },
+    { "type": "model", "id": " padded-id" },
+    { "type": "model", "id": 42 }
+  ],
+  "has_more": false,
+  "first_id": "acme-swift-5-5",
+  "last_id": "acme-deep-5-1"
+}

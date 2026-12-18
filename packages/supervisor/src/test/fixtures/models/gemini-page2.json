@@ -1,0 +1,18 @@
+{
+  "models": [
+    {
+      "name": "models/gem-3-pro",
+      "displayName": "Gem 3 Pro",
+      "inputTokenLimit": 1048576,
+      "outputTokenLimit": 65536,
+      "supportedGenerationMethods": ["generateContent"],
+      "thinking": true
+    },
+    { "name": "models/imagen-4", "supportedGenerationMethods": ["generateContent", "predict"] },
+    {
+      "name": "models/gem-3-flash",
+      "displayName": "duplicate across pages",
+      "supportedGenerationMethods": ["generateContent"]
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "id": "openrouter",
+  "label": "OpenRouter",
+  "adapter": "openai-compatible",
+  "kind": "openrouter",
+  "baseUrl": "https://openrouter.ai/api/v1",
+  "apiKeyEnv": "OPENROUTER_API_KEY",
+  "costMode": "auto",
+  "subscription": false,
+  "verified": true,
+  "source": "opencodex cbf9de29 src/providers/registry/entries-core.ts:1101-1105",
+  "docs": "https://openrouter.ai/docs",
+  "notes": "Reports usage.cost (costSource provider)."
+}
