@@ -519,16 +519,37 @@ test('K8: the ACL account comes from the process (whoami SID, os.userInfo), each
 test('K8: real icacls on a temp file - the inherited entries are gone and this process still reads the file, also with a wrong USERNAME', (t) => {
   if (process.platform !== 'win32') return t.skip('icacls exists on Windows only; on POSIX the file mode 600 is the protection (tested above)')
   const dir = tmp('mcmate-g26-acl-')
+  // The access list as SIDs (`icacls /save` writes SDDL), so localized account names do not matter.
+  // When the folder hands nothing down (GitHub's Windows runners), a new file gets the creator's default list as
+  // explicit entries: the account, SYSTEM and Administrators. Windows' own two may stay; no other account may.
+  // the system's whoami by full path, like config-store.mjs (in Git Bash PATH finds a POSIX whoami first)
+  const whoamiExe = path.win32.join(process.env.SystemRoot ?? process.env.windir ?? 'C:\Windows', 'System32', 'whoami.exe')
+  const me = /S-1-5-[0-9-]+/.exec(spawnSync(whoamiExe, ['/user', '/fo', 'csv', '/nh'], { encoding: 'utf8', windowsHide: true }).stdout ?? '')?.[0]
+  assert.ok(me, 'whoami /user gives this process its SID')
+  const alias = { SY: 'S-1-5-18', BA: 'S-1-5-32-544' } // SDDL writes these two well-known SIDs short
+  const windowsOwn = new Set(Object.values(alias))
   const acl = (file) => {
-    const r = spawnSync('icacls', [file], { encoding: 'utf8', windowsHide: true })
-    assert.equal(r.status, 0, 'icacls can list the file')
-    return { entries: (r.stdout.match(/:\(/g) ?? []).length, inherited: /\(I\)/.test(r.stdout) }
+    const out = path.join(dir, `acl-${path.basename(file)}.txt`)
+    const r = spawnSync('icacls', [file, '/save', out], { encoding: 'utf8', windowsHide: true })
+    assert.equal(r.status, 0, 'icacls can save the access list')
+    const dacl = fs.readFileSync(out, 'utf16le').replace(/^\uFEFF/, '').split(/\r?\n/).find((l) => /^D:/.test(l)) ?? ''
+    fs.rmSync(out, { force: true })
+    const aces = [...dacl.matchAll(/\(([^)]*)\)/g)].map((m) => m[1].split(';')).map((a) => { a[5] = alias[a[5]] ?? a[5]; return a })
+    return {
+      inherited: aces.some((a) => /ID/.test(a[1] ?? '')),
+      mine: aces.some((a) => a[5] === me),
+      others: aces.map((a) => a[5]).filter((sid) => sid !== me && !windowsOwn.has(sid)),
+    }
   }
+  const restricted = { inherited: false, mine: true, others: [] }
+  const probe = path.join(dir, 'probe.txt')
+  fs.writeFileSync(probe, 'x')
+  const plain = acl(probe)
   // 1. the plain case
   const file = path.join(dir, '.env')
   writeEnvSecrets(file, { A: '1' })
   assert.equal(envAclResult(file), true, 'the ACL step worked with the real tool')
-  assert.deepEqual(acl(file), { entries: 1, inherited: false }, 'one entry (this account), nothing inherited from the folder')
+  assert.deepEqual(acl(file), restricted, 'this account (and at most Windows own SYSTEM / Administrators), nothing inherited from the folder')
   assert.equal(fs.readFileSync(file, 'utf8'), 'A=1\n', 'still readable by this process')
   writeEnvSecrets(file, { B: '2' })
   assert.equal(fs.readFileSync(file, 'utf8'), 'A=1\nB=2\n', 'and writable')
@@ -537,13 +558,13 @@ test('K8: real icacls on a temp file - the inherited entries are gone and this p
   const second = path.join(dir, 'second.env')
   writeEnvSecrets(second, { A: '1' }, { env: wrong })
   assert.equal(envAclResult(second), true)
-  assert.deepEqual(acl(second), { entries: 1, inherited: false })
+  assert.deepEqual(acl(second), restricted)
   assert.equal(fs.readFileSync(second, 'utf8'), 'A=1\n')
   // 3. rollback shows the old failure: the same variables, account taken from them
   const third = path.join(dir, 'third.env')
   writeEnvSecrets(third, { A: '1' }, { env: { ...wrong, MCMATE_ENV_ACL_ACCOUNT: 'env' } })
   assert.equal(envAclResult(third), false, 'reported, so setup can warn')
-  assert.equal(acl(third).inherited, true, 'the inherited entries stay (what the fix closes)')
+  assert.deepEqual(acl(third), plain, 'the list stays what the folder gives a new file (what the fix closes)')
   fs.rmSync(dir, { recursive: true, force: true })
 })
 
