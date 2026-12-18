@@ -25,7 +25,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest, macos-latest]
         node: [24, 26]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
@@ -42,10 +42,10 @@ jobs:
         env:
           MCMATE_TEST_REQUIRE_BUILD: '1'   # a missing build fails the tool tests instead of skipping them
       - name: CLI from the clone (npx mcmate --help)
-        if: runner.os == 'Linux'
+        if: runner.os != 'Windows'
         run: |
           test "$(git ls-files -s tools/cli.mjs | cut -d' ' -f1)" = 100755
           npx --no-install mcmate --help
       - name: Python syntax (TTS helper)
-        if: runner.os == 'Linux'
+        if: runner.os != 'Windows'
         run: python3 -m py_compile packages/voice/tts/server.py
