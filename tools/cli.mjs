@@ -14,6 +14,7 @@ import { loadDelegates, runDelegate, cmdDoctor, cmdLogs, cmdSetup, cmdConfig, cm
 import { cmdColab } from './mcmate/colab.mjs'
 import { cmdKnowledge } from './cli-commands.mjs'
 import { cmdUpdate } from './mcmate/update.mjs'
+import { packageVersion } from './install-kind.mjs'
 
 export { GLOBAL_FLAGS, COMMANDS, levenshtein, suggest, parseArgs, parseCommandArgs, helpText, SUPERVISOR_FLAGS, supervisorArgs } from './cli-args.mjs'
 
@@ -25,6 +26,12 @@ export async function main(argv, io = {}) {
   const env = io.env ?? process.env
   const outLines = io.out ?? ((s) => process.stdout.write(`${s}\n`))
   const errLines = io.err ?? ((s) => process.stderr.write(`${s}\n`))
+  // Görev 38: `mcmate --version` / `-v` as the first argument prints the package version (the usual npm CLI
+  // convention: `npx mcmate --version`). After a command, --version stays that command's own flag.
+  if (argv[0] === '--version' || argv[0] === '-v') {
+    outLines(packageVersion(io.codeRoot) ?? 'unknown (source tree without a package version)')
+    return 0
+  }
   let parsed
   let t = createI18n(detectLanguage({ env, ...(io.localesDir ? { dir: io.localesDir } : {}) }), io.localesDir)
   try {

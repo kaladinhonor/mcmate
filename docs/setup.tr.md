@@ -14,11 +14,16 @@
 
 ## npm ile kurulum
 
+Üç kurulum yolu var.
+
+Dene. npm'in önbellek kopyası dışında kalıcı bir şey kurulmaz:
+
 ```sh
-npx mcmate setup          # sihirbazı çalıştırır; npm'in önbellek kopyası dışında kalıcı bir şey kurulmaz
+npx mcmate setup          # sihirbazı çalıştırır
+npx mcmate start
 ```
 
-ya da mcmate'i kurulu tut:
+Kalıcı kur:
 
 ```sh
 npm i -g mcmate
@@ -26,11 +31,32 @@ mcmate setup
 mcmate start
 ```
 
-Bu kılavuzun geri kalanındaki komutlar `npx mcmate ...` biçiminde yazılmıştır; bu biçim kaynak checkout'unda ve `npx` ile çalışır. `npm i -g mcmate` sonrasında bunun yerine `mcmate ...` yaz.
+Bir klasöre kur. Bu, npm sitesinin her paket sayfasında gösterdiği komuttur:
+
+```sh
+npm i mcmate
+npx mcmate setup
+npx mcmate start
+npx mcmate doctor
+```
+
+Bunları o klasörden çalıştır. Ayarlar ve veriler, global kurulumda olduğu gibi kullanıcı veri klasörüne gider, proje klasörüne asla gitmez. Böyle bir kurulumda `mcmate update` komutu çalıştırmak yerine o klasörde çalıştırılacak komutu (`npm i mcmate@latest`) yazar. `mcmate --version` (ya da `-v`) kurulu sürümü yazar.
+
+Bu kılavuzun geri kalanındaki komutlar `npx mcmate ...` biçiminde yazılmıştır; bu biçim kaynak checkout'unda, klasör kurulumunda ve `npx` ile çalışır. `npm i -g mcmate` sonrasında bunun yerine `mcmate ...` yaz.
 
 - **Tek paket.** `mcmate`, sıkıştırılmış yaklaşık 17 MB'lık (açılınca yaklaşık 160 MB) tek bir npm paketidir. Yamalı Minecraft 26.3 protokol yığını zaten içindedir: bilgisayarında hiçbir şey derlenmez ve mcmate'in kendi kurulum betiği yoktur. Yalnız Java Edition verisi dahildir.
 - **Paket klasörüne hiçbir şey yazılmaz.** Ayarlar, günlükler ve veriler kullanıcı veri klasörüne gider (bkz. [npm ya da npx kurulumunun veri klasörü](#npm-ya-da-npx-kurulumunun-veri-klasörü)).
-- **Ses modülleri isteğe bağlıdır.** Ses için iki yerel modül (`@discordjs/opus`, `sherpa-onnx-node`) isteğe bağlı bağımlılıktır. Biri kurulamazsa mcmate yine kurulur, ses kapalı kalır ve `mcmate doctor` bunu söyler. `@discordjs/opus` ikilisini bir kurulum betiğiyle indirir ve yeni npm sürümleri bağımlılıkların kurulum betiklerini engelleyebilir (npm 11.21 yalnız uyarır); sesi kullanacaksan `npm i -g mcmate --allow-scripts=@discordjs/opus` ile kur ya da her kurulum ve güncelleme için bir kez izin ver: `npm config set allow-scripts=@discordjs/opus --location=user`.
+- **Ses için kurulum betiği gerekmez.** Opus, `opusscript` paketinden gelir (WebAssembly'ye derlenmiş libopus). Tek yerel ses modülü `sherpa-onnx-node` (yerel konuşma tanıma) isteğe bağlı bir bağımlılıktır ve platformun için hazır derlenmiş paket olarak gelir. Kurulamazsa mcmate yine kurulur, yerel konuşma tanıma kapalı kalır ve `mcmate doctor` bunu söyler. `mcmate doctor` bir ses modülünün yüklenemediğini söylerse yeniden kur (`npm i -g mcmate` ya da klasörde `npm i mcmate`).
+- **Opus maliyeti.** 48 kHz stereo sesin 60 saniyesini çözmek `opusscript` ile gerçek zamanın %0,35'i, eski yerel `@discordjs/opus` ile %0,26'sı kadar sürdü; kodlama %1,32 ve %1,24 sürdü. İkisi de libopus kullanır, bu yüzden ses kalitesi aynıdır.
+
+## Bilinen kurulum uyarıları
+
+npm kurulum sırasında bunları yazabilir. Hiçbiri mcmate'in bozuk olduğu anlamına gelmez.
+
+- **`npm warn EBADENGINE ... @discordjs/voice ... required: { node: '>=24.17.0' }`**, Node 24.17'den eskiyse çıkar. Yalnız Discord ses kanalı Node 24.17 ister; geri kalanı Node 24 ile çalışır. Discord ses kanalı ayarlıysa `mcmate setup` ve `mcmate doctor` bunu söyler; `mcmate start` eski bir Node'da sesle başlamayı reddeder. Çözüm: Node'u 24.17 ya da üstüne güncelle. mcmate'in kendi `engines` değeri bilerek `>=24` kalır: yükseltmek bu satırı kaldırmadan ikinci bir EBADENGINE satırı ekler ve yalnız yazı kullananlara yanlışlıkla çalıştıramayacaklarını söyler.
+- **`@discordjs/voice` 1.0.0-dev derlemesi için `npm warn deprecated` ("This version is deprecated").** mcmate, Discord ses kitaplığının bir geliştirme derlemesini sabitler. Kararlı 0.19.2 de DAVE'i (Discord'un uçtan uca ses şifrelemesi) destekler; ancak alma yolu henüz çözemediği kareleri Opus çözücüsüne verir ve oturumun eski sürüme düşmesini işlemez. Geliştirme derlemesi bu kareleri atar ve sürüm düşmesini işler; mcmate de konuşmayı dinler. discord.js, daha yeni bir derleme yayımlanır yayımlanmaz her geliştirme derlemesini kullanımdan kalkmış işaretler; bu yüzden bu uyarı beklenir. Derlemenin bozuk olduğu anlamına gelmez.
+- **`npm audit`**, mcmate'in kendi paketleri için bulgu vermemelidir. Aynı klasördeki başka paketleri anan bulgular o paketlere aittir. Bir mcmate kurulumunda `npm audit fix --force` komutunu asla çalıştırma: npm, eski bir yer tutucu sürüm olan mcmate 0.0.1'i kurarak "düzeltmeyi" önerebilir; bu bir sürüm düşürmedir.
+- **`npm notice New major version of npm available`** npm'in kendi bildirimidir. mcmate ile ilgisi yoktur.
 
 ## Kaynaktan kurulum (geliştiriciler için)
 
@@ -45,7 +71,7 @@ npm run build
 npx mcmate setup
 ```
 
-`npm run bootstrap`, `vendor:stack`, `npm ci --include=dev` ve `npm run build` adımlarını tek seferde çalıştırır. Yamalı Minecraft 26.3 protokol yığını burada kaynaktan derlenir. Klonun içinde `npx mcmate` klonun kendi CLI'sini çalıştırır ve hiçbir şey indirmez. Ses yüklenemezse `npm rebuild @discordjs/opus` çalıştır.
+`npm run bootstrap`, `vendor:stack`, `npm ci --include=dev` ve `npm run build` adımlarını tek seferde çalıştırır. Yamalı Minecraft 26.3 protokol yığını burada kaynaktan derlenir. Klonun içinde `npx mcmate` klonun kendi CLI'sini çalıştırır ve hiçbir şey indirmez. Bir ses modülü yüklenemezse klonda `npm install` çalıştır; hiçbir ses modülü derleme ya da kurulum betiği gerektirmez. Eski bir checkout'tan `@discordjs/opus` kurulu kalmış bir klon çalışmaya devam eder: prism-media onu tercih eder.
 
 ## Sihirbazı çalıştır
 
@@ -399,12 +425,12 @@ Bot çalışıyorsa `mcmate update` önce `mcmate stop` çalıştırmanı ister 
 | Kurulum | `mcmate update` |
 |---|---|
 | npm, global | Onayından sonra `npm i -g mcmate@latest` çalıştırır (varsayılan cevap Hayır); `--yes` soruyu atlar. Terminal yoksa ve `--yes` verilmediyse yalnız komutu yazar. |
-| npm, proje içi | O projede `npm i mcmate@latest` önerir. |
+| npm, proje içi (`npm i mcmate`) | Çalıştırmak yerine o klasörde çalıştırılacak `npm i mcmate@latest` komutunu yazar. |
 | `npx` | `npx mcmate@latest` önerir. |
 | Git checkout'u | `git pull --ff-only` ve `npm run bootstrap` çalıştırır. Yerel değişiklik varsa hiçbir şey çalıştırmaz ve uyarır. |
 | Git'siz kaynak klasörü (açılmış arşiv) | Son Release sayfasını gösterir. |
 
-Sonucu `mcmate doctor` ile denetle. Ayarlarına ve verilerine dokunulmaz. Sesi kullanıyorsan, güncellemenin ses modülünü kaybetmemesi için [npm ile kurulum](#npm-ile-kurulum) bölümündeki `allow-scripts` ayarını koru.
+Sonucu `mcmate doctor` ile denetle. Ayarlarına ve verilerine dokunulmaz. Ses artık kurulum betiği gerektirmez; bu yüzden güncelleme için ek bir npm ayarı gerekmez.
 
 ### 0.1.0'dan yükseltme
 

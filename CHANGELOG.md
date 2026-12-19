@@ -5,6 +5,28 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 
 ## [Unreleased]
 
+### Added
+
+- Three install paths are documented: try it with `npx mcmate setup`, keep it with `npm i -g mcmate`, or install it into a folder with `npm i mcmate` and run `npx mcmate setup`, `start` and `doctor` from that folder. Settings and data go to the user data folder in all three.
+- `mcmate --version` (or `-v`) prints the installed version.
+- A "Known install warnings" section in `docs/setup.md` explains the warnings that remain (EBADENGINE for Discord voice on Node older than 24.17, the deprecated `@discordjs/voice` development build, `npm audit`, npm's own notices).
+- `mcmate setup` now says when the Node.js version is too old for the Discord voice channel.
+
+### Changed
+
+- Voice: Opus now comes from `opusscript` (libopus compiled to WebAssembly) instead of `@discordjs/opus`. No dependency of mcmate needs an install script any more (mcmate itself never had one), and `--allow-scripts=@discordjs/opus` is no longer needed. Decoding 60 s of 48 kHz stereo audio takes 0.35 % of real time instead of 0.26 %; encoding takes 1.32 % instead of 1.24 %. Same codec, same sound quality. The only native voice module left is the optional `sherpa-onnx-node`, a prebuilt package without an install script.
+- The update check asks again after an upgrade instead of showing an older "latest" for up to a day. It used to say "up to date (latest: 0.0.1)" right after installing 0.2.0.
+- `mcmate update` no longer prints the allow-scripts voice note.
+
+### Removed
+
+- Install warnings that came from `@discordjs/opus` and its build tool `@discordjs/node-pre-gyp`: deprecation warnings for inflight, glob@7, rimraf@3, npmlog, gauge, are-we-there-yet and tar@6, and the npm 11 "install-scripts ... not yet covered by allowScripts" warning.
+
+### Security
+
+- The bundled Minecraft stack now carries uuid 11.1.1 instead of 8.3.2, 9.0.1 and 10.0.0 (advisory GHSA-w5hq-g745-h8pq). Only `uuid.v4()` is used by `@azure/msal-node`, `yggdrasil` and `minecrafthawkeye`; we checked. This removes the moderate `npm audit` chain uuid, @azure/msal-node, prismarine-auth, minecraft-protocol, mineflayer, yggdrasil and minecrafthawkeye.
+- Removing `@discordjs/opus` also removes these `npm audit` findings: tar (critical), `@discordjs/node-pre-gyp`, `@discordjs/opus`, prism-media, glob and rimraf (high and moderate).
+
 ## [0.2.0] - 2026-12-19
 
 ### Added

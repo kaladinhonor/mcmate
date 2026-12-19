@@ -65,7 +65,7 @@ export function harnessVersion(command, { run = spawnSync, env = process.env, pl
 export const MIN_NODE_MAJOR = 24
 /** The voice bridge's @discordjs/voice needs this Node (packages/voice engines); C40-a / A34-4. */
 export const VOICE_MIN_NODE = '24.17.0'
-const versionAtLeast = (v, min) => {
+export const versionAtLeast = (v, min) => {
   const a = String(v).split('.').map(Number), b = min.split('.').map(Number)
   for (let i = 0; i < 3; i++) if ((a[i] || 0) !== b[i]) return (a[i] || 0) > b[i]
   return true
@@ -394,8 +394,13 @@ export function updateCheckLine(u) {
   return u.available ? { id: 'update', level: 'warn', key: 'doctor.update.available', vars } : { id: 'update', level: 'ok', key: 'doctor.update.current', vars }
 }
 
-/** Native modules of Discord voice and the local speech models (optional: without them voice stays off). */
-export const VOICE_NATIVE_MODULES = Object.freeze(['@discordjs/opus', 'sherpa-onnx-node'])
+/**
+ * Modules of Discord voice and the local speech models (without them voice stays off). Görev 38: Opus comes from
+ * opusscript (libopus compiled to WebAssembly, no install script) instead of @discordjs/opus, whose install script
+ * newer npm versions block and whose build tool pulled deprecated and vulnerable packages into every install.
+ * prism-media still prefers @discordjs/opus when a source checkout has it.
+ */
+export const VOICE_NATIVE_MODULES = Object.freeze(['opusscript', 'sherpa-onnx-node'])
 
 /** Folders the voice native modules are resolved from: the voice package of either layout, then the code folder. */
 export function voiceNativeBases(root, codeRoot = CHECKOUT, exists = fs.existsSync) {
@@ -439,8 +444,9 @@ export function probeNativeModules({ bases, modules = VOICE_NATIVE_MODULES, run 
 }
 
 /**
- * Görev 30 (contract §5): the voice native modules line. npm 11 and newer skip dependency install scripts by default,
- * so a global install may lack the @discordjs/opus binary; sherpa-onnx-node comes as an optional platform package.
+ * Görev 30 (contract §5): the voice modules line. Görev 38: no voice module needs an install script any more
+ * (opusscript is plain JS + WebAssembly; sherpa-onnx-node comes as an optional platform package), so a reinstall
+ * restores a missing one.
  * Missing: WARN when voice is configured (Discord voice on, or a `voice` section), else SKIP (information). Never FAIL:
  * mcmate runs without voice. `probe`: injectable () -> probeNativeModules() result.
  */
@@ -454,7 +460,7 @@ export function voiceNativeCheck({ cfg, root, kind, codeRoot = CHECKOUT, probe }
   const vars = {
     missing: missing.map((m) => m.name).join(', '),
     errors: missing.map((m) => `${m.name}: ${m.found ? m.error ?? 'error' : 'not installed'}`).join('; '),
-    hint: packaged ? 'npm i -g mcmate --allow-scripts=@discordjs/opus' : 'npm rebuild @discordjs/opus',
+    hint: packaged ? 'npm i -g mcmate' : 'npm install',
     dir: codeRoot,
   }
   if (used) return { id: 'voice.native', level: 'warn', key: packaged ? 'doctor.voiceNative.missing.packaged' : 'doctor.voiceNative.missing.source', vars }

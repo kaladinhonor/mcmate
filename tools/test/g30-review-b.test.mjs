@@ -120,5 +120,6 @@ test('B3 start: a second start right after the first does not start a second ref
 test('B4 locale: the Turkish voice native OK line says the modules can be loaded', async () => {
   const { createI18n } = await import('../i18n.mjs')
   const tr = createI18n('tr')
-  assert.equal(tr('doctor.voiceNative.ok', { modules: '@discordjs/opus' }), 'Ses: yerel modüller yüklenebiliyor (@discordjs/opus)')
+  // Görev 38: "ses modülleri" (opusscript is not a native module).
+  assert.equal(tr('doctor.voiceNative.ok', { modules: 'opusscript' }), 'Ses: ses modülleri yüklenebiliyor (opusscript)')
 })

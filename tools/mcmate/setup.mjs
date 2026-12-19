@@ -11,7 +11,7 @@ import { Writable } from 'node:stream'
 import { ENV_NAME, GATEWAY_PLAYER_ADAPTERS, HARNESS_CHOICES, PROVIDER_PRESETS, RISK_PHRASE, findPreset, providerEntry, riskAccepted } from './providers.mjs'
 import { isLoopbackHostName } from './mcp-launch.mjs'
 import { ENV_FILE_NAME, ensureRoot, loadSchema, readConfig, writeConfig, writeEnvSecrets } from './config-store.mjs'
-import { voiceChecks } from './doctor.mjs'
+import { VOICE_MIN_NODE, versionAtLeast, voiceChecks, voiceWanted } from './doctor.mjs'
 
 export const SETUP_ROLES = Object.freeze(['player', 'advisor'])
 const MC_NAME = /^[A-Za-z0-9_]{3,16}$/
@@ -638,10 +638,15 @@ ${t('setup.section.autonomy')}`)
  * `mcmate doctor`: local speech-to-text model, wake-word model, text-to-speech Python environment, cloud keys), each
  * with where it goes and the command. [] when everything needed is there or voice is not configured.
  */
-export async function voiceSetupNotes({ t, config, root, env = {}, check, platform } = {}) {
+export async function voiceSetupNotes({ t, config, root, env = {}, check, platform, nodeVersion = process.versions.node } = {}) {
   if (!root) return []
   let lines = []
   try { lines = (await voiceChecks({ cfg: config, root, env, check, ...(platform ? { platform } : {}) })).filter((c) => c.level !== 'ok') } catch { return [] }
+  // Görev 38: the Node check of `mcmate doctor` (node.voice) said here too. npm only warns (EBADENGINE of
+  // @discordjs/voice) and `mcmate start` refuses later; the wizard is where the user can still act on it.
+  try {
+    if (voiceWanted(config) && !versionAtLeast(nodeVersion, VOICE_MIN_NODE)) lines.unshift({ key: 'doctor.node.voiceOld', vars: { version: nodeVersion, min: VOICE_MIN_NODE } })
+  } catch {}
   if (!lines.length) return []
   return [t('setup.voice.missing'), ...lines.map((c) => `  - ${t(c.key, c.vars)}`)]
 }

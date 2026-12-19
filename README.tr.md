@@ -25,23 +25,17 @@
 
 Gerekenler: Node.js 24+ (Discord sesi için 24.17+), kullanma iznin olan bir Minecraft: Java Edition 26.3 sunucusu (yalnız 26.3), bot için ayrı bir Minecraft: Java hesabı (asıl hesabını asla kullanma) ve bir model: API anahtarı, yerel Ollama ya da kurulu bir kodlama harness'ı (OpenCode / Codex CLI). Windows, Linux ve macOS. Git yalnız [kaynaktan kurulum](#kaynaktan-kurulum-geliştiriciler-için) için gerekir.
 
-```sh
-npx mcmate setup      # dil, rol başına model, sunucu, bot adı, sahip ve arkadaşlar
-```
+Üç kurulum yolu var:
 
-ya da bir kez kurup kullan:
+- **Dene:** `npx mcmate setup`, sonra `npx mcmate start`. npm'in önbellek kopyası dışında kalıcı bir şey kurulmaz.
+- **Kalıcı kur:** `npm i -g mcmate`, sonra `mcmate setup` ve `mcmate start`.
+- **Bir klasöre kur:** `npm i mcmate` (npm sitesinin gösterdiği komut). O klasörde `npx mcmate setup`, `npx mcmate start` ve `npx mcmate doctor` çalıştır. Ayarlar ve veriler yine kullanıcı veri klasörüne gider, proje klasörüne asla gitmez.
 
-```sh
-npm i -g mcmate
-mcmate setup          # dil, rol başına model, sunucu, bot adı, sahip ve arkadaşlar
-mcmate start
-```
-
-`mcmate doctor` kurulumu denetler, `mcmate status` neyin çalıştığını gösterir, `mcmate stop` her şeyi durdurur, `mcmate update` mcmate'i günceller. Ayrıntılar: [docs/setup.tr.md](docs/setup.tr.md).
+`mcmate setup` dil, rol başına model, sunucu, bot adı, sahip ve arkadaşları sorar. `mcmate --version` (ya da `-v`) kurulu sürümü yazar. `mcmate doctor` kurulumu denetler, `mcmate status` neyin çalıştığını gösterir, `mcmate stop` her şeyi durdurur, `mcmate update` mcmate'i günceller. Ayrıntılar: [docs/setup.tr.md](docs/setup.tr.md).
 
 npm paketi yaklaşık 17 MB'tır (açılınca yaklaşık 160 MB) ve yamalı Minecraft 26.3 protokol yığınını çalışmaya hazır taşır: bilgisayarında hiçbir şey derlenmez ve mcmate'in kendi kurulum betiği yoktur. Paket kendi klasörüne asla yazmaz. Ayarların ve verilerin kullanıcı veri klasörüne gider: Windows'ta `%APPDATA%\mcmate`, macOS'ta `~/Library/Application Support/mcmate`, Linux'ta `$XDG_DATA_HOME/mcmate` (yoksa `~/.local/share/mcmate`); `--root` ya da `MCMATE_ROOT` başka bir klasör seçer ([ayarlar nerede saklanır](docs/setup.tr.md#ayarlar-nerede-saklanır)). `mcmate start`, `status` ve `doctor` yeni bir sürüm olduğunda haber verir; günde en çok bir kez ve bot açılırken hiç beklemeden. `MCMATE_NO_UPDATE_CHECK=1` bunu kapatır ([güncelleme](docs/setup.tr.md#güncelleme)).
 
-İki yerel ses modülü isteğe bağlıdır: kurulamazlarsa mcmate yine kurulur, ses kapalı kalır ve `mcmate doctor` bunu söyler. `@discordjs/opus` ikilisini bir kurulum betiğiyle indirir ve yeni npm sürümleri bağımlılıkların kurulum betiklerini engelleyebilir (npm 11.21 yalnız uyarır); `mcmate doctor` ses modüllerinin yüklenemediğini söylerse `npm i -g mcmate --allow-scripts=@discordjs/opus` ile kur.
+Ses için kurulum betiği gerekmez. Opus, `opusscript` paketinden gelir (WebAssembly'ye derlenmiş libopus). Tek yerel ses modülü olan `sherpa-onnx-node` (yerel konuşma tanıma) isteğe bağlıdır ve platformun için hazır derlenmiş paket olarak gelir. `mcmate doctor` bir ses modülünün yüklenemediğini söylerse yeniden kur: `npm i -g mcmate` ya da klasörde `npm i mcmate`. Kurulum sırasında npm'in yazabileceği uyarılar [Bilinen kurulum uyarıları](docs/setup.tr.md#bilinen-kurulum-uyarıları) bölümünde açıklanır.
 
 ## Kaynaktan kurulum (geliştiriciler için)
 

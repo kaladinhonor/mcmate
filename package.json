@@ -92,6 +92,7 @@
     "vec3": "0.2.0",
     "minecraft-protocol": "file:vendor/packages/minecraft-protocol-1.68.0-mcai263.tgz",
     "prismarine-chunk": "file:vendor/packages/prismarine-chunk-1.41.0-mcai263.tgz",
-    "prismarine-physics": "file:vendor/packages/prismarine-physics-1.11.1-mcai263.tgz"
+    "prismarine-physics": "file:vendor/packages/prismarine-physics-1.11.1-mcai263.tgz",
+    "uuid": "11.1.1"
   }
 }

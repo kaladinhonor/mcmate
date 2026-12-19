@@ -128,7 +128,7 @@ The npm package also ships the MCP server's runtime dependencies in node_modules
   (`ask_advisor`). mcmate itself is MIT; this dependency keeps its own terms.
 - **@eksses/eafe** — MIT (direct dependency of the MCP package). **@modelcontextprotocol/sdk** — MIT. **zod** — MIT.
 - **discord.js** and **@discordjs/*** — Apache-2.0 (`@discordjs/voice` is pinned to a development build of its
-  1.0 line, see the changelog's known limitations). **@discordjs/opus** — MIT (bundles libopus, BSD-3-Clause).
+  1.0 line, see the changelog's known limitations). **opusscript** — MIT (includes libopus compiled to WebAssembly, BSD-3-Clause).
   **prism-media** — Apache-2.0.
 - **sherpa-onnx-node** — Apache-2.0 (bundles ONNX Runtime, MIT).
 - **prismarine-*** (auth, block, chat, entity, item, nbt, recipe, registry, windows, world, biome), **protodef**,

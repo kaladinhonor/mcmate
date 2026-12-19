@@ -65,7 +65,6 @@ packages/supervisor/src/test/provider-cli.test.ts:ddcdd2e8e504eb81b581ae961c55de
 packages/supervisor/src/test/provider-core.test.ts:35f4f336dcd5224ef486edffd14dc22fbd43fe81b3185bca4664324d135b11d9
 packages/supervisor/src/test/provider-openai.test.ts:0a102d1c0cafe94ca83f53feb1f6316efe4a98dd8e80af5844ff2c8db8cdd88a
 packages/supervisor/src/test/provider-openai.test.ts:d648b243a3e817eaa3309e00e183483f2867baadf522099f0c2121770536b25a
-packages/voice/package.json:5b13755e01cb704444fc4db4931221e36d3a98c6233afff0ac40d22689648343
 packages/voice/src/bridge.js:487a9f30515f7b5e5e87936704de64e42ea0b724b94832b0438080f02254ec8f
 tools/leak-gate.mjs:34146ce1ba492ed7acf9a9925a04541645c203d9652183c6e238f55786c8b66f
 tools/leak-gate.mjs:838c4c2573848f58e74332341a7ca6bc5cd86a8aec7d644137d53b4d597f10f5
@@ -90,7 +89,6 @@ packages/voice/test/channel-telegram.test.mjs:b76711d70b941661de2316a38ed8a21e9f
 packages/voice/test/fake-telegram.mjs:539bbee65a8df096061ba1330a5adfd6cc34591830a8556010504eee3397ca26
 tools/test/login.test.mjs:632f0810365aa45c062819a1b7bd840cdf32bc2d836563c4ddefa52e1c30e047
 # Task 14: public npm package author address inside package-lock.json (third party, not personal data)
-package-lock.json:b0373516d594ddd199b25c3655332b354837e065c5cc232f5043189897900ca7
 # Task 25: npm package spec @deepseek-ai/dsh pinned to a version (looks like an address to the scanner; not personal data)
 docs/plugins/dsh.md:1f5a4c218492fdb57047a35a5f6daa65909f1b77b617d70b7f9a6d16edef2519
 docs/plugins/dsh.tr.md:1f5a4c218492fdb57047a35a5f6daa65909f1b77b617d70b7f9a6d16edef2519

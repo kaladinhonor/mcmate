@@ -10,7 +10,8 @@
 //      dependencies of the workspace packages are merged and pinned to the installed versions; the whole runtime
 //      dependency closure of the MCP server (the patched PrismarineJS 26.3 stack, mineflayer-pathfinder and
 //      prismarine-world with the anti-cheat patches already applied) is copied from the tested tree and listed in
-//      bundleDependencies; the voice native modules are optionalDependencies (a failed build leaves voice off).
+//      bundleDependencies; the voice native module (sherpa-onnx-node) is an optionalDependency (a failed install
+//      leaves voice off). Opus comes from opusscript, a plain dependency without an install script (Görev 38).
 //      The package has no install scripts: the patches are already in the bundled copies.
 //   3. Bedrock Edition data is removed from the bundled minecraft-data (mcmate is Java Edition only; the `common`
 //      folder that index.js reads stays), then a load test touches every field of minecraft-data 26.3 and creates a
@@ -40,8 +41,12 @@ export const DEFAULT_ROOT = path.resolve(SCRIPT_DIR, '..')
 export const WORKSPACES = Object.freeze(['mcp', 'supervisor', 'voice'])
 /** The workspace whose whole runtime dependency closure is bundled (patched protocol stack). */
 export const BUNDLED_WORKSPACE = 'mcp'
-/** Native voice modules: optional, so a failed build or a blocked install script leaves the package installed. */
-export const OPTIONAL_NATIVE = Object.freeze(['@discordjs/opus', 'sherpa-onnx-node'])
+/**
+ * Native voice modules: optional, so a failed install leaves the package installed. Görev 38: @discordjs/opus is gone
+ * (replaced by opusscript, WebAssembly, a plain dependency): its install script is blocked by newer npm versions and
+ * its build tool brought tar@6, rimraf@3, glob@7, npmlog and six deprecation warnings into every install.
+ */
+export const OPTIONAL_NATIVE = Object.freeze(['sherpa-onnx-node'])
 /** Patched modules whose licence file must be in the package (MIT notices of the bundled, modified copies). */
 export const PATCHED_MODULES = Object.freeze(['minecraft-data', 'minecraft-protocol', 'mineflayer', 'prismarine-chunk', 'prismarine-physics', 'mineflayer-pathfinder', 'prismarine-world'])
 /** Never bundled: platform binaries arrive through the SDK's own optionalDependencies at install time. */

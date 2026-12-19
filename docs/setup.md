@@ -14,11 +14,16 @@
 
 ## Install from npm
 
+There are three ways to install it.
+
+Try it. Nothing stays installed except npm's cached copy:
+
 ```sh
-npx mcmate setup          # runs the wizard; nothing stays installed except npm's cached copy
+npx mcmate setup          # runs the wizard
+npx mcmate start
 ```
 
-or keep mcmate installed:
+Keep it:
 
 ```sh
 npm i -g mcmate
@@ -26,11 +31,32 @@ mcmate setup
 mcmate start
 ```
 
-The commands in the rest of this guide are written `npx mcmate ...`, which works in a source checkout and with `npx`. After `npm i -g mcmate`, write `mcmate ...` instead.
+Install it into a folder. This is the command the npm website shows on every package page:
+
+```sh
+npm i mcmate
+npx mcmate setup
+npx mcmate start
+npx mcmate doctor
+```
+
+Run these from that folder. Settings and data still go to the user data folder, as with a global install, never into the project folder. In such an install, `mcmate update` prints the command to run in that folder (`npm i mcmate@latest`) instead of running it. `mcmate --version` (or `-v`) prints the installed version.
+
+The commands in the rest of this guide are written `npx mcmate ...`, which works in a source checkout, in a folder install and with `npx`. After `npm i -g mcmate`, write `mcmate ...` instead.
 
 - **One package.** `mcmate` is a single npm package of about 17 MB packed (about 160 MB unpacked). The patched Minecraft 26.3 protocol stack is already inside it: nothing is built on your computer and mcmate itself has no install script. Only Java Edition data is included.
 - **Nothing is written into the package folder.** Settings, logs and data go to your user data folder (see [Data folder of an npm or npx install](#data-folder-of-an-npm-or-npx-install)).
-- **Voice modules are optional.** The two native modules for voice (`@discordjs/opus`, `sherpa-onnx-node`) are optional dependencies. If one cannot be installed, mcmate still installs, voice stays off and `mcmate doctor` says so. `@discordjs/opus` downloads its binary in an install script, and newer npm versions can block the install scripts of dependencies (npm 11.21 only warns about them); if you want voice, install with `npm i -g mcmate --allow-scripts=@discordjs/opus`, or allow it once for every install and update with `npm config set allow-scripts=@discordjs/opus --location=user`.
+- **Voice needs no install script.** Opus comes from `opusscript` (libopus compiled to WebAssembly). The only native voice module is `sherpa-onnx-node` (local speech-to-text), an optional dependency that comes as a prebuilt package for your platform. If it cannot be installed, mcmate still installs, local speech-to-text stays off and `mcmate doctor` says so. If `mcmate doctor` says a voice module cannot be loaded, reinstall (`npm i -g mcmate`, or `npm i mcmate` in the folder).
+- **Opus cost.** We measured decoding 60 s of 48 kHz stereo audio at 0.35 % of real time with `opusscript` and 0.26 % with the old native `@discordjs/opus`; encoding took 1.32 % and 1.24 %. Both use libopus, so the sound quality is the same.
+
+## Known install warnings
+
+npm may print these during install. None of them means mcmate is broken.
+
+- **`npm warn EBADENGINE ... @discordjs/voice ... required: { node: '>=24.17.0' }`** on Node older than 24.17. Only the Discord voice channel needs Node 24.17; the rest runs on Node 24. `mcmate setup` and `mcmate doctor` say it when a Discord voice channel is configured, and `mcmate start` refuses to start with voice on an older Node. Fix: update Node to 24.17 or newer. mcmate's own `engines` stays `>=24` on purpose: raising it would add a second EBADENGINE line without removing this one, and would wrongly tell text-only users they cannot run it.
+- **`npm warn deprecated` for a `@discordjs/voice` 1.0.0-dev build ("This version is deprecated").** mcmate pins a development build of the Discord voice library. The stable 0.19.2 also supports DAVE (Discord's end-to-end voice encryption), but its receive path hands frames it cannot decrypt yet to the Opus decoder and does not handle a session downgrade. The development build drops such frames and handles the downgrade, and mcmate listens to speech. discord.js marks every development build deprecated as soon as a newer one is published, so this warning is expected. It does not mean the build is broken.
+- **`npm audit`** should report no findings for mcmate's own packages. Findings that name other packages in the same folder belong to those packages. Never run `npm audit fix --force` on an mcmate install: npm may offer to "fix" by installing mcmate 0.0.1, an old placeholder release, which is a downgrade.
+- **`npm notice New major version of npm available`** is npm's own notice. It is unrelated to mcmate.
 
 ## Install from source (for developers)
 
@@ -45,7 +71,7 @@ npm run build
 npx mcmate setup
 ```
 
-`npm run bootstrap` runs `vendor:stack`, `npm ci --include=dev` and `npm run build` in one step. The patched Minecraft 26.3 protocol stack is built from source here. Inside the clone, `npx mcmate` runs the clone's own CLI and downloads nothing. If voice fails to load, run `npm rebuild @discordjs/opus`.
+`npm run bootstrap` runs `vendor:stack`, `npm ci --include=dev` and `npm run build` in one step. The patched Minecraft 26.3 protocol stack is built from source here. Inside the clone, `npx mcmate` runs the clone's own CLI and downloads nothing. If a voice module fails to load, run `npm install` in the clone; no voice module needs a build or an install script. A clone that still has `@discordjs/opus` installed from an older checkout keeps working: prism-media prefers it.
 
 ## Run the wizard
 
@@ -399,12 +425,12 @@ If the bot is running, `mcmate update` asks you to run `mcmate stop` first and d
 | Install | `mcmate update` |
 |---|---|
 | npm, global | Runs `npm i -g mcmate@latest` after you confirm (the default answer is No); `--yes` skips the question. Without a terminal and without `--yes` it only prints the command. |
-| npm, inside a project | Suggests `npm i mcmate@latest` in that project. |
+| npm, inside a project (`npm i mcmate`) | Prints `npm i mcmate@latest` to run in that folder instead of running it. |
 | `npx` | Suggests `npx mcmate@latest`. |
 | Git checkout | Runs `git pull --ff-only` and `npm run bootstrap`. With local changes it runs nothing and tells you. |
 | Source folder without git (unpacked archive) | Points to the newest Release page. |
 
-Check the result with `mcmate doctor`. Your settings and data are not touched. If you use voice, keep the `allow-scripts` setting from [Install from npm](#install-from-npm) so an update does not lose the voice module.
+Check the result with `mcmate doctor`. Your settings and data are not touched. Voice needs no install script any more, so an update needs no extra npm setting for it.
 
 ### Upgrading from 0.1.0
 
