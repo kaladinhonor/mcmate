@@ -90,7 +90,7 @@ test('routing: every English flag of a delegated command is mapped by the bridge
 })
 
 test('commands: the English command set is fixed (no aliases)', () => {
-  assert.deepEqual(Object.keys(COMMANDS).sort(), ['colab', 'config', 'create', 'doctor', 'help', 'knowledge', 'login', 'logs', 'mcp', 'models', 'plugin', 'service', 'setup', 'start', 'status', 'stop', 'test', 'watch'])
+  assert.deepEqual(Object.keys(COMMANDS).sort(), ['colab', 'config', 'create', 'doctor', 'help', 'knowledge', 'login', 'logs', 'mcp', 'models', 'plugin', 'service', 'setup', 'start', 'status', 'stop', 'test', 'update', 'watch'])
   for (const [c, spec] of Object.entries(COMMANDS)) {
     assert.match(c, /^[a-z]+$/)
     for (const f of Object.keys(spec.flags)) assert.match(f, /^--[a-z]+(-[a-z]+)*$/, `${c} ${f}`)

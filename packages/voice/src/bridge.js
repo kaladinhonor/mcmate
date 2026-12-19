@@ -14,7 +14,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
-import { ayarlariYukle, birincilUyandirma, ikincilUyandirma, tokenOku, sorulariYaz, soruMetni, SES_KOK, MCAI_KOK, botAdiVaryantlari } from './config.js';
+import { ayarlariYukle, birincilUyandirma, ikincilUyandirma, tokenOku, sorulariYaz, soruMetni, SES_KOK, SES_VERI, MCAI_KOK, botAdiVaryantlari } from './config.js';
 import { SttMotoru, modelYollari, MODELLER, MODEL_KOK } from './stt.js';
 import { SttIsci } from './stt-client.js';
 import { TembelStt } from './lazy.js';
@@ -150,7 +150,7 @@ function sttDosyalariVar() {
   return [m.encoder, m.decoder, m.joiner, m.tokens].every((f) => existsSync(path.join(MODEL_KOK, m.klasor, f)));
 }
 // Task 26 (Y15): what is installed for local voice (same helper `mcmate doctor` uses; pure file checks).
-const HAZIRLIK = voiceReadiness(settingsOf(ayarlar), MCAI_KOK, { voiceDir: SES_KOK, sttModel: ayarlar.sttModeli });
+const HAZIRLIK = voiceReadiness(settingsOf(ayarlar), MCAI_KOK, { voiceDir: SES_KOK, dataDir: SES_VERI, sttModel: ayarlar.sttModeli });
 /**
  * Task 26 (Y15): reason why listening to the voice channel is off, or null. A missing local STT model used to stop the
  * whole bridge (exit 4), and with it the Discord TEXT channel, on every fresh install. Now only voice input is off:
@@ -177,25 +177,39 @@ if (STT_PLAN.action === 'load') {
   sesGirisiniKapat(`STT model dosyaları yok (${ayarlar.sttModeli}; beklenen yer: ${HAZIRLIK.stt.path || path.join(MODEL_KOK, String(ayarlar.sttModeli))})`);
 }
 if (KAYIT) {
-  mkdirSync(path.join(SES_KOK, 'kayitlar'), { recursive: true });
-  log(`UYARI: --kayit açık, cümle sesleri ${path.join(SES_KOK, 'kayitlar')} altına yazılacak (yalnız debug).`);
+  mkdirSync(path.join(SES_VERI, 'kayitlar'), { recursive: true });
+  log(`UYARI: --kayit açık, cümle sesleri ${path.join(SES_VERI, 'kayitlar')} altına yazılacak (yalnız debug).`);
 }
 
 // ---- 3) TTS (Görev 22 A: köprü yönetir) ve önbellekli kısa sesler ----
 // Köprü TTS sürecini (ses/tts/sunucu.py) ilk ihtiyaçta kendisi açar, boşta kapatır; adreste zaten çalışan TTS'e
 // dokunmaz. Eski (yalnız adresteki TTS'i kullan, hiç açma): MCMATE_VOICE_TTS_MANAGE=0.
 const TTS_URL = new URL(ayarlar.ttsUrl);
+/**
+ * Görev 30: the TTS script keeps its model caches beside itself (tts/server.py: HF_HOME / XDG_CACHE_HOME default to
+ * <voice package>/modeller/...). A packaged install moves them to the voice data folder; a value set in the
+ * environment still wins (the script only sets defaults). Nothing is added in a checkout.
+ */
+function ttsModelOrtami() {
+  if (SES_VERI === SES_KOK) return {};
+  const out = {};
+  if (!process.env.HF_HOME) out.HF_HOME = path.join(SES_VERI, 'modeller', 'hf');
+  if (!process.env.XDG_CACHE_HOME) out.XDG_CACHE_HOME = path.join(SES_VERI, 'modeller', 'cache');
+  return out;
+}
 const TTS_YONET = process.env.MCMATE_VOICE_TTS_MANAGE !== '0' && ['127.0.0.1', 'localhost'].includes(TTS_URL.hostname);
 const tts = new TtsYonetici({
   url: ayarlar.ttsUrl,
   yonet: TTS_YONET,
   bosSureMs: BELLEK.idleMs,
-  python: venvPython(path.join(SES_KOK, 'tts', '.venv')),
+  // Görev 30: the Python environment, its log and the model caches are user data (SES_VERI: the package in a checkout,
+  // <root>/data/voice when packaged); the script and the working folder stay in the package.
+  python: venvPython(path.join(SES_VERI, 'tts', '.venv')),
   // Task 26 (B2): tts/server.py in the open-source tree, tts/sunucu.py in the private one.
   argumanlar: ['-I', ttsBetigi(SES_KOK), '--threads', '2', '--port', String(TTS_URL.port || 47813), '--ebeveyn-pid', String(process.pid)],
   cwd: path.join(SES_KOK, 'tts'),
-  env: { HF_HUB_OFFLINE: '1', OMP_NUM_THREADS: '2', PYTHONUNBUFFERED: '1' },
-  logYolu: path.join(SES_KOK, 'tts', 'tts.log'),
+  env: { HF_HUB_OFFLINE: '1', OMP_NUM_THREADS: '2', PYTHONUNBUFFERED: '1', ...ttsModelOrtami() },
+  logYolu: path.join(SES_VERI, 'tts', 'tts.log'),
   hazirOlunca: () => { sesleriHazirla().catch(() => {}); },
   log, uyar,
 });
@@ -206,9 +220,9 @@ const saglayici = saglayiciKur({ ayar: settingsOf(ayarlar), yerel: yerelSaglayic
 // Task 26 (B17b): the fixed short answers follow the configured language (feedback-text.js); the cached WAV is per language.
 const GERI_BILDIRIM = feedbackTextsFor(settingsOf(ayarlar));
 const SESLER = {
-  onay: { yol: path.join(SES_KOK, 'sesler', ...GERI_BILDIRIM.ackFile.split('/')), metin: GERI_BILDIRIM.ack, pcm: null },
+  onay: { yol: path.join(SES_VERI, 'sesler', ...GERI_BILDIRIM.ackFile.split('/')), metin: GERI_BILDIRIM.ack, pcm: null },
   // Görev 22 A: soğuk başlangıçta (STT/TTS yükleniyor) kısa geri bildirim.
-  birSaniye: { yol: path.join(SES_KOK, 'sesler', ...GERI_BILDIRIM.waitFile.split('/')), metin: GERI_BILDIRIM.wait, pcm: null },
+  birSaniye: { yol: path.join(SES_VERI, 'sesler', ...GERI_BILDIRIM.waitFile.split('/')), metin: GERI_BILDIRIM.wait, pcm: null },
 };
 /** Diskteki önbellekli sesleri oku; eksikse ve `uret` ise TTS ile bir kez üret. */
 async function sesleriHazirla({ uret = true } = {}) {
@@ -422,7 +436,7 @@ function kwsAnahtarlari() {
 if (WAKE.mod !== 'text') {
   try {
     if (!KWS_MODELLER[WAKE.model]) throw new Error(`bilinmeyen KWS modeli ${WAKE.model}`);
-    if (!kwsModelVarMi(WAKE.model)) throw new Error(`KWS model dosyaları yok (${WAKE.model}; beklenen yer: ${HAZIRLIK.kws.path || path.join(SES_KOK, 'modeller')})`);
+    if (!kwsModelVarMi(WAKE.model)) throw new Error(`KWS model dosyaları yok (${WAKE.model}; beklenen yer: ${HAZIRLIK.kws.path || path.join(SES_VERI, 'modeller')})`);
     const ilk = anahtarDosyasiYaz({ model: WAKE.model, ifadeler: kwsAnahtarlari(), skor: WAKE_AYAR.score ?? undefined, esik: WAKE_AYAR.threshold ?? undefined });
     log(`KWS (${WAKE.mod}): ${WAKE.model}, ${ilk.satirlar.length} anahtar satırı${ilk.atlanan.length ? `, tokenlanamayan ${ilk.atlanan.length}` : ''} (lisans: ${KWS_MODELLER[WAKE.model].lisans})`);
     kws = new TembelKws({
@@ -535,7 +549,7 @@ function dinle(baglanti, userId) {
         const n = kayit.reduce((a, b) => a + b.length, 0);
         const birlesik = new Float32Array(n); let p = 0;
         for (const c of kayit) { birlesik.set(c, p); p += c.length; }
-        try { writeFileSync(path.join(SES_KOK, 'kayitlar', `${Date.now()}-${userId}.wav`), wavYaz(birlesik, 16000)); } catch { /* */ }
+        try { writeFileSync(path.join(SES_VERI, 'kayitlar', `${Date.now()}-${userId}.wav`), wavYaz(birlesik, 16000)); } catch { /* */ }
       }
       durum.kapi.bitis({ gecerli }).catch((e) => uyar('transkript işleme:', e.message));
     },

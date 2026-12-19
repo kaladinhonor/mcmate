@@ -6,10 +6,35 @@
 
 ## Requirements
 
-- Node.js 24 or newer and Git. The Discord voice channel needs Node.js 24.17 or newer (see [Local voice prerequisites](#local-voice-prerequisites)).
+- Node.js 24 or newer. Git is needed only to [install from source](#install-from-source-for-developers). The Discord voice channel needs Node.js 24.17 or newer (see [Local voice prerequisites](#local-voice-prerequisites)).
+- Windows, Linux or macOS.
 - A Minecraft: Java Edition server where you may run a bot (your own local server is best for a first try).
 - A separate Minecraft account for the bot. Never use your main account.
 - At least one model provider: an API key, a local Ollama, or an opt-in subscription login (see [Providers and models](providers.md)).
+
+## Install from npm
+
+```sh
+npx mcmate setup          # runs the wizard; nothing stays installed except npm's cached copy
+```
+
+or keep mcmate installed:
+
+```sh
+npm i -g mcmate
+mcmate setup
+mcmate start
+```
+
+The commands in the rest of this guide are written `npx mcmate ...`, which works in a source checkout and with `npx`. After `npm i -g mcmate`, write `mcmate ...` instead.
+
+- **One package.** `mcmate` is a single npm package of about 17 MB packed (about 160 MB unpacked). The patched Minecraft 26.3 protocol stack is already inside it: nothing is built on your computer and no install script runs. Only Java Edition data is included.
+- **Nothing is written into the package folder.** Settings, logs and data go to your user data folder (see [Data folder of an npm or npx install](#data-folder-of-an-npm-or-npx-install)).
+- **Voice modules are optional.** The two native modules for voice (`@discordjs/opus`, `sherpa-onnx-node`) are optional dependencies. If one cannot be installed, mcmate still installs, voice stays off and `mcmate doctor` says so. Newer npm versions skip the install scripts of dependencies; if you want voice, install with `npm i -g mcmate --allow-scripts=@discordjs/opus`, or allow it once for every install and update with `npm config set allow-scripts=@discordjs/opus --location=user`.
+
+## Install from source (for developers)
+
+Use this to work on mcmate itself or to run a commit that is not released. Everything stays in the checkout.
 
 ```sh
 git clone https://github.com/kaladinhonor/mcmate.git
@@ -20,7 +45,7 @@ npm run build
 npx mcmate setup
 ```
 
-`npm run bootstrap` runs `vendor:stack`, `npm ci --include=dev` and `npm run build` in one step. Installing from the npm registry is not supported in 0.1.0, because the patched Minecraft 26.3 protocol stack is built from source.
+`npm run bootstrap` runs `vendor:stack`, `npm ci --include=dev` and `npm run build` in one step. The patched Minecraft 26.3 protocol stack is built from source here. Inside the clone, `npx mcmate` runs the clone's own CLI and downloads nothing. If voice fails to load, run `npm rebuild @discordjs/opus`.
 
 ## Run the wizard
 
@@ -107,16 +132,39 @@ The knowledge pack is the game data of the server's Minecraft version and the co
 
 ## Where settings are stored
 
+Settings and data live in the install's **root folder**. Where it is depends on how mcmate was installed:
+
+| Install | Root folder |
+|---|---|
+| Source checkout (git clone) | The checkout itself, as always. |
+| `npm i -g mcmate`, or `npx mcmate` | Your user data folder (see [below](#data-folder-of-an-npm-or-npx-install)). |
+| Either, with `--root` or `MCMATE_ROOT` | The folder you name. |
+
 | File | Content |
 |---|---|
 | `config.json` | All settings, English keys, `"version": 1`. Holds only the *names* of the variables that contain keys. |
 | `config.local.json` | Optional local override; used instead of `config.json` when it exists. |
 | `.env` | Secret values (API keys, Discord token). Written with owner-only permissions: mode 600 on Linux and macOS; on Windows mcmate tries to reduce the file's access list to the current user with `icacls` (best effort: if that step fails, `mcmate setup` prints a warning and the file keeps the permissions of its folder). Never commit it. |
-| `.runtime/` | Model catalog cache, process state. |
-| `data/` | Bot notes and local databases. |
+| `.runtime/` | Model catalog cache, process state, the cache of the update check (`update-check.json`). |
+| `data/` | Bot notes and local databases, the spend ledger, the Microsoft login cache and the bot's game name. |
 | `data/knowledge/` | The Minecraft knowledge library: game data and wiki pages, downloaded or generated on your computer (see [Minecraft knowledge library](knowledge.md)). You can delete it; `mcmate knowledge update` downloads it again. |
+| `data/logs/` | Logs: `supervisor/`, `mcp/` and `sessions/` (session summaries). |
+| `data/voice/` | Voice models, cache and recordings, the text-to-speech Python environment and its log. |
+| `bot/` | The bot's working folder and memory database. Your own `CLAUDE.md`, `mcp-profiles.json` or `notifications.json` here replace the copy that comes with the package. |
 
-`MCMATE_ROOT` and `MCMATE_CONFIG` (or `--root` and `--config`) point mcmate to another install folder or settings file.
+`MCMATE_ROOT` and `MCMATE_CONFIG` (or `--root` and `--config`) point mcmate to another install folder or settings file. `--root` wins over `MCMATE_ROOT`. In a source checkout the logs, voice files and bot folder keep their usual places inside the checkout.
+
+### Data folder of an npm or npx install
+
+A packaged install never writes into its own folder (inside `node_modules`). Without `--root` or `MCMATE_ROOT`, its root folder is:
+
+| System | Root folder |
+|---|---|
+| Windows | `%APPDATA%\mcmate` |
+| macOS | `~/Library/Application Support/mcmate` |
+| Linux | `$XDG_DATA_HOME/mcmate`, or `~/.local/share/mcmate` when `XDG_DATA_HOME` is not set |
+
+`mcmate setup` creates the folder. `mcmate doctor` prints the folder in use. Updating or removing the package leaves it alone, so your settings survive an update (see [Uninstall](#uninstall) to delete it). `mcmate service install` writes the folder into the service definition, so the service finds the same settings.
 
 ## Change settings later
 
@@ -144,6 +192,7 @@ npx mcmate stop               # stops only what mcmate started
 ```
 
 - `doctor` changes nothing. It checks that the variable of each provider key is set, never prints the value. A spend ledger (`data/spend-ledger.json`) that is damaged or cannot be read is an error: repair the file, or move it away (the totals then continue from `data/spend-ledger.json.bak` when that copy is readable; delete both files to restart from zero). `--quick` skips the vendor patch check; `--real` also requires the owner's permission for a remote server. `start` runs the same checks first and refuses to start on an error unless you add `--force`.
+- `doctor` also shows how mcmate was installed (kind, code folder and settings folder), whether a newer release exists, and whether the optional native voice modules load. A module that cannot be loaded is reported with the command that fixes it; when voice is not configured, nothing is missing yet.
 - `start` records the process in `.runtime/mcmate-processes.json`. `stop` asks the supervisor to shut down cleanly and, if needed, stops its process tree, but only after checking that the recorded process is still ours (same process ID, same program, same script). A process ID that now belongs to another program is never touched. `stop` waits for the safe quit, the session summary and the session-end hook before it stops the process tree (at least 150 seconds; `MCMATE_STOP_GRACE_SEC` sets another time), and a second `stop` during that wait does not cut it short.
 - `start` in this terminal also starts the voice bridge when a channel is configured, and stops that bridge again when the supervisor exits. With `--detach` or as a service, the bridge stops with `mcmate stop`; it also closes itself when the supervisor process it was started for is gone (`MCMATE_BRIDGE_OWNER_WATCH=0` turns that off).
 - `logs --file NAME` picks the newest log file whose name contains `NAME` (`logs --file mcp` shows the MCP server's log); `logs --delete --days 14` deletes older log files, the MCP server's logs included.
@@ -281,6 +330,56 @@ mcmate runs several processes (the supervisor, the voice bridge, the MCP server,
 - **Windows command paths.** A harness or CLI that has to be started through a `.cmd` or `.bat` file is refused when its path or an argument contains one of `" % ! & | < > ^`. Point the setting at the program's `.js` or `.exe` file instead.
 
 Every switch above, and the ones that restore full inheritance (`MCMATE_CHILD_ENV_LEGACY=1`, `MCMATE_START_FULL_ENV=1`), are listed with their defaults in [Environment switches](flags.md). They exist for diagnosis and for the first days after an update; do not leave them on.
+
+## Update
+
+### Update notice
+
+`mcmate start`, `mcmate status` and `mcmate doctor` look up the newest release and print one line when yours is older.
+
+- At most one request a day. The answer is kept in `.runtime/update-check.json`; it times out after 2 seconds, and nothing is printed when you are offline.
+- `start` never waits for the network: it shows what was kept and refreshes it in the background.
+- An npm or npx install asks the npm registry; a source install asks the newest GitHub Release.
+- Switch it off with `MCMATE_NO_UPDATE_CHECK=1` (any value except empty, `0`, `false`, `no` or `off`; the install's `.env` is read too) or `NO_UPDATE_NOTIFIER` (any value that is not empty). It is off by itself in CI (`CI`, `CONTINUOUS_INTEGRATION`, `GITHUB_ACTIONS`, `BUILD_NUMBER`, `RUN_ID`, `TF_BUILD`) and in tests. See [Environment switches](flags.md#update-notice).
+
+### `mcmate update`
+
+```sh
+mcmate update             # finds out how mcmate was installed and shows what to run
+mcmate update --yes       # runs it without asking
+mcmate update --json      # prints only the plan or the result, as JSON
+```
+
+If the bot is running, `mcmate update` asks you to run `mcmate stop` first and does nothing else. What it does depends on the install:
+
+| Install | `mcmate update` |
+|---|---|
+| npm, global | Runs `npm i -g mcmate@latest` after you confirm (the default answer is No); `--yes` skips the question. Without a terminal and without `--yes` it only prints the command. |
+| npm, inside a project | Suggests `npm i mcmate@latest` in that project. |
+| `npx` | Suggests `npx mcmate@latest`. |
+| Git checkout | Runs `git pull --ff-only` and `npm run bootstrap`. With local changes it runs nothing and tells you. |
+| Source folder without git (unpacked archive) | Points to the newest Release page. |
+
+Check the result with `mcmate doctor`. Your settings and data are not touched. If you use voice, keep the `allow-scripts` setting from [Install from npm](#install-from-npm) so an update does not lose the voice module.
+
+## Uninstall
+
+1. Stop the bot: `mcmate stop`. If you installed the service, remove it first: `mcmate service uninstall`.
+2. Remove the package: `npm rm -g mcmate`.
+3. npm does not touch your settings and data. To delete them as well, delete the data folder (only after you copied anything you want to keep: it holds `.env` with your keys, notes and the knowledge library). If you used `--root` or `MCMATE_ROOT`, delete that folder instead.
+
+```sh
+# Windows (PowerShell)
+Remove-Item -Recurse -Force "$env:APPDATA\mcmate"
+
+# macOS
+rm -rf ~/"Library/Application Support/mcmate"
+
+# Linux
+rm -rf "${XDG_DATA_HOME:-$HOME/.local/share}/mcmate"
+```
+
+A source checkout is removed by deleting its folder.
 
 ## Troubleshooting
 

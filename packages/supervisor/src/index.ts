@@ -1,9 +1,8 @@
 // Giriş: node dist/index.js [--gercek] [--mcpsiz] [--sahte-mcp <js>] [--sync-yok] [--sure-dk N]
 import './env-migrate.js' // first: legacy env names → MCMATE_* before other modules read env (Görev 14 B4)
 import path from 'node:path'
-import { BILINMIYOR, BOT_DIR, MC_AI_ROOT, INSTALL_ROOT, installSettings, loadAyarlar, oyunAdiDosyasiEtiketi, ProfilHatasi, profilBotAdi, readBotName, readJson, type McpProfilDosyasi } from './config.js'
+import { BILINMIYOR, BOT_DIR, MC_AI_ROOT, INSTALL_ROOT, botDosyasi, ensureBotDir, ossDuzeni, installSettings, loadAyarlar, oyunAdiDosyasiEtiketi, ProfilHatasi, profilBotAdi, readBotName, readJson, type McpProfilDosyasi } from './config.js'
 import { connectionPlan, useSettingsServerDefault } from './settings/connection.js'
-import { isOssLayout } from './settings/paths.js'
 import { unappliedSettings } from './settings/runtime.js'
 import { RuntimePolicy, attachRuntimePolicy, ownerDiscordId, policyOptionsFrom } from './runtime-policy.js'
 import { policyTimeZone } from './play-hours.js'
@@ -21,6 +20,7 @@ import type { RolesSource } from './provider/roles.js'
 import { cacheCatalogLookup, resolveAutoModels } from './provider/auto-model.js'
 
 async function main() {
+  ensureBotDir() // Görev 30 (review A): packaged install: the model processes' working folder exists (config.ts)
   const argv = process.argv.slice(2)
   const has = (f: string) => argv.includes(f)
   const val = (f: string) => {
@@ -66,12 +66,12 @@ async function main() {
       // Görev 20 C01: tek bağlantı planı (doctor ve eklenti de aynı işlevi kullanır): açık kaynak düzeninde kurulumun
       // kaydettiği sunucu/port/bot adı; uzak sunucu --gercek + sahip onayı + public_strict ister.
       const i = installSettings()
-      const profiles = readJson<McpProfilDosyasi>(path.join(BOT_DIR, 'mcp-profiles.json'))
+      const profiles = readJson<McpProfilDosyasi>(botDosyasi('mcp-profiles.json'))
       const plan = connectionPlan({
         profiles,
         server: i.settings.server,
         real: has('--gercek'),
-        useSettingsServer: useSettingsServerDefault(isOssLayout(i.root)),
+        useSettingsServer: useSettingsServerDefault(ossDuzeni(i.root)),
         root: MC_AI_ROOT,
         installRoot: i.root, // Görev 27: Microsoft cache folder relative to the checkout, like `mcmate login`
         ...(i.file ? { approvalFile: i.file } : {}),
@@ -97,7 +97,7 @@ async function main() {
   }
   // Görev 20: şemada olup bu modda uygulanmayan, varsayılan dışı ayarlar açıkça söylenir (settings/runtime.ts tablosu).
   for (const u of unappliedSettings(installSettings().settings, 'standalone')) console.warn(`UYARI: setting not applied: ${u.field} (${u.note})`)
-  if (!useSettingsServerDefault(isOssLayout(installSettings().root)) && installSettings().settings.server)
+  if (!useSettingsServerDefault(ossDuzeni(installSettings().root)) && installSettings().settings.server)
     console.warn('UYARI: settings `server` is not used in this layout; bot/mcp-profiles.json decides (MCMATE_SETTINGS_SERVER=1 to use it)')
   // Ö10: /event anahtarı (MCP'ye ortamla, araçlara/köprüye .runtime/olay-anahtari ile). Loglanmaz.
   const olay = olayAnahtariHazirla(INSTALL_ROOT) // Görev 20 (W12 kontratı): kurulum kökünün .runtime'ı; mcmate stop, hub, köprü ve send-event oradan okur (OSS'te packages/ değil)

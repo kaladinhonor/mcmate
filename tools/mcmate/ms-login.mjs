@@ -10,6 +10,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { createRequire } from 'node:module'
+import { codeRootFor } from './config-store.mjs'
 
 export const DEFAULT_USER_KEY = 'mcmate-bot'
 /** Overrides the cache folder (absolute or relative to the install root). */
@@ -75,7 +76,7 @@ export function msCacheStatus(cacheDir, userKey) {
 
 /** Loads prismarine-auth from the MCP package (open-source or private layout). Returns null when missing. */
 export function loadPrismarineAuth(root) {
-  for (const pkg of [path.join(root, 'packages', 'mcp', 'package.json'), path.join(root, 'minecraft-agent-mcp', 'package.json')]) {
+  for (const pkg of [...new Set([root, codeRootFor(root)])].flatMap((r) => [path.join(r, 'packages', 'mcp', 'package.json'), path.join(r, 'minecraft-agent-mcp', 'package.json')])) {
     if (!fs.existsSync(pkg)) continue
     try {
       const m = createRequire(pkg)('prismarine-auth')

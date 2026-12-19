@@ -1,7 +1,6 @@
 {
   "name": "mcmate",
-  "version": "0.1.0",
-  "private": true,
+  "version": "0.1.1",
   "description": "An AI companion that plays Minecraft: Java Edition with you: MCP server, supervisor, voice and harness plugins",
   "license": "MIT",
   "type": "module",
@@ -40,10 +39,12 @@
     "tools/*.mjs",
     "tools/*.cjs",
     "tools/mcmate/",
+    "tools/plugin-harness/",
     "!tools/leak-gate.mjs",
     "!tools/docs-i18n-check.mjs",
     "!tools/changelog-section.mjs",
     "!tools/ref-gate.mjs",
+    "!tools/npm-licenses.mjs",
     "locales/",
     "plugin/",
     "config/mcp-clients/",
@@ -59,10 +60,9 @@
     "!packages/*/dist/**/*.test.js",
     "!packages/*/dist/**/*.d.ts",
     "!packages/*/dist/test/",
+    "!packages/*/dist/**/*-fixtures.js",
     "!packages/voice/tts/__pycache__/",
     "vendor-patches/",
-    "scripts/vendor-stack.mjs",
-    "scripts/vendor-stack.lock.json",
     "README.tr.md",
     "CHANGELOG.md",
     "THIRD_PARTY_NOTICES.md"
@@ -74,7 +74,10 @@
     "build": "npm run build --workspaces --if-present",
     "test": "npm test --workspaces --if-present && node --test \"tools/test/*.test.mjs\" \"tools/test/*.test.cjs\"",
     "prepack": "npm run build",
-    "start": "node tools/cli.mjs start"
+    "prepublishOnly": "node scripts/npm-pack.mjs --publish-guard",
+    "start": "node tools/cli.mjs start",
+    "pack:npm": "node scripts/npm-pack.mjs",
+    "pack:smoke": "node scripts/package-smoke.mjs"
   },
   "overrides": {
     "vec3": "0.2.0",

@@ -6,6 +6,7 @@
 
 [![CI](https://github.com/kaladinhonor/mcmate/actions/workflows/ci.yml/badge.svg)](https://github.com/kaladinhonor/mcmate/actions/workflows/ci.yml)
 [![GitHub release](https://img.shields.io/github/v/release/kaladinhonor/mcmate)](https://github.com/kaladinhonor/mcmate/releases)
+[![npm](https://img.shields.io/npm/v/mcmate)](https://www.npmjs.com/package/mcmate)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 ## Features
@@ -20,7 +21,29 @@
 
 ## Quick start
 
-Requirements: Node.js 24+ (24.17+ for Discord voice), Git, a Minecraft: Java Edition 26.3 server you are allowed to use, and a model: an API key, a local Ollama, or an installed OpenCode / Codex CLI.
+Requirements: Node.js 24+ (24.17+ for Discord voice), a Minecraft: Java Edition 26.3 server you are allowed to use, and a model: an API key, a local Ollama, or an installed OpenCode / Codex CLI. Windows, Linux and macOS. Git is needed only to [install from source](#install-from-source-for-developers).
+
+```sh
+npx mcmate setup      # language, model per role, server, bot name, owner and friends
+```
+
+or install it once and keep it:
+
+```sh
+npm i -g mcmate
+mcmate setup          # language, model per role, server, bot name, owner and friends
+mcmate start
+```
+
+`mcmate doctor` checks the installation, `mcmate status` shows what runs, `mcmate stop` stops everything, `mcmate update` updates mcmate. Details: [docs/setup.md](docs/setup.md).
+
+The npm package is about 17 MB (about 160 MB unpacked) and carries the patched Minecraft 26.3 protocol stack ready to run: nothing is built on your computer and no install script runs. It never writes into its own folder. Your settings and data go to your user data folder: `%APPDATA%\mcmate` on Windows, `~/Library/Application Support/mcmate` on macOS, `$XDG_DATA_HOME/mcmate` (else `~/.local/share/mcmate`) on Linux; `--root` or `MCMATE_ROOT` picks another folder ([where settings are stored](docs/setup.md#where-settings-are-stored)). `mcmate start`, `status` and `doctor` tell you when a newer release exists, at most once a day and never while the bot starts; `MCMATE_NO_UPDATE_CHECK=1` turns that off ([update](docs/setup.md#update)).
+
+The two native voice modules are optional: when they cannot be installed, mcmate still installs, voice stays off and `mcmate doctor` says so. npm 11 and newer skip the install scripts of dependencies; if you want voice, install with `npm i -g mcmate --allow-scripts=@discordjs/opus`.
+
+## Install from source (for developers)
+
+Use this to work on mcmate itself or to run a commit that is not released. Everything stays in the checkout: settings, data and logs. It needs Node.js 24+ and Git.
 
 ```sh
 git clone https://github.com/kaladinhonor/mcmate.git && cd mcmate
@@ -29,9 +52,7 @@ npx mcmate setup      # language, model per role, server, bot name, owner and fr
 npx mcmate start
 ```
 
-`npx mcmate doctor` checks the installation, `npx mcmate status` shows what runs, `npx mcmate stop` stops everything. Details: [docs/setup.md](docs/setup.md).
-
-> 0.1.0 is a GitHub release installed from a clone; it is not on the npm registry. The bot needs a patched Minecraft 26.3 protocol stack that `npm run bootstrap` builds from source. Inside the clone, `npx mcmate` runs the clone's own CLI (nothing is downloaded); `node tools/cli.mjs` does the same.
+`npx mcmate doctor` checks the installation, `npx mcmate status` shows what runs, `npx mcmate stop` stops everything. The bot needs a patched Minecraft 26.3 protocol stack that `npm run bootstrap` builds from source. Inside the clone, `npx mcmate` runs the clone's own CLI (nothing is downloaded); `node tools/cli.mjs` does the same. Update a checkout with `mcmate update` (it runs `git pull --ff-only` and `npm run bootstrap`). Details: [docs/setup.md](docs/setup.md#install-from-source-for-developers).
 
 ## Ways to play
 
@@ -75,7 +96,7 @@ flowchart LR
 
 ## Docs
 
-- [Setup](docs/setup.md): install, wizard, voice prerequisites, security, service, Docker, roles
+- [Setup](docs/setup.md): install, wizard, where data is stored, update, uninstall, voice prerequisites, security, service, Docker, roles
 - [Google Colab](docs/colab.md): run the bot in a Colab notebook with its state saved to Google Drive (*experimental*)
 - [Minecraft knowledge library](docs/knowledge.md): game data and minecraft.wiki pages kept on your computer, so the bot looks facts up locally instead of guessing
 - [Environment switches](docs/flags.md): the switches that restore a default this release changed, and the older ones that affect safety

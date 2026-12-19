@@ -3,7 +3,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { SYSTEM_PROMPT_DYNAMIC_BOUNDARY, type McpServerConfig, type Options } from '@anthropic-ai/claude-agent-sdk'
-import { BILINMIYOR, BOT_DIR, GERCEK_IZIN_FILE, forbiddenAccounts, installSettings, ownerName, readBotName, type Ayarlar, type ProfilSecimi } from '../config.js'
+import { BILINMIYOR, BOT_DIR, GERCEK_IZIN_FILE, INSTALL_ROOT, PACKAGED, botDosyasi, forbiddenAccounts, installSettings, ownerName, readBotName, type Ayarlar, type ProfilSecimi } from '../config.js'
 import { mergeProtectedCenters, settingsMcpEnv } from '../settings/runtime.js'
 import { loadKisiler } from '../people.js'
 import { buildChildEnv, modelKeyBlanks } from '../env.js'
@@ -137,7 +137,7 @@ export function maskEmail(s: string): string {
 export const DUP_LOGIN = /stopped_duplicate_login|duplicate_login|logged in from another location|başka (bir )?yerden giriş/i
 
 export function readBotInstructions(botDir = BOT_DIR): string {
-  return fs.readFileSync(path.join(botDir, 'CLAUDE.md'), 'utf8').replace(/^\uFEFF/, '')
+  return fs.readFileSync(botDosyasi('CLAUDE.md', botDir), 'utf8').replace(/^\uFEFF/, '')
 }
 
 /** {{BOT_ADI}} yer tutucusu botun oyun adıyla doldurulur; ad bilinmiyorsa açıkça "bilinmiyor" yazılır. */
@@ -175,6 +175,9 @@ export function mcpEnv(
   const env = { ...profilEnv }
   if (iptalAnahtari) env.MCAI_IPTAL_ANAHTARI = iptalAnahtari
   env.MCAI_GERCEK_IZIN = profilAd === 'gercek' ? izinDosyasi : ''
+  // Görev 30: a packaged MCP server writes its file log and knowledge library below the data root; it gets the root
+  // this supervisor resolved (it may come from --root), not a second guess from its own environment.
+  if (PACKAGED && env.MCMATE_ROOT === undefined) env.MCMATE_ROOT = INSTALL_ROOT
   // Görev 7 (M1 devri): setback_storm oyun olayı; tabloda model:'baglam' (tur açmaz). Profil açıkça verdiyse dokunulmaz;
   // MCAI_SETBACK_OLAY=0 (süpervizör ortamı) eski davranış (olay gönderilmez).
   if (env.MCAI_SETBACK_OLAY === undefined) env.MCAI_SETBACK_OLAY = process.env.MCAI_SETBACK_OLAY === '0' ? '0' : '1'

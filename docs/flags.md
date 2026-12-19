@@ -136,6 +136,17 @@ What the library is and how it is downloaded: [Minecraft knowledge library](know
 | `MCMATE_KNOWLEDGE_DIR` | The library is `data/knowledge/` in the install folder. | The folder you name; a relative path is relative to the install folder. A folder outside the install folder is not part of Colab snapshots. |
 | `MCMATE_JAVA` | The game data generator runs `java` from `PATH`, unless `--java` names another program. | The Java program you name, when `--java` is not given. |
 
+## Update notice
+
+`mcmate start`, `mcmate status` and `mcmate doctor` look up the newest release and print one line when yours is older (see [Update](setup.md#update)). Setting any of the switches below, or running in CI or in a test, turns the automatic check off. `mcmate update` is an explicit request and ignores them.
+
+| Switch | Default | With the switch |
+|---|---|---|
+| `MCMATE_NO_UPDATE_CHECK=1` | The update notice is on: at most one request a day, 2 seconds at most, silent when offline. | Off. Any value except empty, `0`, `false`, `no` or `off` counts. The install's `.env` is read too. |
+| `NO_UPDATE_NOTIFIER` | The update notice is on. | Off, with any value that is not empty (the name other command-line tools use). |
+
+The check is also off by itself when `CI` is set (not empty, not `false` or `0`), or any of `CONTINUOUS_INTEGRATION`, `GITHUB_ACTIONS`, `BUILD_NUMBER`, `RUN_ID`, `TF_BUILD` is set, and in tests (`NODE_TEST_CONTEXT` set, or `NODE_ENV=test`).
+
 ## Older switches that affect safety
 
 These switches are older than release 0.1.0. The table lists the older switches that turn off or loosen a check on who may ask the bot for what, on "stop" and "leave the game", on spending, or on what is sent where; one of them (`MCMATE_PROTECT_MOVE_LEGACY=1`) only makes a check stricter. Older switches that are not in the table are diagnostic, measurement or tuning switches (speech recognition, the advisor, model providers) or belong to the in-game behaviour code (movement, fair play, the safe quit); they are described in the source.

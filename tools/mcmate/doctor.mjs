@@ -18,6 +18,7 @@ import { detectHarness, hostWebTools, webToolsLine } from './host-web.mjs'
 import { childEnv } from '../child-env.mjs'
 import { KNOWLEDGE_STALE_DAYS, knowledgeStatus, knowledgeVersion } from './knowledge.mjs'
 import { cmdShellArg } from '../platform.mjs'
+import { isPackagedKind } from '../install-kind.mjs'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 // Player adapter classes: one list in providers.mjs (contract test against supervisor provider/roles.ts).
@@ -91,7 +92,7 @@ export function presentEnvNames(env, root) {
 
 /** Patch list + MCP package folder, open-source layout first. */
 function patchList(root) {
-  for (const [dir, file] of [[path.join(root, 'packages', 'mcp'), 'vendor-patches.json'], [path.join(root, 'minecraft-agent-mcp'), 'mcai-yamalar.json']]) {
+  for (const [dir, file] of [...new Set([root, CHECKOUT])].flatMap((r) => [[path.join(r, 'packages', 'mcp'), 'vendor-patches.json'], [path.join(r, 'minecraft-agent-mcp'), 'mcai-yamalar.json']])) {
     const f = path.join(dir, file)
     if (!fs.existsSync(f)) continue
     try {
@@ -373,6 +374,94 @@ export async function voiceChecks({ cfg, root, env = {}, platform = process.plat
 }
 
 /**
+ * Görev 30: install kind and roots. A packaged install (npm, npx) keeps its settings and data in the user data
+ * folder (root), not in the package folder (codeRoot). Always OK (information).
+ */
+export function installCheck({ kind, root, codeRoot = CHECKOUT, version } = {}) {
+  const vars = { kind: kind ?? '-', root, codeRoot, version: version ?? '-' }
+  return { id: 'install', level: 'ok', key: isPackagedKind(kind) ? 'doctor.install.packaged' : 'doctor.install.source', vars }
+}
+
+/**
+ * Görev 30: the update line from update-check.mjs checkForUpdate(). null in the private layout (nothing is shown).
+ * Newer release: WARN; up to date: OK; check off or no answer: SKIP.
+ */
+export function updateCheckLine(u) {
+  if (!u || u.reason === 'private') return null
+  const vars = { current: u.current ?? '-', latest: u.latest ?? '-', source: u.source ?? '-', checkedAt: u.checkedAt ?? '-', available: Boolean(u.available), reason: u.reason ?? '-' }
+  if (!u.enabled) return { id: 'update', level: 'skip', key: 'doctor.update.disabled', vars }
+  if (!u.latest) return { id: 'update', level: 'skip', key: 'doctor.update.unknown', vars }
+  return u.available ? { id: 'update', level: 'warn', key: 'doctor.update.available', vars } : { id: 'update', level: 'ok', key: 'doctor.update.current', vars }
+}
+
+/** Native modules of Discord voice and the local speech models (optional: without them voice stays off). */
+export const VOICE_NATIVE_MODULES = Object.freeze(['@discordjs/opus', 'sherpa-onnx-node'])
+
+/** Folders the voice native modules are resolved from: the voice package of either layout, then the code folder. */
+export function voiceNativeBases(root, codeRoot = CHECKOUT, exists = fs.existsSync) {
+  const dirs = [voicePackageDir(root, exists), path.join(codeRoot, 'packages', 'voice'), path.join(codeRoot, 'ses'), codeRoot]
+  return [...new Set(dirs)].filter((d) => exists(d))
+}
+
+// Runs in a separate Node process: loading a native addon there cannot affect (or crash) the doctor itself.
+const NATIVE_PROBE = [
+  "const { createRequire } = require('node:module'); const path = require('node:path');",
+  'const { bases, modules } = JSON.parse(process.argv[1]); const out = [];',
+  'for (const name of modules) {',
+  '  let file = null, error = null;',
+  "  for (const b of bases) { try { file = createRequire(path.join(b, 'package.json')).resolve(name); break } catch (e) { error = (e && e.code) || 'MODULE_NOT_FOUND' } }",
+  '  let loaded = false;',
+  "  if (file) { try { require(file); loaded = true; error = null } catch (e) { error = String((e && (e.code === 'MODULE_NOT_FOUND' ? e.message : e.code || e.message)) || e).split(/\\r?\\n/)[0].slice(0, 200) } }",
+  '  out.push({ name, found: Boolean(file), loaded, error });',
+  '}',
+  'process.stdout.write(JSON.stringify(out), () => process.exit(0));',
+].join('\n')
+const nativeProbeCache = new Map()
+
+/**
+ * Can the voice native modules be loaded? Resolved with createRequire from `bases`, loaded in a child Node process
+ * (no side effect on this process). Returns { modules: [{ name, found, loaded, error }] } or { error } when the probe
+ * itself failed. Cached per process (one probe per set of folders).
+ */
+export function probeNativeModules({ bases, modules = VOICE_NATIVE_MODULES, run = spawnSync, execPath = process.execPath, env = process.env } = {}) {
+  const key = JSON.stringify([bases, modules, execPath])
+  if (run === spawnSync && nativeProbeCache.has(key)) return nativeProbeCache.get(key)
+  let res
+  try {
+    const r = run(execPath, ['-e', NATIVE_PROBE, JSON.stringify({ bases, modules })], { encoding: 'utf8', timeout: 30_000, windowsHide: true, env: childEnv('helper', env ?? {}) })
+    const list = JSON.parse(String(r?.stdout ?? '').trim() || 'null')
+    res = Array.isArray(list) ? { modules: list } : { error: String(r?.error?.code ?? r?.error?.message ?? `exit code ${r?.status}`).slice(0, 120) }
+  } catch (e) {
+    res = { error: String(e?.message ?? e).slice(0, 120) }
+  }
+  if (run === spawnSync) nativeProbeCache.set(key, res)
+  return res
+}
+
+/**
+ * Görev 30 (contract §5): the voice native modules line. npm 11 and newer skip dependency install scripts by default,
+ * so a global install may lack the @discordjs/opus binary; sherpa-onnx-node comes as an optional platform package.
+ * Missing: WARN when voice is configured (Discord voice on, or a `voice` section), else SKIP (information). Never FAIL:
+ * mcmate runs without voice. `probe`: injectable () -> probeNativeModules() result.
+ */
+export function voiceNativeCheck({ cfg, root, kind, codeRoot = CHECKOUT, probe } = {}) {
+  const used = voiceWanted(cfg) || Boolean(cfg?.voice && typeof cfg.voice === 'object')
+  const packaged = isPackagedKind(kind)
+  const res = probe ? probe() : probeNativeModules({ bases: voiceNativeBases(root, codeRoot) })
+  if (!res || !Array.isArray(res.modules)) return { id: 'voice.native', level: used ? 'warn' : 'skip', key: 'doctor.voiceNative.unchecked', vars: { reason: res?.error ?? 'unknown' } }
+  const missing = res.modules.filter((m) => !m.loaded)
+  if (!missing.length) return { id: 'voice.native', level: 'ok', key: 'doctor.voiceNative.ok', vars: { modules: res.modules.map((m) => m.name).join(', ') } }
+  const vars = {
+    missing: missing.map((m) => m.name).join(', '),
+    errors: missing.map((m) => `${m.name}: ${m.found ? m.error ?? 'error' : 'not installed'}`).join('; '),
+    hint: packaged ? 'npm i -g mcmate --allow-scripts=@discordjs/opus' : 'npm rebuild @discordjs/opus',
+    dir: codeRoot,
+  }
+  if (used) return { id: 'voice.native', level: 'warn', key: packaged ? 'doctor.voiceNative.missing.packaged' : 'doctor.voiceNative.missing.source', vars }
+  return { id: 'voice.native', level: 'skip', key: packaged ? 'doctor.voiceNative.unused.packaged' : 'doctor.voiceNative.unused.source', vars }
+}
+
+/**
  * Runs every check. Returns { ok, checks: [{ id, level: ok|warn|fail|skip, key, vars }] } where key/vars are the
  * i18n message. Injectable: portCheck(port) -> Promise<bool free>, procs (isAlive), home, nodeVersion, loginStatus.
  */
@@ -380,6 +469,7 @@ export async function runDoctor({
   root, configFile, env = process.env, home = os.homedir(), quick = false, real = false,
   portCheck = portFree, hubCheck = hubOnPort, connection = CONNECTION, procs, nodeVersion = process.versions.node, msDefaults, loginStatus, harnessCheck,
   keyFile, spendAt, voiceCheck, platform = process.platform,
+  install, update, voiceNative,
 }) {
   const checks = []
   const add = (id, level, key, vars = {}) => checks.push({ id, level, key, vars })
@@ -387,6 +477,13 @@ export async function runDoctor({
   // Node
   const major = Number(String(nodeVersion).split('.')[0])
   add('node', major >= MIN_NODE_MAJOR ? 'ok' : 'fail', major >= MIN_NODE_MAJOR ? 'doctor.node.ok' : 'doctor.node.old', { version: nodeVersion, min: MIN_NODE_MAJOR })
+
+  // Görev 30: install kind + roots, and the update notice. Only when the caller (`mcmate doctor`) passes them.
+  // `update` may be a promise (update-check.mjs bounds the request to 2 s): the other checks run meanwhile and the
+  // line is put here at the end.
+  if (install) checks.push(installCheck(install))
+  const updateAt = checks.length
+  const updateResult = update === undefined ? undefined : Promise.resolve(update).catch(() => null)
 
   // Config
   let cfg = null
@@ -416,6 +513,11 @@ export async function runDoctor({
   if (env?.MCMATE_DOCTOR_VOICE_ASSETS !== '0') {
     for (const c of await voiceChecks({ cfg, root, env: loadInstallEnv(root, env ?? {}), platform, check: voiceCheck })) checks.push(c)
   }
+  // Görev 30: can the voice native modules be loaded (`voiceNative`: true = real probe, or a probe function)?
+  // The line goes here, but the probe (a synchronous child process) runs at the end, after the update answer: while
+  // it blocks the event loop an update answer that already arrived could not be read and would time out (and be
+  // cached as a failed attempt for 24 hours).
+  const voiceNativeAt = voiceNative ? checks.length : -1
 
   // Providers: key env var present yes/no, subscription login present yes/no
   const present = presentEnvNames(env, root)
@@ -633,6 +735,14 @@ export async function runDoctor({
       add('patches', bad.length ? 'fail' : 'ok', bad.length ? 'doctor.patches.missing' : 'doctor.patches.ok', { count: pl.list.length, list: bad.join(', ') || '-' })
     }
   }
+
+  let updateLine = null
+  if (updateResult !== undefined) {
+    try { updateLine = updateCheckLine(await updateResult) } catch {}
+  }
+  // The voice native line first (it sits later in the list), then the update line before it.
+  if (voiceNativeAt >= 0) checks.splice(voiceNativeAt, 0, voiceNativeCheck({ cfg, root, kind: install?.kind, codeRoot: install?.codeRoot ?? CHECKOUT, probe: typeof voiceNative === 'function' ? voiceNative : undefined }))
+  if (updateLine) checks.splice(updateAt, 0, updateLine)
 
   return { ok: !checks.some((c) => c.level === 'fail'), checks }
 }

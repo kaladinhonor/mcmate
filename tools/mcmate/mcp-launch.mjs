@@ -14,6 +14,7 @@ import { childEnv } from '../child-env.mjs'
 // Import cycle with plugin-service.mjs (it reads HUB_KEY_FILE and mcpLayout from here): both sides use the other's
 // exports only inside functions, never while the modules load.
 import { configuredSecretNames } from './plugin-service.mjs'
+import { CODE_ROOT, PACKAGED, codeRootFor } from './config-store.mjs'
 
 // Görev 20: the same settings mapping and connection plan as the standalone supervisor (single source, compiled
 // supervisor: settings/runtime.js + settings/connection.js). Missing build → null; mcpLaunchPlan then refuses (mcp.notBuilt)
@@ -71,15 +72,26 @@ export class McpLaunchError extends Error {
   }
 }
 
-/** Private layout: <root>/minecraft-agent-mcp + <root>/bot. Open-source layout: <root>/packages/{mcp,bot}. */
-export function mcpLayout(root, exists = fs.existsSync) {
-  const oss = exists(path.join(root, 'packages', 'mcp'))
-  const installRoot = oss ? path.join(root, 'packages') : root
+/**
+ * Private layout: <root>/minecraft-agent-mcp + <root>/bot. Open-source layout: <root>/packages/{mcp,bot}.
+ * Görev 30: a packaged install (npm/npx) has no program files in its install root: the server and the shipped profile
+ * file come from the code folder (`codeRoot`), while `installRoot` (profile-relative data paths such as AGENT_DB, the
+ * hub key, the bridge state) is the install root itself. A user copy of bot/mcp-profiles.json in the install root wins.
+ * A checkout (also with --root / MCMATE_ROOT) is unchanged: everything below the root, as before.
+ */
+export function mcpLayout(root, exists = fs.existsSync, { packaged = PACKAGED, codeRoot = CODE_ROOT } = {}) {
+  const code = codeRootFor(root, { exists, packaged, codeRoot })
+  const oss = exists(path.join(code, 'packages', 'mcp'))
+  const codePackageRoot = oss ? path.join(code, 'packages') : code
+  const installRoot = code === root ? codePackageRoot : root
+  const own = path.join(installRoot, 'bot', 'mcp-profiles.json')
+  const shipped = path.join(codePackageRoot, 'bot', 'mcp-profiles.json')
   return {
     oss,
     installRoot,
-    server: oss ? path.join(root, 'packages', 'mcp', 'dist', 'mcp-server.js') : path.join(root, 'minecraft-agent-mcp', 'dist', 'mcp-server.js'),
-    profiles: path.join(installRoot, 'bot', 'mcp-profiles.json'),
+    codePackageRoot,
+    server: oss ? path.join(code, 'packages', 'mcp', 'dist', 'mcp-server.js') : path.join(code, 'minecraft-agent-mcp', 'dist', 'mcp-server.js'),
+    profiles: own === shipped || exists(own) || !exists(shipped) ? own : shipped,
   }
 }
 
@@ -126,8 +138,8 @@ export function friendNames(cfg) {
  * Builds the launch plan. Nothing is started and nothing is written.
  * Returns { command, args, cwd, env (full child env), pluginEnv (only what the launcher set), profile, layout }.
  */
-export function mcpLaunchPlan({ root, config = null, env = process.env, execPath = process.execPath, profile, noConnect = false, hubPort, exists = fs.existsSync, readFile = (f) => fs.readFileSync(f, 'utf8'), runtime = RUNTIME, connection = CONNECTION }) {
-  const layout = mcpLayout(root, exists)
+export function mcpLaunchPlan({ root, config = null, env = process.env, execPath = process.execPath, profile, noConnect = false, hubPort, exists = fs.existsSync, readFile = (f) => fs.readFileSync(f, 'utf8'), runtime = RUNTIME, connection = CONNECTION, code = {} }) {
+  const layout = mcpLayout(root, exists, code)
   if (!exists(layout.server)) throw new McpLaunchError('mcp.notBuilt', { file: layout.server })
   let file
   try { file = JSON.parse(readFile(layout.profiles)) } catch { throw new McpLaunchError('mcp.noProfiles', { file: layout.profiles }) }
@@ -200,9 +212,17 @@ export function mcpLaunchPlan({ root, config = null, env = process.env, execPath
   const port = hubPort ?? config?.eventApi?.port ?? DEFAULT_EVENT_PORT
   pluginEnv.MCMATE_EVENT_HUB_URL = `http://127.0.0.1:${port}`
   pluginEnv.MCMATE_EVENT_HUB_KEY_FILE = path.join(layout.installRoot, HUB_KEY_FILE)
+  // Görev 30: a packaged MCP server finds its data root (knowledge library, file log) from MCMATE_ROOT; the harness may
+  // start this launcher with --root or without the variable, so the resolved root is handed over explicitly.
+  if (layout.codePackageRoot !== layout.installRoot && pluginEnv.MCMATE_ROOT === undefined) pluginEnv.MCMATE_ROOT = root
   for (const k of PASS_THROUGH) if (env[k] !== undefined && env[k] !== '') pluginEnv[k] = String(env[k])
   if (noConnect) pluginEnv.MCMATE_MCP_NO_CONNECT = '1'
-  const args = (Array.isArray(file.argumanlar) ? file.argumanlar : [layout.server, '--fast']).map((a) => (isPathArg(a) ? path.resolve(layout.installRoot, a) : a))
+  // Görev 30: script arguments are program files; when packaged and the install root has no such file, the code's.
+  const argPath = (a) => {
+    const p = path.resolve(layout.installRoot, a)
+    return layout.codePackageRoot !== layout.installRoot && !exists(p) ? path.resolve(layout.codePackageRoot, a) : p
+  }
+  const args = (Array.isArray(file.argumanlar) ? file.argumanlar : [layout.server, '--fast']).map((a) => (isPathArg(a) ? argPath(a) : a))
   // The profile names the server script; in the open-source layout it is relative to packages/.
   if (!args.some((a) => /mcp-server\.js$/i.test(a))) args.unshift(layout.server)
   return {

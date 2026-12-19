@@ -4,7 +4,7 @@ import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
 import { createI18n } from './i18n.mjs'
-import { ENV_FILE_NAME, SECRET_KEY, envAclResult, flatten, getPath, loadInstallEnv, loadSchema, parseValue, readConfig, secretPathIn, setPath, writeConfig } from './mcmate/config-store.mjs'
+import { ENV_FILE_NAME, SECRET_KEY, codeFile, codeRootFor, envAclResult, flatten, getPath, loadInstallEnv, loadSchema, parseValue, readConfig, secretPathIn, setPath, writeConfig } from './mcmate/config-store.mjs'
 import { PROVIDER_PRESETS, RISK_PHRASE, findPreset, providerEntry, riskAccepted } from './mcmate/providers.mjs'
 import { askAnswers, createPrompter, readAnswers, voiceSetupNotes, writeSetup } from './mcmate/setup.mjs'
 import { applyPlan, commandLine, servicePlan } from './mcmate/service.mjs'
@@ -22,6 +22,8 @@ import { fetchSchemas, validatePlugins } from './plugin-validate.mjs'
 import { HERE, COMMANDS, suggest, UsageError, supervisorArgs } from './cli-args.mjs'
 import { childEnv } from './child-env.mjs'
 import { knowledgeStatus, knowledgeVersion, runKnowledgeCli } from './mcmate/knowledge.mjs'
+import { checkForUpdate, recordAttempt, spawnRefresh, startNotice } from './mcmate/update-check.mjs'
+import { updateContext } from './mcmate/update.mjs'
 
 /**
  * Release fix 26 (class 3): environment of a helper process the CLI runs and waits for (a private tool script, npm,
@@ -87,7 +89,7 @@ export async function runDelegate(ctx, command, args) {
     return r.status ?? 1
   }
   switch (command) {
-    case 'start': return ossStart(ctx, args)
+    case 'start': startUpdateNotice(ctx, args.flags); return ossStart(ctx, args)
     case 'stop': return ossStop(ctx, args)
     case 'status': return ossStatus(ctx, args)
   }
@@ -104,6 +106,45 @@ export async function runDelegate(ctx, command, args) {
   return 1
 }
 
+// ---------------------------------------------------------------- Görev 30: update notice (open-source release only)
+
+/** Options of the automatic update notice; the install's .env may switch it off too (MCMATE_NO_UPDATE_CHECK). */
+function noticeOptions(ctx) {
+  const u = updateContext(ctx)
+  let env = ctx.env
+  try { env = loadInstallEnv(ctx.root, ctx.env) } catch {}
+  return { ...u, root: ctx.root, kind: u.baseKind, env, now: ctx.now }
+}
+
+/**
+ * `status` and `doctor`: the update result, asking the network when the cache is stale (bounded by the 2 s timeout).
+ * Resolves to null in the private layout (nothing is shown); never rejects.
+ */
+function waitedUpdate(ctx) {
+  try {
+    const o = noticeOptions(ctx)
+    if (!o.version) return Promise.resolve(null)
+    return checkForUpdate({ ...o, wait: true }).catch(() => null)
+  } catch {
+    return Promise.resolve(null)
+  }
+}
+
+/**
+ * `start`: never waits for the network. A newer release already in the cache gives one line; a stale cache is
+ * refreshed by a detached, unreferenced helper process (not with --dry-run).
+ */
+function startUpdateNotice(ctx, flags = {}) {
+  try {
+    const o = noticeOptions(ctx)
+    const n = startNotice(o)
+    if (!n) return
+    if (n.available) ctx.out(ctx.t('update.notice', { current: n.current, latest: n.latest }))
+    // The attempt is recorded first (one request per 24 hours also when two starts come in quick succession).
+    if (n.refresh && !flags['--dry-run'] && recordAttempt({ root: ctx.root, source: n.source, version: n.current, now: o.now })) spawnRefresh({ spawnImpl: ctx.spawn, execPath: ctx.execPath, root: ctx.root, source: n.source, version: n.current, env: helperEnv(ctx) })
+  } catch {}
+}
+
 // ---------------------------------------------------------------- open-source layout: start / stop / status
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -115,7 +156,7 @@ function eventPort(ctx) {
 /** Open-source start. Also used by `mcmate colab run` (tools/mcmate/colab.mjs), which passes its own ctx.signals. */
 export async function ossStart(ctx, { flags, raw }) {
   const { t } = ctx
-  const sup = path.join(ctx.root, 'packages', 'supervisor', 'dist', 'index.js')
+  const sup = codeFile(ctx.root, 'packages/supervisor/dist/index.js')
   if (!fs.existsSync(sup)) { ctx.err(t('start.notBuilt', { file: sup })); return 1 }
   const rec = readProcesses(ctx.root).supervisor
   if (rec) {
@@ -292,9 +333,16 @@ async function ossStop(ctx, { flags }) {
 }
 
 async function ossStatus(ctx, { flags }) {
+  const update = waitedUpdate(ctx)
   const s = await gatherStatus({ root: ctx.root, configFile: ctx.configFile, procs: ctx.procs, fetchImpl: ctx.fetch })
+  // Görev 30: the update result is a field in JSON and one line (only when a newer release exists) for people.
+  const u = await update
+  if (u) s.update = u
   if (flags['--json']) ctx.out(JSON.stringify(s, null, 2))
-  else for (const l of formatStatus(ctx.t, s)) ctx.out(l)
+  else {
+    for (const l of formatStatus(ctx.t, s)) ctx.out(l)
+    if (u?.available) ctx.out(ctx.t('update.notice', { current: u.current, latest: u.latest }))
+  }
   return 0
 }
 
@@ -311,7 +359,14 @@ function doctorOptions(ctx, { quick, real }) {
 
 export async function cmdDoctor(ctx, { flags, raw }) {
   const { t } = ctx
-  const report = await runDoctor(doctorOptions(ctx, { quick: Boolean(flags['--quick']), real: Boolean(flags['--real']) }))
+  // Görev 30: install kind and roots, update line (private layout: none), voice native modules.
+  const u = updateContext(ctx)
+  const report = await runDoctor({
+    ...doctorOptions(ctx, { quick: Boolean(flags['--quick']), real: Boolean(flags['--real']) }),
+    install: { kind: u.baseKind, root: ctx.root, codeRoot: u.codeRoot, version: u.version },
+    update: waitedUpdate(ctx),
+    voiceNative: ctx.update?.voiceNative ?? true,
+  })
   let code = report.ok ? 0 : 1
   // Private checkout: the existing doctor adds its deep checks (profiles, real-server lock, growth, ...).
   const tr = privateBridge(ctx, 'doctor', raw)
@@ -538,7 +593,7 @@ export async function cmdModels(ctx, { positionals, flags }) {
   const entries = Object.entries(cfg?.providers ?? {}).filter(([id]) => !only || id === only)
   if (!entries.length) { ctx.err(t('models.noProviders')); return 1 }
   let catalog
-  for (const f of [path.join(ctx.root, 'supervisor', 'dist', 'provider', 'catalog.js'), path.join(ctx.root, 'packages', 'supervisor', 'dist', 'provider', 'catalog.js')]) {
+  for (const f of [...new Set([ctx.root, codeRootFor(ctx.root)])].flatMap((r) => [path.join(r, 'supervisor', 'dist', 'provider', 'catalog.js'), path.join(r, 'packages', 'supervisor', 'dist', 'provider', 'catalog.js')])) {
     if (!fs.existsSync(f)) continue
     try { catalog = await import(pathToFileURL(f).href); break } catch {}
   }

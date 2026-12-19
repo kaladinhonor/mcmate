@@ -6,10 +6,35 @@
 
 ## Gereksinimler
 
-- Node.js 24 ya da üstü ve Git. Discord ses kanalı Node.js 24.17 ya da üstünü ister (bkz. [Yerel ses ön koşulları](#yerel-ses-ön-koşulları)).
+- Node.js 24 ya da üstü. Git yalnız [kaynaktan kurulum](#kaynaktan-kurulum-geliştiriciler-için) için gerekir. Discord ses kanalı Node.js 24.17 ya da üstünü ister (bkz. [Yerel ses ön koşulları](#yerel-ses-ön-koşulları)).
+- Windows, Linux ya da macOS.
 - Bot çalıştırmana izin verilen bir Minecraft: Java Edition sunucusu (ilk deneme için en iyisi kendi yerel sunucun).
 - Bot için ayrı bir Minecraft hesabı. Ana hesabını asla kullanma.
 - En az bir model sağlayıcısı: API anahtarı, yerel Ollama ya da isteğe bağlı bir abonelik girişi (bkz. [Sağlayıcılar ve modeller](providers.tr.md)).
+
+## npm ile kurulum
+
+```sh
+npx mcmate setup          # sihirbazı çalıştırır; npm'in önbellek kopyası dışında kalıcı bir şey kurulmaz
+```
+
+ya da mcmate'i kurulu tut:
+
+```sh
+npm i -g mcmate
+mcmate setup
+mcmate start
+```
+
+Bu kılavuzun geri kalanındaki komutlar `npx mcmate ...` biçiminde yazılmıştır; bu biçim kaynak checkout'unda ve `npx` ile çalışır. `npm i -g mcmate` sonrasında bunun yerine `mcmate ...` yaz.
+
+- **Tek paket.** `mcmate`, sıkıştırılmış yaklaşık 17 MB'lık (açılınca yaklaşık 160 MB) tek bir npm paketidir. Yamalı Minecraft 26.3 protokol yığını zaten içindedir: bilgisayarında hiçbir şey derlenmez ve hiçbir kurulum betiği çalışmaz. Yalnız Java Edition verisi dahildir.
+- **Paket klasörüne hiçbir şey yazılmaz.** Ayarlar, günlükler ve veriler kullanıcı veri klasörüne gider (bkz. [npm ya da npx kurulumunun veri klasörü](#npm-ya-da-npx-kurulumunun-veri-klasörü)).
+- **Ses modülleri isteğe bağlıdır.** Ses için iki yerel modül (`@discordjs/opus`, `sherpa-onnx-node`) isteğe bağlı bağımlılıktır. Biri kurulamazsa mcmate yine kurulur, ses kapalı kalır ve `mcmate doctor` bunu söyler. Yeni npm sürümleri bağımlılıkların kurulum betiklerini atlar; sesi kullanacaksan `npm i -g mcmate --allow-scripts=@discordjs/opus` ile kur ya da her kurulum ve güncelleme için bir kez izin ver: `npm config set allow-scripts=@discordjs/opus --location=user`.
+
+## Kaynaktan kurulum (geliştiriciler için)
+
+mcmate'in kendisi üzerinde çalışacaksan ya da yayımlanmamış bir commit'i çalıştıracaksan bunu kullan. Her şey checkout'ta kalır.
 
 ```sh
 git clone https://github.com/kaladinhonor/mcmate.git
@@ -20,7 +45,7 @@ npm run build
 npx mcmate setup
 ```
 
-`npm run bootstrap`, `vendor:stack`, `npm ci --include=dev` ve `npm run build` adımlarını tek seferde çalıştırır. Yamalı Minecraft 26.3 protokol yığını kaynaktan derlendiği için 0.1.0'da npm kayıt defterinden kurulum desteklenmiyor.
+`npm run bootstrap`, `vendor:stack`, `npm ci --include=dev` ve `npm run build` adımlarını tek seferde çalıştırır. Yamalı Minecraft 26.3 protokol yığını burada kaynaktan derlenir. Klonun içinde `npx mcmate` klonun kendi CLI'sini çalıştırır ve hiçbir şey indirmez. Ses yüklenemezse `npm rebuild @discordjs/opus` çalıştır.
 
 ## Sihirbazı çalıştır
 
@@ -107,16 +132,39 @@ Bilgi paketi, sunucunun Minecraft sürümüne ait oyun verisi ve minecraft.wiki'
 
 ## Ayarlar nerede saklanır
 
+Ayarlar ve veriler kurulumun **kök klasöründe** durur. Kökün nerede olduğu mcmate'in nasıl kurulduğuna bağlıdır:
+
+| Kurulum | Kök klasör |
+|---|---|
+| Kaynak checkout'u (git clone) | Her zamanki gibi checkout'un kendisi. |
+| `npm i -g mcmate` ya da `npx mcmate` | Kullanıcı veri klasörün ([aşağıya](#npm-ya-da-npx-kurulumunun-veri-klasörü) bak). |
+| İkisi de, `--root` ya da `MCMATE_ROOT` ile | Adını verdiğin klasör. |
+
 | Dosya | İçerik |
 |---|---|
 | `config.json` | Tüm ayarlar, İngilizce anahtarlar, `"version": 1`. Anahtarları tutan değişkenlerin yalnız *adlarını* içerir. |
 | `config.local.json` | İsteğe bağlı yerel geçersiz kılma; varsa `config.json` yerine kullanılır. |
 | `.env` | Gizli değerler (API anahtarları, Discord token'ı). Yalnız sahibinin okuyabileceği izinle yazılır: Linux ve macOS'ta mod 600; Windows'ta mcmate dosyanın erişim listesini `icacls` ile yalnız geçerli kullanıcıya indirmeyi dener (en iyi çaba: bu adım başarısız olursa `mcmate setup` uyarı yazar ve dosya klasörünün izinleriyle kalır). Asla commit'leme. |
-| `.runtime/` | Model kataloğu önbelleği, süreç durumu. |
-| `data/` | Bot notları ve yerel veritabanları. |
+| `.runtime/` | Model kataloğu önbelleği, süreç durumu, güncelleme denetiminin önbelleği (`update-check.json`). |
+| `data/` | Bot notları ve yerel veritabanları, harcama defteri, Microsoft giriş önbelleği ve botun oyun adı. |
 | `data/knowledge/` | Minecraft bilgi kütüphanesi: senin bilgisayarında indirilen ya da üretilen oyun verisi ve wiki sayfaları (bkz. [Minecraft bilgi kütüphanesi](knowledge.tr.md)). Silebilirsin; `mcmate knowledge update` yeniden indirir. |
+| `data/logs/` | Günlükler: `supervisor/`, `mcp/` ve `sessions/` (oturum özetleri). |
+| `data/voice/` | Ses modelleri, önbellek ve kayıtlar, seslendirme Python ortamı ve günlüğü. |
+| `bot/` | Botun çalışma klasörü ve hafıza veritabanı. Buraya koyduğun kendi `CLAUDE.md`, `mcp-profiles.json` ya da `notifications.json` dosyaların paketle gelen kopyanın yerine geçer. |
 
-`MCMATE_ROOT` ve `MCMATE_CONFIG` (ya da `--root` ve `--config`) mcmate'i başka bir kurulum klasörüne ya da ayar dosyasına yönlendirir.
+`MCMATE_ROOT` ve `MCMATE_CONFIG` (ya da `--root` ve `--config`) mcmate'i başka bir kurulum klasörüne ya da ayar dosyasına yönlendirir. `--root`, `MCMATE_ROOT`'tan önceliklidir. Kaynak checkout'unda günlükler, ses dosyaları ve bot klasörü checkout içindeki her zamanki yerlerinde kalır.
+
+### npm ya da npx kurulumunun veri klasörü
+
+Paketli kurulum kendi klasörüne (`node_modules` içi) asla yazmaz. `--root` ya da `MCMATE_ROOT` yoksa kök klasörü şudur:
+
+| Sistem | Kök klasör |
+|---|---|
+| Windows | `%APPDATA%\mcmate` |
+| macOS | `~/Library/Application Support/mcmate` |
+| Linux | `$XDG_DATA_HOME/mcmate`; `XDG_DATA_HOME` tanımlı değilse `~/.local/share/mcmate` |
+
+`mcmate setup` klasörü oluşturur. `mcmate doctor` kullanılan klasörü yazar. Paketi güncellemek ya da kaldırmak bu klasöre dokunmaz; ayarların güncellemeden sonra da durur (silmek için bkz. [Kaldırma](#kaldırma)). `mcmate service install` klasörü servis tanımına yazar; servis de aynı ayarları bulur.
 
 ## Ayarları sonra değiştir
 
@@ -144,6 +192,7 @@ npx mcmate stop               # yalnız mcmate'in başlattıklarını durdurur
 ```
 
 - `doctor` hiçbir şeyi değiştirmez. Her sağlayıcı anahtarının değişkeninin ayarlı olduğunu denetler, değeri asla yazdırmaz. Bozuk ya da okunamayan harcama defteri (`data/spend-ledger.json`) hatadır: dosyayı onar ya da başka yere taşı (toplamlar o zaman, okunabiliyorsa `data/spend-ledger.json.bak` kopyasından sürer; sıfırdan başlamak için iki dosyayı da sil). `--quick` paket yaması denetimini atlar; `--real` uzak sunucu için sahibin iznini de şart koşar. `start` önce aynı denetimleri çalıştırır ve hata varsa `--force` vermedikçe başlamaz.
+- `doctor` ayrıca mcmate'in nasıl kurulduğunu (tür, kod klasörü ve ayar klasörü), daha yeni bir sürüm olup olmadığını ve isteğe bağlı yerel ses modüllerinin yüklenip yüklenmediğini gösterir. Yüklenemeyen modül, onu düzelten komutla birlikte bildirilir; ses ayarlı değilse henüz eksik olan bir şey yoktur.
 - `start` süreci `.runtime/mcmate-processes.json` dosyasına kaydeder. `stop` süpervizörden düzgün kapanmasını ister, gerekirse süreç ağacını durdurur; ama önce kayıtlı sürecin hâlâ bizim olduğunu denetler (aynı süreç kimliği, aynı program, aynı betik). Artık başka bir programa ait olan süreç kimliğine asla dokunulmaz. `stop`, süreç ağacını durdurmadan önce güvenli çıkışı, oturum özetini ve oturum sonu kancasını bekler (en az 150 saniye; `MCMATE_STOP_GRACE_SEC` başka bir süre verir); bu bekleme sırasında verilen ikinci `stop` beklemeyi kısaltmaz.
 - Bu terminaldeki `start`, bir kanal ayarlıysa ses köprüsünü de başlatır ve süpervizör çıkınca o köprüyü yeniden durdurur. `--detach` ile ya da servis olarak çalışırken köprü `mcmate stop` ile durur; uğruna başlatıldığı süpervizör süreci yok olunca kendini de kapatır (`MCMATE_BRIDGE_OWNER_WATCH=0` bunu kapatır).
 - `logs --file NAME` adında `NAME` geçen en yeni log dosyasını seçer (`logs --file mcp` MCP sunucusunun günlüğünü gösterir); `logs --delete --days 14` MCP sunucusunun günlükleri dahil daha eski log dosyalarını siler.
@@ -281,6 +330,56 @@ mcmate birkaç süreç çalıştırır (süpervizör, ses köprüsü, MCP sunucu
 - **Windows komut yolları.** `.cmd` ya da `.bat` dosyası üzerinden başlatılması gereken bir harness ya da CLI, yolunda ya da bir argümanında `" % ! & | < > ^` karakterlerinden biri varsa reddedilir. Ayarı programın `.js` ya da `.exe` dosyasına yönelt.
 
 Yukarıdaki her anahtar ve tam mirası geri getirenler (`MCMATE_CHILD_ENV_LEGACY=1`, `MCMATE_START_FULL_ENV=1`) varsayılanlarıyla [Ortam anahtarları](flags.tr.md) sayfasında listelenir. Teşhis ve güncellemeden sonraki ilk günler içindir; açık bırakma.
+
+## Güncelleme
+
+### Güncelleme bildirimi
+
+`mcmate start`, `mcmate status` ve `mcmate doctor` son sürümü denetler; seninki eskiyse tek satır yazar.
+
+- Günde en çok bir istek. Cevap `.runtime/update-check.json` dosyasında tutulur; 2 saniyede zaman aşımına uğrar ve çevrim dışıyken hiçbir şey yazılmaz.
+- `start` ağı hiç beklemez: tutulanı gösterir ve arka planda yeniler.
+- npm ya da npx kurulumu npm kayıt defterine, kaynak kurulumu GitHub'daki son Release'e bakar.
+- `MCMATE_NO_UPDATE_CHECK=1` ile (boş, `0`, `false`, `no` ve `off` dışındaki her değer; kurulumun `.env` dosyası da okunur) ya da `NO_UPDATE_NOTIFIER` ile (boş olmayan her değer) kapat. CI'da (`CI`, `CONTINUOUS_INTEGRATION`, `GITHUB_ACTIONS`, `BUILD_NUMBER`, `RUN_ID`, `TF_BUILD`) ve testlerde kendiliğinden kapalıdır. Bkz. [Ortam anahtarları](flags.tr.md#güncelleme-bildirimi).
+
+### `mcmate update`
+
+```sh
+mcmate update             # kurulum türünü bulur ve neyin çalıştırılacağını gösterir
+mcmate update --yes       # sormadan çalıştırır
+mcmate update --json      # yalnız planı ya da sonucu JSON olarak yazar
+```
+
+Bot çalışıyorsa `mcmate update` önce `mcmate stop` çalıştırmanı ister ve başka bir şey yapmaz. Yaptığı iş kuruluma bağlıdır:
+
+| Kurulum | `mcmate update` |
+|---|---|
+| npm, global | Onayından sonra `npm i -g mcmate@latest` çalıştırır (varsayılan cevap Hayır); `--yes` soruyu atlar. Terminal yoksa ve `--yes` verilmediyse yalnız komutu yazar. |
+| npm, proje içi | O projede `npm i mcmate@latest` önerir. |
+| `npx` | `npx mcmate@latest` önerir. |
+| Git checkout'u | `git pull --ff-only` ve `npm run bootstrap` çalıştırır. Yerel değişiklik varsa hiçbir şey çalıştırmaz ve uyarır. |
+| Git'siz kaynak klasörü (açılmış arşiv) | Son Release sayfasını gösterir. |
+
+Sonucu `mcmate doctor` ile denetle. Ayarlarına ve verilerine dokunulmaz. Sesi kullanıyorsan, güncellemenin ses modülünü kaybetmemesi için [npm ile kurulum](#npm-ile-kurulum) bölümündeki `allow-scripts` ayarını koru.
+
+## Kaldırma
+
+1. Botu durdur: `mcmate stop`. Servisi kurduysan önce onu kaldır: `mcmate service uninstall`.
+2. Paketi kaldır: `npm rm -g mcmate`.
+3. npm ayarlarına ve verilerine dokunmaz. Onları da silmek için veri klasörünü sil (önce saklamak istediklerini kopyala: anahtarlarının olduğu `.env`, notlar ve bilgi kütüphanesi burada). `--root` ya da `MCMATE_ROOT` kullandıysan onun yerine o klasörü sil.
+
+```sh
+# Windows (PowerShell)
+Remove-Item -Recurse -Force "$env:APPDATA\mcmate"
+
+# macOS
+rm -rf ~/"Library/Application Support/mcmate"
+
+# Linux
+rm -rf "${XDG_DATA_HOME:-$HOME/.local/share}/mcmate"
+```
+
+Kaynak checkout'u klasörü silinerek kaldırılır.
 
 ## Sorun giderme
 

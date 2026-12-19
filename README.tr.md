@@ -6,6 +6,7 @@
 
 [![CI](https://github.com/kaladinhonor/mcmate/actions/workflows/ci.yml/badge.svg)](https://github.com/kaladinhonor/mcmate/actions/workflows/ci.yml)
 [![GitHub sürümü](https://img.shields.io/github/v/release/kaladinhonor/mcmate)](https://github.com/kaladinhonor/mcmate/releases)
+[![npm](https://img.shields.io/npm/v/mcmate)](https://www.npmjs.com/package/mcmate)
 [![Lisans: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 ## Özellikler
@@ -20,7 +21,29 @@
 
 ## Hızlı başlangıç
 
-Gerekenler: Node.js 24+ (Discord sesi için 24.17+), Git, kullanma iznin olan bir Minecraft: Java Edition 26.3 sunucusu ve bir model: API anahtarı, yerel Ollama ya da kurulu OpenCode / Codex CLI.
+Gerekenler: Node.js 24+ (Discord sesi için 24.17+), kullanma iznin olan bir Minecraft: Java Edition 26.3 sunucusu ve bir model: API anahtarı, yerel Ollama ya da kurulu OpenCode / Codex CLI. Windows, Linux ve macOS. Git yalnız [kaynaktan kurulum](#kaynaktan-kurulum-geliştiriciler-için) için gerekir.
+
+```sh
+npx mcmate setup      # dil, rol başına model, sunucu, bot adı, sahip ve arkadaşlar
+```
+
+ya da bir kez kurup kullan:
+
+```sh
+npm i -g mcmate
+mcmate setup          # dil, rol başına model, sunucu, bot adı, sahip ve arkadaşlar
+mcmate start
+```
+
+`mcmate doctor` kurulumu denetler, `mcmate status` neyin çalıştığını gösterir, `mcmate stop` her şeyi durdurur, `mcmate update` mcmate'i günceller. Ayrıntılar: [docs/setup.tr.md](docs/setup.tr.md).
+
+npm paketi yaklaşık 17 MB'tır (açılınca yaklaşık 160 MB) ve yamalı Minecraft 26.3 protokol yığınını çalışmaya hazır taşır: bilgisayarında hiçbir şey derlenmez ve hiçbir kurulum betiği çalışmaz. Paket kendi klasörüne asla yazmaz. Ayarların ve verilerin kullanıcı veri klasörüne gider: Windows'ta `%APPDATA%\mcmate`, macOS'ta `~/Library/Application Support/mcmate`, Linux'ta `$XDG_DATA_HOME/mcmate` (yoksa `~/.local/share/mcmate`); `--root` ya da `MCMATE_ROOT` başka bir klasör seçer ([ayarlar nerede saklanır](docs/setup.tr.md#ayarlar-nerede-saklanır)). `mcmate start`, `status` ve `doctor` yeni bir sürüm olduğunda haber verir; günde en çok bir kez ve bot açılırken hiç beklemeden. `MCMATE_NO_UPDATE_CHECK=1` bunu kapatır ([güncelleme](docs/setup.tr.md#güncelleme)).
+
+İki yerel ses modülü isteğe bağlıdır: kurulamazlarsa mcmate yine kurulur, ses kapalı kalır ve `mcmate doctor` bunu söyler. npm 11 ve sonrası bağımlılıkların kurulum betiklerini atlar; sesi kullanacaksan `npm i -g mcmate --allow-scripts=@discordjs/opus` ile kur.
+
+## Kaynaktan kurulum (geliştiriciler için)
+
+mcmate'in kendisi üzerinde çalışacaksan ya da yayımlanmamış bir commit'i çalıştıracaksan bunu kullan. Her şey checkout'ta kalır: ayarlar, veriler ve günlükler. Node.js 24+ ve Git gerekir.
 
 ```sh
 git clone https://github.com/kaladinhonor/mcmate.git && cd mcmate
@@ -29,9 +52,7 @@ npx mcmate setup      # dil, rol başına model, sunucu, bot adı, sahip ve arka
 npx mcmate start
 ```
 
-`npx mcmate doctor` kurulumu denetler, `npx mcmate status` neyin çalıştığını gösterir, `npx mcmate stop` her şeyi durdurur. Ayrıntılar: [docs/setup.tr.md](docs/setup.tr.md).
-
-> 0.1.0, klondan kurulan bir GitHub sürümüdür; npm kayıt defterinde yok. Bot, `npm run bootstrap` komutunun kaynaktan derlediği yamalı Minecraft 26.3 protokol yığınına ihtiyaç duyar. Klonun içinde `npx mcmate` klonun kendi CLI'sini çalıştırır (hiçbir şey indirilmez); `node tools/cli.mjs` de aynı işi yapar.
+`npx mcmate doctor` kurulumu denetler, `npx mcmate status` neyin çalıştığını gösterir, `npx mcmate stop` her şeyi durdurur. Bot, `npm run bootstrap` komutunun kaynaktan derlediği yamalı Minecraft 26.3 protokol yığınına ihtiyaç duyar. Klonun içinde `npx mcmate` klonun kendi CLI'sini çalıştırır (hiçbir şey indirilmez); `node tools/cli.mjs` de aynı işi yapar. Checkout'u `mcmate update` ile güncelle (`git pull --ff-only` ve `npm run bootstrap` çalıştırır). Ayrıntılar: [docs/setup.tr.md](docs/setup.tr.md#kaynaktan-kurulum-geliştiriciler-için).
 
 ## Oynama yolları
 
@@ -75,7 +96,7 @@ flowchart LR
 
 ## Belgeler
 
-- [Kurulum](docs/setup.tr.md): kurulum, sihirbaz, ses ön koşulları, güvenlik, servis, Docker, roller
+- [Kurulum](docs/setup.tr.md): kurulum, sihirbaz, verilerin saklandığı yer, güncelleme, kaldırma, ses ön koşulları, güvenlik, servis, Docker, roller
 - [Google Colab](docs/colab.tr.md): botu, durumu Google Drive'a kaydedilen bir Colab not defterinde çalıştırma (*deneysel*)
 - [Minecraft bilgi kütüphanesi](docs/knowledge.tr.md): botun bilgiyi tahmin etmek yerine yerelde araması için senin bilgisayarında tutulan oyun verisi ve minecraft.wiki sayfaları
 - [Ortam anahtarları](docs/flags.tr.md): bu sürümde değişen bir varsayılanı geri getiren anahtarlar ve güvenliği etkileyen eski anahtarlar

@@ -13,14 +13,14 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
-import { readJsonFile } from './config-store.mjs'
+import { codeRootFor, readJsonFile } from './config-store.mjs'
 
 const require = createRequire(import.meta.url)
 const clean = (s, max) => String(s ?? '').replace(/[\x00-\x1f\x7f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max)
 
 /** supervisor/dist/plugin-companion.js of this install (private layout, then the open-source layout). */
 export function companionModulePath(root, exists = fs.existsSync) {
-  for (const p of [path.join(root, 'supervisor', 'dist', 'plugin-companion.js'), path.join(root, 'packages', 'supervisor', 'dist', 'plugin-companion.js')]) if (exists(p)) return p
+  for (const p of [...new Set([root, codeRootFor(root)])].flatMap((r) => [path.join(r, 'supervisor', 'dist', 'plugin-companion.js'), path.join(r, 'packages', 'supervisor', 'dist', 'plugin-companion.js')])) if (exists(p)) return p
   return null
 }
 

@@ -5,11 +5,21 @@
 // hosts are exempt (local test server).
 
 import { existsSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { join, resolve } from 'node:path'
 import { isForbiddenAccount } from './account-lock.js'
 import { repoRoot } from './patch-integrity.js'
+import { dataRoot, isPackagedCode } from './knowledge/paths.js'
 
-export const DEFAULT_PERMISSION_FILE = resolve(repoRoot, '..', 'bot', 'GERCEK-IZIN.txt')
+/**
+ * Default permission file (MCAI_GERCEK_IZIN=1): bot/GERCEK-IZIN.txt beside this package. Görev 30: the owner creates
+ * it, so a packaged install (npm/npx) looks in its data root instead (`<data root>/bot/GERCEK-IZIN.txt`, the same file
+ * the supervisor's GERCEK_IZIN_FILE names there), never in the package folder.
+ */
+export function defaultPermissionFile(env: NodeJS.ProcessEnv = process.env, packaged = isPackagedCode(), pkgDir = repoRoot): string {
+  return packaged ? join(dataRoot(env, pkgDir), 'bot', 'GERCEK-IZIN.txt') : resolve(pkgDir, '..', 'bot', 'GERCEK-IZIN.txt')
+}
+
+export const DEFAULT_PERMISSION_FILE = defaultPermissionFile()
 
 export function isLoopbackHost(host: string | undefined): boolean {
   const value = String(host ?? '127.0.0.1').trim().toLowerCase().replace(/^\[|\]$/g, '')

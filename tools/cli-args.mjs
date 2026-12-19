@@ -39,6 +39,7 @@ export const COMMANDS = Object.freeze({
       '--force-restore': null, '--no-build': null, '--real': null, '--stdin-guard': null, '--json': null,
     },
   },
+  update: { flags: { '--yes': null, '--json': null } },
   help: { positional: true, flags: {} },
 })
 

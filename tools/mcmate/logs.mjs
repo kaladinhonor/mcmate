@@ -36,6 +36,7 @@ export function logDirs(root, env = {}) {
     path.join(root, 'packages', 'supervisor', 'loglar'),
     path.join(root, 'loglar'),
     path.join(root, 'data', 'logs'),
+    path.join(root, 'data', 'logs', 'supervisor'),
     envDir(root, env?.MCMATE_SUPERVISOR_LOG),
   ])
 }

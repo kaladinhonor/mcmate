@@ -136,6 +136,17 @@ Kütüphanenin ne olduğu ve nasıl indirildiği: [Minecraft bilgi kütüphanesi
 | `MCMATE_KNOWLEDGE_DIR` | Kütüphane kurulum klasöründeki `data/knowledge/` klasörüdür. | Verdiğin klasör; göreli yol kurulum klasörüne görelidir. Kurulum klasörünün dışındaki bir klasör Colab anlık görüntülerine girmez. |
 | `MCMATE_JAVA` | Oyun verisi üreteci, `--java` başka bir program vermedikçe `PATH`'teki `java`'yı çalıştırır. | `--java` verilmediğinde verdiğin Java programı. |
 
+## Güncelleme bildirimi
+
+`mcmate start`, `mcmate status` ve `mcmate doctor` son sürümü denetler; seninki eskiyse tek satır yazar (bkz. [Güncelleme](setup.tr.md#güncelleme)). Aşağıdaki anahtarlardan biri tanımlıysa, CI'da ya da testte çalışıyorsan otomatik denetim kapanır. `mcmate update` açık bir istektir ve bunları yok sayar.
+
+| Anahtar | Varsayılan | Anahtarla |
+|---|---|---|
+| `MCMATE_NO_UPDATE_CHECK=1` | Güncelleme bildirimi açıktır: günde en çok bir istek, en çok 2 saniye, çevrim dışıyken sessiz. | Kapalı. Boş, `0`, `false`, `no` ve `off` dışındaki her değer sayılır. Kurulumun `.env` dosyası da okunur. |
+| `NO_UPDATE_NOTIFIER` | Güncelleme bildirimi açıktır. | Boş olmayan her değerle kapalı (öteki komut satırı araçlarının kullandığı ad). |
+
+Denetim ayrıca `CI` tanımlıysa (boş değil, `false` ya da `0` değil), `CONTINUOUS_INTEGRATION`, `GITHUB_ACTIONS`, `BUILD_NUMBER`, `RUN_ID` ya da `TF_BUILD` tanımlıysa ve testlerde (`NODE_TEST_CONTEXT` tanımlı ya da `NODE_ENV=test`) kendiliğinden kapalıdır.
+
 ## Güvenliği etkileyen eski anahtarlar
 
 Bu anahtarlar 0.1.0 sürümünden eskidir. Tablo; kimin bottan ne isteyebileceğine, "dur" ve "oyundan çık" sözlerine, harcamaya ya da neyin nereye gönderildiğine ilişkin bir denetimi kapatan ya da gevşeten eski anahtarları listeler; biri (`MCMATE_PROTECT_MOVE_LEGACY=1`) bir denetimi yalnız sıkılaştırır. Tabloda olmayan eski anahtarlar teşhis, ölçüm ya da ince ayar anahtarlarıdır (konuşma tanıma, danışman, model sağlayıcıları) ya da oyun içi davranış kodundandır (hareket, adil oyun, güvenli çıkış); kaynak kodda anlatılır.

@@ -12,21 +12,23 @@
 //   node tools/send-event.cjs --json '{"source":"system","text":"..."}'
 // Anahtar sırası: opts.anahtar > <kök>/.runtime/olay-anahtari (süpervizör yazar; eski OSS yeri <kök>/packages/.runtime de
 // okunur, geçerli dosyaların en yenisi) > MCAI_OLAY_ANAHTARI. Kök (Görev 20 A1, ses köprüsü ve süpervizörle aynı kural):
-// MCMATE_ROOT > MCAI_KOK > bu deponun kökü.
+// MCMATE_ROOT > MCAI_KOK > bu deponun kökü (paketli kurulumda kullanıcı veri klasörü, Görev 30).
 // URL: opts.url > MCAI_OLAY_URL > http://127.0.0.1:${MCAI_PORT_SUP||47811}/event
 'use strict';
 const fs = require('fs');
 const crypto = require('crypto');
 const path = require('path');
-const { KOK, BOT } = require('./paths.cjs');
+const { KOK, BOT, veriKoku } = require('./paths.cjs');
 
 const BASLIK = 'x-mcai-olay';
 const KALIP = /^[A-Za-z0-9_-]{24,128}$/;
 
-/** Kurulum kökü: MCMATE_ROOT > MCAI_KOK > depo kökü (paths.cjs). */
+/**
+ * Kurulum kökü: MCMATE_ROOT > MCAI_KOK > depo kökü (paths.cjs). Görev 30: paketli kurulumda (npm/npx) depo kökü yerine
+ * kullanıcı veri klasörü (paths.cjs veriKoku; kaynak kurulumunda sonuç aynı).
+ */
 function kokBul(env = process.env) {
-  const e = String(env.MCMATE_ROOT || '').trim() || String(env.MCAI_KOK || '').trim();
-  return e ? path.resolve(e) : KOK;
+  return veriKoku(env);
 }
 
 /** Anahtar dosyası adayları: <kök>/.runtime, eski OSS yeri <kök>/packages/.runtime. */

@@ -6,7 +6,7 @@ import fs from 'node:fs'
 import { ProviderSettingsSchema, bridgeUrlProblem, cloudEndpointProblem, type Settings } from './settings/schema.js'
 import path from 'node:path'
 import { z } from 'zod'
-import { BOT_DIR, forbiddenAccounts, installSettings } from './config.js'
+import { BOT_DIR, botDosyasi, forbiddenAccounts, installSettings } from './config.js'
 import { parseTablo } from './notifications.js'
 import { playerRoleNotice, playerRoleProblem, resolveRoles } from './provider/roles.js'
 import { harnessBinaryProblem } from './provider/harness/index.js'
@@ -332,7 +332,7 @@ export function dogrulaHepsi(
   }
   else if (kisi.hata) hatalar.push(`bot/kisiler.json: ${kisi.hata}`)
   else hatalar.push(...zodHatalari('kisiler.json', KisilerSemasi.safeParse(kisi.veri)))
-  const bil = oku(path.join(dir, 'notifications.json'))
+  const bil = oku(botDosyasi('notifications.json', dir))
   if (bil.yok) uyarilar.push('bot/notifications.json: dosya yok (varsayılan tablo)')
   else if (bil.hata) hatalar.push(`bot/notifications.json: ${bil.hata}`)
   else
@@ -341,7 +341,7 @@ export function dogrulaHepsi(
     } catch (e: any) {
       hatalar.push(String(e?.message ?? e).replace(/^notifications\.json/, 'bot/notifications.json'))
     }
-  const prof = oku(path.join(dir, 'mcp-profiles.json'))
+  const prof = oku(botDosyasi('mcp-profiles.json', dir))
   if (prof.yok) hatalar.push('bot/mcp-profiles.json: dosya yok')
   else if (prof.hata) hatalar.push(`bot/mcp-profiles.json: ${prof.hata}`)
   else hatalar.push(...zodHatalari('mcp-profiles.json', ProfillerSemasi.safeParse(prof.veri)))

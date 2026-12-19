@@ -1,24 +1,43 @@
 name: Release
 on:
   push: { tags: ['v*.*.*'] }
-permissions: { contents: write }
+permissions:
+  contents: write   # GitHub release
+  id-token: write   # npm provenance (OIDC)
 jobs:
   release:
     runs-on: ubuntu-latest
+    env:
+      # Optional NPM_TOKEN: without it the npm publish step is skipped. Only true/false is kept here (an `if:` cannot
+      # read secrets); the value itself reaches the publish step alone, not npm ci, the build, the tests or the smoke install.
+      HAS_NPM_TOKEN: ${{ secrets.NPM_TOKEN != '' }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
-        with: { node-version: 26, cache: npm }
+        with: { node-version: 26, cache: npm, registry-url: 'https://registry.npmjs.org' }
       - run: node tools/leak-gate.mjs --root .
       - run: node tools/docs-i18n-check.mjs --root . --strict   # outdated translations block a release
       - run: node tools/ref-gate.mjs --root .                    # every referenced file exists
       - name: Release notes from CHANGELOG (fails on leftover [Unreleased] entries or a heading without a date)
         run: node tools/changelog-section.mjs "${GITHUB_REF_NAME#v}" --require-released > release-notes.md
+      - name: Tag matches the package version
+        run: node -e "const v=require('./package.json').version; if (v !== process.argv[1]) { console.error('package.json version ' + v + ' does not match tag ' + process.argv[1]); process.exit(1) }" "${GITHUB_REF_NAME#v}"
       - run: npm run vendor:stack && npm ci --include=dev && npm run build && npm test
         env:
           MCMATE_TEST_REQUIRE_BUILD: '1'   # same as CI: a missing build fails the tests instead of skipping them
       - name: Third-party license list (fails on unknown licenses)
         run: node tools/npm-licenses.mjs package-lock.json > npm-licenses.md
+      - name: npm package (bundled protocol stack, content checks, leak gate)
+        run: node scripts/npm-pack.mjs
+      - name: npm package smoke test (global install into a temporary prefix)
+        run: node scripts/package-smoke.mjs ".cache/npm-pack/mcmate-${GITHUB_REF_NAME#v}.tgz"
       - name: Create GitHub release
         env: { GH_TOKEN: '${{ github.token }}' }
-        run: gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file release-notes.md npm-licenses.md
+        run: gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file release-notes.md npm-licenses.md ".cache/npm-pack/mcmate-${GITHUB_REF_NAME#v}.tgz"
+      - name: Publish to npm (provenance)
+        if: env.HAS_NPM_TOKEN == 'true'
+        env: { NODE_AUTH_TOKEN: '${{ secrets.NPM_TOKEN }}' }
+        run: npm publish ".cache/npm-pack/mcmate-${GITHUB_REF_NAME#v}.tgz" --provenance --access public
+      - name: npm publish skipped (no NPM_TOKEN secret)
+        if: env.HAS_NPM_TOKEN != 'true'
+        run: echo "::notice title=npm publish skipped::NPM_TOKEN is not set, so the npm package was not published. Add the secret and publish the tarball attached to the release."

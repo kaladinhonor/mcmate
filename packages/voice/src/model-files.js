@@ -11,7 +11,7 @@ import { KWS_MODELLER, VARSAYILAN_KWS_MODELI } from './kws.js';
 import { wakeModu, kwsYedekKipi } from './wake-gate.js';
 import { saglayiciPlani } from './voice-providers/index.js';
 import { tabanKusuru } from './voice-providers/http.js';
-import { voiceCloud, wakeSettings } from './settings.js';
+import { voiceCloud, voiceDataDir, wakeSettings } from './settings.js';
 
 const PACKAGE_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const DEFAULT_STT_MODEL = 'seda-v0.2';
@@ -67,7 +67,10 @@ function modelState(spec, model, exists, what) {
  * What the voice bridge needs for the selected provider and wake mode, and whether it is on disk.
  * @param {object|null} settings  config.json object (raw)
  * @param {string} [root]         install root; the voice package is `<root>/packages/voice` or `<root>/ses`
- * @param {{env?: object, exists?: (p: string) => boolean, platform?: string, voiceDir?: string, sttModel?: string}} [opts]
+ * @param {{env?: object, exists?: (p: string) => boolean, platform?: string, voiceDir?: string, dataDir?: string, sttModel?: string}} [opts]
+ *   voiceDir: the voice package (program files: tts/server.py); dataDir (Görev 30): where the models and the TTS Python
+ *   environment are installed, default settings.js voiceDataDir (the package itself in a checkout, <root>/data/voice when
+ *   packaged).
  */
 export function voiceReadiness(settings, root, opts = {}) {
   const s = settings && typeof settings === 'object' ? settings : {};
@@ -75,6 +78,7 @@ export function voiceReadiness(settings, root, opts = {}) {
   const exists = opts.exists ?? existsSync;
   const platform = opts.platform ?? process.platform;
   const voiceDir = opts.voiceDir ?? voiceDirOf(root, exists);
+  const dataDir = opts.dataDir ?? voiceDataDir({ root, env, codeDir: voiceDir });
   const plan = { ...saglayiciPlani({ ayar: s, env, kok: root }) };
   // Task 26 (class 9): the bridge keeps an arm local when its endpoint override is not acceptable (plain http to
   // another machine, credentials in the URL). The answer here follows the same rule, so `mcmate doctor` does not
@@ -97,8 +101,8 @@ export function voiceReadiness(settings, root, opts = {}) {
   const sttModel = opts.sttModel ?? DEFAULT_STT_MODEL;
   const kwsModel = wakeSettings(s).model ?? VARSAYILAN_KWS_MODELI;
 
-  const stt = { needed: !plan.bulutStt, ...modelState(sttModelFiles(sttModel, voiceDir), sttModel, exists, 'speech-to-text') };
-  const kwsState = modelState(kwsModelFiles(kwsModel, voiceDir), kwsModel, exists, 'wake-word');
+  const stt = { needed: !plan.bulutStt, ...modelState(sttModelFiles(sttModel, dataDir), sttModel, exists, 'speech-to-text') };
+  const kwsState = modelState(kwsModelFiles(kwsModel, dataDir), kwsModel, exists, 'wake-word');
   // The bridge's own rule (wake-gate.js recogniserWithoutSpotter): with MCMATE_VOICE_KWS_FALLBACK=text a missing
   // spotter does NOT keep the cloud recogniser closed. Before, this answer said "local fallback / voice input off"
   // for that case while the bridge was sending every sentence to the provider.
@@ -127,14 +131,14 @@ export function voiceReadiness(settings, root, opts = {}) {
       + ' (or choose voice.wake.mode "text" / "both" to send all speech to the cloud provider)';
   }
 
-  const python = ttsPythonPath(voiceDir, platform);
+  const python = ttsPythonPath(dataDir, platform);
   const script = ttsScriptPath(voiceDir, exists);
   const pythonOk = exists(python);
   const scriptOk = exists(script);
   const tts = {
     needed: !plan.bulutTts, ok: pythonOk && scriptOk, python, script, pythonOk, scriptOk,
     hint: pythonOk && scriptOk ? '' : !scriptOk ? `local text-to-speech script is missing: ${script}`
-      : `local text-to-speech Python environment is missing: create it at ${path.join(voiceDir, 'tts', '.venv')} and install ${path.join(voiceDir, 'tts', 'requirements.lock.txt')}`,
+      : `local text-to-speech Python environment is missing: create it at ${path.join(dataDir, 'tts', '.venv')} and install ${path.join(voiceDir, 'tts', 'requirements.lock.txt')}`,
   };
 
   const missingKeys = plan.kip === 'cloud-paid' ? Object.keys(plan.anahtarlar).filter((k) => k.startsWith('ELEVENLABS') && !plan.anahtarlar[k])

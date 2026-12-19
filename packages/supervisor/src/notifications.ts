@@ -3,7 +3,7 @@
 // Aynı tür + aynı kişi için bastırma (varsayılan 30 sn).
 import fs from 'node:fs'
 import path from 'node:path'
-import { BOT_DIR } from './config.js'
+import { BOT_DIR, botDosyasi } from './config.js'
 import type { BotEvent, Priority } from './event-queue.js'
 import type { Channel } from './bot-tools.js'
 
@@ -100,7 +100,7 @@ export function parseTablo(v: unknown): BildirimTablosu {
 
 /** Dosya yoksa ya da bozuksa varsayılan tablo (hata log için döner). */
 export function loadTablo(dir = BOT_DIR): { tablo: BildirimTablosu; hata?: string } {
-  const f = path.join(dir, 'notifications.json')
+  const f = botDosyasi('notifications.json', dir)
   try {
     return { tablo: parseTablo(JSON.parse(fs.readFileSync(f, 'utf8').replace(/^﻿/, ''))) }
   } catch (e: any) {

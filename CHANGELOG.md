@@ -5,6 +5,18 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 
 ## [Unreleased]
 
+### Added
+- **npm package.** `npx mcmate setup`, or `npm i -g mcmate` and then `mcmate setup` and `mcmate start`, installs mcmate from the npm registry. It is one package of about 17 MB packed (about 160 MB unpacked) that carries the patched PrismarineJS 26.3 stack ready to run: nothing is built on the user's computer and no install script runs (Java Edition data only). The two native voice modules (`@discordjs/opus`, `sherpa-onnx-node`) are optional dependencies: when they cannot be installed, mcmate still installs, voice stays off and `mcmate doctor` says so. Installing from source (`npm run bootstrap`) is unchanged.
+- **Update notice.** `mcmate start`, `status` and `doctor` look up the newest release and print one line when the installed one is older: at most one request a day (kept in `.runtime/update-check.json`), 2 seconds at most, silent when offline, and `start` never waits for the network. An npm or npx install asks the npm registry, a source install the latest GitHub Release. `MCMATE_NO_UPDATE_CHECK=1` (also read from the install's `.env`) and `NO_UPDATE_NOTIFIER` turn it off; it is off by itself in CI and in tests. See `docs/flags.md`.
+- **`mcmate update [--yes] [--json]`.** Finds out how mcmate was installed and updates it: a global npm install runs `npm i -g mcmate@latest` after a confirmation (`--yes` skips it; without a terminal it only prints the command), a project install and `npx` get the matching command, a git checkout runs `git pull --ff-only` and `npm run bootstrap` (not with local changes), an unpacked archive gets the Release page. It asks for `mcmate stop` first when the bot is running.
+- **`mcmate doctor`** shows how mcmate was installed (kind, code folder and settings folder), whether a newer release exists, and whether the optional native voice modules load, with the command that fixes a missing one.
+- **Release workflow:** the release publishes the package to npm when the `NPM_TOKEN` secret exists, with provenance; without the secret that step is skipped.
+- `docs/setup.md` gains "Install from npm", "Data folder of an npm or npx install", "Update" and "Uninstall"; the source install moves to its own section.
+
+### Changed
+- **Data folder of an npm or npx install.** A packaged install never writes into its own folder. Settings and data go to `%APPDATA%\mcmate` on Windows, `~/Library/Application Support/mcmate` on macOS and `$XDG_DATA_HOME/mcmate` (else `~/.local/share/mcmate`) on Linux: `config.json`, `.env`, `.runtime/`, `data/` (notes, knowledge library, spend ledger, logs in `data/logs/{supervisor,mcp,sessions}`, voice files in `data/voice/`) and the bot's working folder `bot/`. `--root` and `MCMATE_ROOT` still win. A source checkout keeps everything inside the checkout, as before. `mcmate service install` writes the folder into the service definition.
+- The README leads with `npx mcmate setup` and `npm i -g mcmate`; the clone-based install is a section of its own, "Install from source (for developers)". An npm badge joins the CI and release badges.
+
 ## [0.1.0] - 2026-12-19
 
 First public release. Supports Minecraft: Java Edition 26.3 only. Items marked *experimental* work in tests but have had little real-world play.

@@ -17,6 +17,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import * as commandcodeHarness from './plugin-harness/commandcode.mjs'
 import * as dshHarness from './plugin-harness/dsh.mjs'
+import { codeRootFor } from './mcmate/config-store.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 export const DEFAULT_ROOT = path.resolve(HERE, '..')
@@ -79,7 +80,7 @@ export function readSource(root = DEFAULT_ROOT) {
 }
 
 /** The MCP launch and the service hook as { command, args, env }. */
-export function launchSpec(source, { launcher = 'npx', root = DEFAULT_ROOT, execPath = process.execPath, configFile } = {}) {
+export function launchSpec(source, { launcher = 'npx', root = DEFAULT_ROOT, execPath = process.execPath, configFile, codeRoot = root } = {}) {
   if (!LAUNCHERS.includes(launcher)) throw new PluginBuildError(`launcher must be one of ${LAUNCHERS.join(', ')}`)
   if (launcher === 'npx') {
     const base = ['-y', source.server.npmPackage]
@@ -89,7 +90,8 @@ export function launchSpec(source, { launcher = 'npx', root = DEFAULT_ROOT, exec
       keyFile: null,
     }
   }
-  const cli = path.join(root, 'tools', 'cli.mjs')
+  // Görev 30: `codeRoot` holds tools/cli.mjs (the root itself in a checkout; the package folder when packaged).
+  const cli = path.join(codeRoot, 'tools', 'cli.mjs')
   const env = { MCMATE_ROOT: root, ...(configFile ? { MCMATE_CONFIG: configFile } : {}) }
   const installRoot = fs.existsSync(path.join(root, 'packages', 'mcp')) ? path.join(root, 'packages') : root
   return {
@@ -341,17 +343,18 @@ function readme(source, harness, launcher) {
 }
 
 /** Builds the file map of one harness: { 'rel/path': content }. Pure (no writes). */
-export function harnessFiles(harness, { root = DEFAULT_ROOT, launcher = 'npx', execPath, configFile, read = readSource } = {}) {
+export function harnessFiles(harness, { root = DEFAULT_ROOT, launcher = 'npx', execPath, configFile, read = readSource, codeRoot = codeRootFor(root) } = {}) {
   if (!BUILDERS[harness]) throw new PluginBuildError(`unknown harness ${harness}; one of ${HARNESSES.join(', ')}`)
-  const raw = read(root)
+  // Görev 30: plugin sources are program files (the code folder of a packaged install); MCMATE_ROOT stays the root.
+  const raw = read(codeRoot)
   const { opencodeIndex, wakerCore } = raw
   const cls = harnessClass(raw.source, harness)
   const { source, skills } = classView(raw, cls)
-  const base = launchSpec(source, { launcher, root, execPath, configFile })
+  const base = launchSpec(source, { launcher, root, execPath, configFile, codeRoot })
   // Görev 19: the MCP server learns which harness runs it (plugin_status shows the host's own web tools for research).
   // Görev 25: and its declared class (MCMATE_HARNESS_CLASS; class 1 = events arrive as prompts, see harnessClass).
   const launch = { ...base, mcp: { ...base.mcp, env: { ...base.mcp.env, MCMATE_HARNESS: harness, ...(cls ? { MCMATE_HARNESS_CLASS: String(cls) } : {}) } } }
-  const files = BUILDERS[harness]({ root, launcher, source, skills, opencodeIndex, wakerCore, launch })
+  const files = BUILDERS[harness]({ root: codeRoot, launcher, source, skills, opencodeIndex, wakerCore, launch })
   files['README.md'] ??= readme(source, harness, launcher)
   files['MCMATE-PLUGIN.json'] = json({ generator: 'tools/plugin-build.mjs', harness, launcher, version: source.version, formatSources: FORMAT_SOURCES[harness] })
   return files

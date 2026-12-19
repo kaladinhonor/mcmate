@@ -9,17 +9,48 @@ import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { childEnv } from '../child-env.mjs'
+import { defaultRoot, installKind, isPackagedKind } from '../install-kind.mjs'
 
 export const TOOLS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+/** The checkout (or installed package folder) this CLI runs from: program files only when packaged (Görev 30). */
 export const DEFAULT_ROOT = path.resolve(TOOLS_DIR, '..')
+export const CODE_ROOT = DEFAULT_ROOT
+/** Görev 30: true for an npm/npx install of this code; its install root is then the user's data folder. */
+export const PACKAGED = isPackagedKind(installKind({ codeRoot: CODE_ROOT }))
 export const CONFIG_FILE_NAME = 'config.json'
 export const LOCAL_CONFIG_FILE_NAME = 'config.local.json'
 export const ENV_FILE_NAME = '.env'
 
-/** Install root: --root, then MCMATE_ROOT, then the checkout this file lives in. */
-export function resolveRoot(explicit, env = process.env) {
+/**
+ * Install root: --root, then MCMATE_ROOT, then defaultRoot() (tools/install-kind.mjs): the checkout this file lives in,
+ * or the user's data folder when this code is a packaged install (npm / npx). `fallback` is injectable for tests.
+ */
+export function resolveRoot(explicit, env = process.env, fallback = defaultRoot) {
   const r = explicit || env.MCMATE_ROOT
-  return r ? path.resolve(r) : DEFAULT_ROOT
+  return r ? path.resolve(r) : fallback()
+}
+
+/**
+ * Görev 30: where the program files for `root` are. A checkout holds its own (the root, as before). A packaged
+ * install keeps none in its data root: there the code folder answers when the root does not have the file.
+ * `rel` is a path below the checkout (`packages/supervisor/dist/index.js`); returns the absolute file.
+ */
+export function codeFile(root, rel, { exists = fs.existsSync, packaged = PACKAGED, codeRoot = CODE_ROOT } = {}) {
+  const own = path.join(root, ...String(rel).split(/[\\/]+/))
+  return packaged && !exists(own) ? path.join(codeRoot, ...String(rel).split(/[\\/]+/)) : own
+}
+
+/** Görev 30: the folder that holds the program files for `root` (the root itself in a checkout; see codeFile). */
+export function codeRootFor(root, { exists = fs.existsSync, packaged = PACKAGED, codeRoot = CODE_ROOT } = {}) {
+  if (!packaged) return root
+  const hasCode = ['packages', 'supervisor', 'minecraft-agent-mcp'].some((d) => exists(path.join(root, d)))
+  return hasCode ? root : codeRoot
+}
+
+/** Görev 30: creates the install root (recursive) the first time something is written there. Returns the root. */
+export function ensureRoot(root) {
+  fs.mkdirSync(root, { recursive: true })
+  return root
 }
 
 /** Config file: --config, then MCMATE_CONFIG, then an existing config.local.json, else config.json. */

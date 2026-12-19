@@ -5,11 +5,16 @@
 import { readFileSync, existsSync, statSync, appendFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { settingsOf, settingsSource, forbiddenNames, personByDiscordId, botName, wakeWords, secondaryWakeWords, discordChannelIds, rootDir } from './settings.js';
+import { settingsOf, settingsSource, forbiddenNames, personByDiscordId, botName, wakeWords, secondaryWakeWords, discordChannelIds, rootDir, voiceDataDir } from './settings.js';
 
 export const SES_KOK = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 /** Kurulum kökü (A1: ortam ve depo kökü arama; eskiden yalnız ses/ klasörünün bir üstü). */
 export const MCAI_KOK = rootDir();
+/**
+ * Görev 30: written / user-installed voice data (sesler/, kayitlar/, modeller/, tts/.venv, tts/tts.log). Same as SES_KOK
+ * in a checkout; `<install root>/data/voice` in a packaged install, whose package folder is never written to.
+ */
+export const SES_VERI = voiceDataDir({ root: MCAI_KOK });
 
 /**
  * Task 26: files that can hold the bot's Minecraft name, in reading order. The open-source `mcmate login` writes

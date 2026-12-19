@@ -2,7 +2,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawn, type ChildProcess } from 'node:child_process'
-import { installSettings } from './config.js'
+import { CODE_ROOT, PACKAGED, installSettings } from './config.js'
 import { eventStream } from './event-queue.js'
 import { createBotServer } from './bot-tools.js'
 import { playerQuery } from './provider/harness/index.js'
@@ -167,8 +167,9 @@ export class Supervisor extends SupervisorJobs {
     const profil = this.cfg.mcp && 'profil' in this.cfg.mcp ? this.cfg.mcp.profil.ad : undefined
     const ayar = process.env.MCMATE_SESSION_SUMMARY
     if (ayar === '0' || !profil || (profil !== 'gercek' && ayar !== '1')) return Promise.resolve(null)
-    const arac = path.join(installSettings().root, 'tools', 'session-summary.cjs')
-    if (!fs.existsSync(arac)) return Promise.resolve(null)
+    // Görev 30: the tool is a program file; a packaged install root holds none, so the code checkout's copy is used.
+    const arac = [installSettings().root, ...(PACKAGED ? [CODE_ROOT] : [])].map((r) => path.join(r, 'tools', 'session-summary.cjs')).find((f) => fs.existsSync(f))
+    if (!arac) return Promise.resolve(null)
     this.write({ t: 'oturum_ozeti', faz: 'basla', profil })
     const p = this.yardimciSurec(process.execPath, [arac, '--profil', profil, '--bas', new Date(this.baslangic).toISOString(), '--sup-log', this.logDir, '--yaz'], installSettings().root)
     return zamanliSurecBekle(p, 40_000)

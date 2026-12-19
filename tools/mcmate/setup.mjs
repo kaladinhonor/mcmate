@@ -10,7 +10,7 @@ import readline from 'node:readline/promises'
 import { Writable } from 'node:stream'
 import { ENV_NAME, GATEWAY_PLAYER_ADAPTERS, HARNESS_CHOICES, PROVIDER_PRESETS, RISK_PHRASE, findPreset, providerEntry, riskAccepted } from './providers.mjs'
 import { isLoopbackHostName } from './mcp-launch.mjs'
-import { ENV_FILE_NAME, loadSchema, readConfig, writeConfig, writeEnvSecrets } from './config-store.mjs'
+import { ENV_FILE_NAME, ensureRoot, loadSchema, readConfig, writeConfig, writeEnvSecrets } from './config-store.mjs'
 import { voiceChecks } from './doctor.mjs'
 
 export const SETUP_ROLES = Object.freeze(['player', 'advisor'])
@@ -281,6 +281,8 @@ export async function writeSetup(answers, { root, configFile, force = false, now
     const issues = schema.validate(built.config)
     if (issues.length) throw new SetupError('schema', { issues: issues.join('; ') })
   }
+  // Görev 30: a packaged install's root (the user's data folder) may not exist yet: setup is its first writer.
+  if (root && !fs.existsSync(root)) ensureRoot(root)
   const envFile = path.join(root, ENV_FILE_NAME)
   const secretNames = Object.keys(built.secrets).length ? writeEnvSecrets(envFile, built.secrets) : []
   writeConfig(configFile, built.config)

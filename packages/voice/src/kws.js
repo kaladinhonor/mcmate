@@ -8,13 +8,13 @@
 import { createRequire } from 'node:module';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { ifadeTokenla, tokenKumesi } from './hints.js';
+import { voiceDataDir } from './settings.js';
 import { katla, levenshtein } from './text.js';
 
 const require = createRequire(import.meta.url);
-const KOK = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-export const KWS_MODEL_KOK = path.join(KOK, 'modeller');
+// Görev 30: user-installed models; <install root>/data/voice/modeller when packaged (settings.js voiceDataDir).
+export const KWS_MODEL_KOK = path.join(voiceDataDir(), 'modeller');
 
 export const KWS_MODELLER = {
   'gigaspeech-3.3M': {
