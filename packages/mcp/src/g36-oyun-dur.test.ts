@@ -59,3 +59,11 @@ test('G36: MCMATE_BOT_NAMES feeds the call names when no option is given', () =>
     else process.env.MCMATE_BOT_NAMES = eski
   }
 })
+
+test('Codex 8: the account name is a mention only as a whole word ("xMateG36x gel" from a stranger stays out)', () => {
+  assert.deepEqual(pushed([
+    { from: 'Eve', text: 'xMateG36x gel' },
+    { from: 'Eve', text: 'MateG36 gel' },
+    { from: 'Alice', text: 'MateG36, dur' }
+  ], ['Mate']), ['MateG36 gel', 'MateG36, dur'])
+})

@@ -278,7 +278,7 @@ export class GameEventNotifier {
         const message = String(payload.message ?? '')
         const self = this.options.botName()
         const callNames = this.options.callNames?.() ?? botNamesFromEnv()
-        const mentioned = (self && message.toLowerCase().includes(self.toLowerCase())) || MENTION_BOT.test(message) || callNames.some((n) => namedIn(message, n))
+        const mentioned = (self && namedIn(message, self)) || MENTION_BOT.test(message) || callNames.some((n) => namedIn(message, n)) // Codex 8: account name as a whole word too
         // Görev 36 (live smoke test): a verified friend's in-game "stop" counts without the bot's name (KARARLAR: a
         // verified friend's in-game "dur" is model-free). Before, an unnamed "dur" never left the MCP. The supervisor
         // still decides (identity, role, its own stop recogniser); a line that is not a stop stays out as before.

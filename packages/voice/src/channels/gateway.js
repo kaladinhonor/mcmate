@@ -91,6 +91,12 @@ export class ChannelGateway {
   /** Remembers where the answers for a request go. */
   remember(istekId, replyTo) {
     if (!istekId || !replyTo) return;
+    // Codex 8: ids of chat requests are kept longer than their reply targets (ids only), so that an answer whose
+    // target was dropped from `replies` is never mistaken for a notice and sent to the owner's channel.
+    this.chatIds ??= new Set();
+    this.chatIds.delete(istekId);
+    this.chatIds.add(istekId);
+    while (this.chatIds.size > 20000) this.chatIds.delete(this.chatIds.keys().next().value);
     this.replies.delete(istekId);
     this.replies.set(istekId, { replyTo, t: this.now() });
     while (this.replies.size > this.maxReplies) this.replies.delete(this.replies.keys().next().value);
@@ -109,6 +115,11 @@ export class ChannelGateway {
   isExpiredRequest(istekId) {
     const r = istekId ? this.replies.get(istekId) : undefined;
     return !!r && this.now() - r.t > this.replyTtlMs;
+  }
+
+  /** Codex 8: was this istekId ever a chat request (its reply target may be gone)? */
+  wasChatRequest(istekId) {
+    return !!istekId && !!this.chatIds?.has(istekId);
   }
 
   /** Task 20 C14: is replyTo a non-Discord chat target (running or not)? */

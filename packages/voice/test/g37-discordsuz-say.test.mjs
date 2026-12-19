@@ -60,7 +60,7 @@ async function kur({ discord = false, web = false, telegram = false } = {}) {
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));
   const port = srv.address().port;
   return {
-    logs, discordYazi,
+    logs, discordYazi, gw,
     say: (body, bekle = true) => istek(port, { method: 'POST', path: bekle ? '/say?bekle=1&ms=1500' : '/say', body }),
     panel: async () => (await istek(webAd.port, { path: '/api/messages', headers: { authorization: `Bearer ${key}` } })).json.messages,
     async kapat() { await new Promise((r) => srv.close(r)); if (gw) await gw.stopAll(); },
@@ -114,5 +114,24 @@ test('G37 B2: an explicit replyTo keeps its rule (unknown chat target without th
     const r = await s.say({ text: 'hi', replyTo: 'web:panel' });
     assert.equal(r.status, 403, 'bilinmeyen sohbet hedefi anahtarsız istekte reddedilir (eskisi gibi)');
     assert.deepEqual((await s.panel()).filter((x) => x.from === 'bot'), []);
+  } finally { await s.kapat(); }
+});
+
+test('Codex 8: an answer to a chat request whose target was dropped (500 newer requests) is not sent to the owner panel', async () => {
+  const s = await kur({ web: true, telegram: true });
+  try {
+    // the gateway behind the API: remember a Telegram request, then push it out of the bounded reply map
+    const gw = s.gw;
+    gw.remember('req-0001', 'telegram:123');
+    for (let i = 0; i < 500; i++) gw.remember(`req-x${String(i).padStart(4, '0')}`, 'telegram:456');
+    const r = await s.say({ text: 'cevap', channel: 'text', istekId: 'req-0001' });
+    assert.equal(r.status, 410, JSON.stringify(r.json));
+    assert.deepEqual((await s.panel()).filter((x) => x.from === 'bot'), [], 'nothing on the owner panel');
+    // a known request still goes to its own chat; a game-event turn id (never a chat request) still reaches the panel
+    const k = await s.say({ text: 'cevap 2', channel: 'text', istekId: 'req-x0499' });
+    assert.equal(k.status, 200, JSON.stringify(k.json));
+    const g = await s.say({ text: 'oyun olayı', channel: 'text', istekId: 'oyun-0002' });
+    assert.equal(g.status, 200, JSON.stringify(g.json));
+    assert.deepEqual((await s.panel()).filter((x) => x.from === 'bot').map((x) => x.text), ['oyun olayı']);
   } finally { await s.kapat(); }
 });

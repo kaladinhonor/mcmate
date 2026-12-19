@@ -141,7 +141,7 @@ export function apiSunucusu({ kuyruk, saglik, log = () => {}, zaman = () => {}, 
         // ("Discord yok"). Discord on, or no such channel: unchanged (Discord queue; with no Discord it is dropped
         // and logged there). An expired chat request keeps its C14 answer below.
         let sahibeYonlendi = false;
-        if (!replyTo && !acikHedef && channels && !discordAcik() && !channels.isExpiredRequest?.(istekId)) {
+        if (!replyTo && !acikHedef && channels && !discordAcik() && !channels.isExpiredRequest?.(istekId) && !channels.wasChatRequest?.(istekId)) {
           const hedef = channels.ownerTextTarget?.();
           if (hedef) { replyTo = hedef; sahibeYonlendi = true; }
         }
@@ -152,7 +152,9 @@ export function apiSunucusu({ kuyruk, saglik, log = () => {}, zaman = () => {}, 
             log(`/say reddedildi: sohbet kanalı çalışmıyor (${replyTo.split(':')[0]})`);
             return json(502, { ok: false, durum: 'hata', hata: `chat channel is not running (${replyTo.split(':')[0]}); not sent to Discord` });
           }
-          if (!replyTo && !acikHedef && channels.isExpiredRequest?.(istekId)) {
+          // Codex 8: a chat request whose reply target was dropped (more than maxReplies newer requests) is an answer,
+          // not a notice: it is refused like an expired one instead of going to the owner's channel or Discord.
+          if (!replyTo && !acikHedef && (channels.isExpiredRequest?.(istekId) || channels.wasChatRequest?.(istekId))) {
             log('/say reddedildi: istek süresi dolmuş, replyTo yok');
             return json(410, { ok: false, durum: 'hata', hata: 'request expired and no replyTo; not sent to Discord' });
           }
