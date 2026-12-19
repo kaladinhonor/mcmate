@@ -28,9 +28,9 @@ mcmate start
 
 Bu kılavuzun geri kalanındaki komutlar `npx mcmate ...` biçiminde yazılmıştır; bu biçim kaynak checkout'unda ve `npx` ile çalışır. `npm i -g mcmate` sonrasında bunun yerine `mcmate ...` yaz.
 
-- **Tek paket.** `mcmate`, sıkıştırılmış yaklaşık 17 MB'lık (açılınca yaklaşık 160 MB) tek bir npm paketidir. Yamalı Minecraft 26.3 protokol yığını zaten içindedir: bilgisayarında hiçbir şey derlenmez ve hiçbir kurulum betiği çalışmaz. Yalnız Java Edition verisi dahildir.
+- **Tek paket.** `mcmate`, sıkıştırılmış yaklaşık 17 MB'lık (açılınca yaklaşık 160 MB) tek bir npm paketidir. Yamalı Minecraft 26.3 protokol yığını zaten içindedir: bilgisayarında hiçbir şey derlenmez ve mcmate'in kendi kurulum betiği yoktur. Yalnız Java Edition verisi dahildir.
 - **Paket klasörüne hiçbir şey yazılmaz.** Ayarlar, günlükler ve veriler kullanıcı veri klasörüne gider (bkz. [npm ya da npx kurulumunun veri klasörü](#npm-ya-da-npx-kurulumunun-veri-klasörü)).
-- **Ses modülleri isteğe bağlıdır.** Ses için iki yerel modül (`@discordjs/opus`, `sherpa-onnx-node`) isteğe bağlı bağımlılıktır. Biri kurulamazsa mcmate yine kurulur, ses kapalı kalır ve `mcmate doctor` bunu söyler. Yeni npm sürümleri bağımlılıkların kurulum betiklerini atlar; sesi kullanacaksan `npm i -g mcmate --allow-scripts=@discordjs/opus` ile kur ya da her kurulum ve güncelleme için bir kez izin ver: `npm config set allow-scripts=@discordjs/opus --location=user`.
+- **Ses modülleri isteğe bağlıdır.** Ses için iki yerel modül (`@discordjs/opus`, `sherpa-onnx-node`) isteğe bağlı bağımlılıktır. Biri kurulamazsa mcmate yine kurulur, ses kapalı kalır ve `mcmate doctor` bunu söyler. `@discordjs/opus` ikilisini bir kurulum betiğiyle indirir ve yeni npm sürümleri bağımlılıkların kurulum betiklerini engelleyebilir (npm 11.21 yalnız uyarır); sesi kullanacaksan `npm i -g mcmate --allow-scripts=@discordjs/opus` ile kur ya da her kurulum ve güncelleme için bir kez izin ver: `npm config set allow-scripts=@discordjs/opus --location=user`.
 
 ## Kaynaktan kurulum (geliştiriciler için)
 

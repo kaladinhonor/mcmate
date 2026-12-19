@@ -597,7 +597,7 @@
   "update.commands": "Güncelleme komutu:",
   "update.commandsIn": "Güncelleme komutları ({dir} içinde):",
   "update.commandLine": "  {command}",
-  "update.voiceNote": "Ses: npm 11 ve sonrası bağımlılıkların kurulum betiklerini atlar. Ses kullanıyorsan komuta --allow-scripts=@discordjs/opus ekle ya da bir kez bütün kurulumlar için izin ver: npm config set allow-scripts=@discordjs/opus --location=user",
+  "update.voiceNote": "Ses: yeni npm sürümleri bağımlılıkların kurulum betiklerini engelleyebilir ve @discordjs/opus kurulum betiğine ihtiyaç duyar. Ses kullanıyorsan komuta --allow-scripts=@discordjs/opus ekle ya da bir kez bütün kurulumlar için izin ver: npm config set allow-scripts=@discordjs/opus --location=user",
   "update.confirm": "Bu komutlar şimdi çalıştırılsın mı?",
   "update.declined": "Hiçbir şey çalıştırılmadı.",
   "update.printOnly": "Çalıştırılmadı (soracak terminal yok). Yukarıdaki komutları kendin çalıştır ya da `mcmate update --yes` kullan.",
@@ -611,9 +611,9 @@
   "doctor.update.unknown": "Güncelleme: en yeni sürüm denetlenemedi ({source}); kurulu: {current}",
   "doctor.update.disabled": "Güncelleme: güncelleme denetimi kapalı ({reason}); kurulu: {current}",
   "doctor.voiceNative.ok": "Ses: yerel modüller yüklenebiliyor ({modules})",
-  "doctor.voiceNative.missing.packaged": "Ses: {missing} yerel modülleri yüklenemiyor, ses kapalı kalır (mcmate'in geri kalanı çalışır). npm 11 ve sonrası bağımlılıkların kurulum betiklerini varsayılan olarak atlar: `npm i -g mcmate --allow-scripts=@discordjs/opus` ile yeniden kur (proje içindeyse: `npm i mcmate --allow-scripts=@discordjs/opus`). sherpa-onnx-node platformuna özel bir paketle gelir; yeniden kurulum onu da getirir. Ayrıntı: {errors}",
-  "doctor.voiceNative.missing.source": "Ses: {missing} yerel modülleri yüklenemiyor, ses kapalı kalır (mcmate'in geri kalanı çalışır). {dir} içinde `npm rebuild @discordjs/opus` çalıştır (npm 11 ve sonrası bağımlılıkların kurulum betiklerini varsayılan olarak atlar); eksik sherpa-onnx-node'u `npm install` getirir. Ayrıntı: {errors}",
-  "doctor.voiceNative.unused.packaged": "Ses: {missing} yerel modülleri yüklenemiyor. Ses ayarlı değil, şu an eksik bir şey yok. Sesi sonra kullanmak için `npm i -g mcmate --allow-scripts=@discordjs/opus` ile yeniden kur (npm 11 ve sonrası bağımlılıkların kurulum betiklerini varsayılan olarak atlar).",
-  "doctor.voiceNative.unused.source": "Ses: {missing} yerel modülleri yüklenemiyor. Ses ayarlı değil, şu an eksik bir şey yok. Sesi sonra kullanmak için {dir} içinde `npm rebuild @discordjs/opus` çalıştır (npm 11 ve sonrası bağımlılıkların kurulum betiklerini varsayılan olarak atlar).",
+  "doctor.voiceNative.missing.packaged": "Ses: {missing} yerel modülleri yüklenemiyor, ses kapalı kalır (mcmate'in geri kalanı çalışır). Yeni npm sürümleri bağımlılıkların kurulum betiklerini engelleyebilir: `npm i -g mcmate --allow-scripts=@discordjs/opus` ile yeniden kur (proje içindeyse: `npm i mcmate --allow-scripts=@discordjs/opus`). sherpa-onnx-node platformuna özel bir paketle gelir; yeniden kurulum onu da getirir. Ayrıntı: {errors}",
+  "doctor.voiceNative.missing.source": "Ses: {missing} yerel modülleri yüklenemiyor, ses kapalı kalır (mcmate'in geri kalanı çalışır). {dir} içinde `npm rebuild @discordjs/opus` çalıştır (yeni npm sürümleri bağımlılıkların kurulum betiklerini engelleyebilir); eksik sherpa-onnx-node'u `npm install` getirir. Ayrıntı: {errors}",
+  "doctor.voiceNative.unused.packaged": "Ses: {missing} yerel modülleri yüklenemiyor. Ses ayarlı değil, şu an eksik bir şey yok. Sesi sonra kullanmak için `npm i -g mcmate --allow-scripts=@discordjs/opus` ile yeniden kur (yeni npm sürümleri bağımlılıkların kurulum betiklerini engelleyebilir).",
+  "doctor.voiceNative.unused.source": "Ses: {missing} yerel modülleri yüklenemiyor. Ses ayarlı değil, şu an eksik bir şey yok. Sesi sonra kullanmak için {dir} içinde `npm rebuild @discordjs/opus` çalıştır (yeni npm sürümleri bağımlılıkların kurulum betiklerini engelleyebilir).",
   "doctor.voiceNative.unchecked": "Ses: yerel modüller denetlenemedi ({reason})"
 }

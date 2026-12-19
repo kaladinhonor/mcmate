@@ -17,7 +17,8 @@ const LAYOUTS = [
   { name: 'npx cache (POSIX)', hoisted: '/home/user/.npm/_npx/0a1b2c/node_modules' },
   { name: 'npx cache (Windows)', hoisted: 'C:\\Users\\Public\\AppData\\Local\\npm-cache\\_npx\\9f8e\\node_modules' },
   { name: 'npm install inside a project', hoisted: '/home/user/proj/node_modules' },
-]
+// A Windows path only splits into folders with the Windows path rules: that layout runs on Windows only.
+].filter((l) => process.platform === 'win32' || !l.hoisted.includes('\\'))
 
 test('review-a: a packaged bridge finds discord.js hoisted beside the package (npx, project install)', () => {
   for (const l of LAYOUTS) {

@@ -80,8 +80,12 @@ test('switches: MCMATE_NO_UPDATE_CHECK, NO_UPDATE_NOTIFIER, CI, tests and the pr
   // The real process environment counts too (a test or CI run that hands the command its own env).
   assert.equal(off({}, { GITHUB_ACTIONS: 'true' }), 'GITHUB_ACTIONS')
   assert.equal(off({}, { NODE_TEST_CONTEXT: 'child' }), 'NODE_TEST_CONTEXT')
-  // This very test runs under `node --test`: the default hostEnv is process.env.
-  if (process.env.NODE_TEST_CONTEXT !== undefined) assert.equal(updateCheckDisabled({ version: '0.1.1', env: {} }), 'NODE_TEST_CONTEXT')
+  // This very test runs under `node --test`: the default hostEnv is process.env. On a CI runner CI / GITHUB_ACTIONS
+  // are set as well and are checked first, so any CI or test reason is right; the check is off either way.
+  if (process.env.NODE_TEST_CONTEXT !== undefined) {
+    const reason = updateCheckDisabled({ version: '0.1.1', env: {} })
+    assert.ok(['NODE_TEST_CONTEXT', 'CI', 'CONTINUOUS_INTEGRATION', 'GITHUB_ACTIONS', 'BUILD_NUMBER', 'RUN_ID', 'TF_BUILD', 'NODE_ENV'].includes(reason), String(reason))
+  }
 })
 
 // ---------------------------------------------------------------- source and request

@@ -597,7 +597,7 @@
   "update.commands": "Update command:",
   "update.commandsIn": "Update commands (in {dir}):",
   "update.commandLine": "  {command}",
-  "update.voiceNote": "Voice: npm 11 and newer skip the install scripts of dependencies. If you use voice, add --allow-scripts=@discordjs/opus to the command, or allow it once for every install: npm config set allow-scripts=@discordjs/opus --location=user",
+  "update.voiceNote": "Voice: newer npm versions can block the install scripts of dependencies, and @discordjs/opus needs its install script. If you use voice, add --allow-scripts=@discordjs/opus to the command, or allow it once for every install: npm config set allow-scripts=@discordjs/opus --location=user",
   "update.confirm": "Run these commands now?",
   "update.declined": "Nothing was run.",
   "update.printOnly": "Not run (no terminal to ask). Run the commands above yourself, or run `mcmate update --yes`.",
@@ -611,9 +611,9 @@
   "doctor.update.unknown": "Update: the newest release could not be checked ({source}); installed: {current}",
   "doctor.update.disabled": "Update: the update check is off ({reason}); installed: {current}",
   "doctor.voiceNative.ok": "Voice: native modules load ({modules})",
-  "doctor.voiceNative.missing.packaged": "Voice: the native modules {missing} cannot be loaded, so voice stays off (the rest of mcmate works). npm 11 and newer skip the install scripts of dependencies by default: reinstall with `npm i -g mcmate --allow-scripts=@discordjs/opus` (inside a project: `npm i mcmate --allow-scripts=@discordjs/opus`). sherpa-onnx-node comes as a package for your platform; a reinstall restores it. Details: {errors}",
-  "doctor.voiceNative.missing.source": "Voice: the native modules {missing} cannot be loaded, so voice stays off (the rest of mcmate works). In {dir} run `npm rebuild @discordjs/opus` (npm 11 and newer skip the install scripts of dependencies by default); `npm install` restores a missing sherpa-onnx-node. Details: {errors}",
-  "doctor.voiceNative.unused.packaged": "Voice: the native modules {missing} cannot be loaded. Voice is not configured, so nothing is missing now. To use voice later, reinstall with `npm i -g mcmate --allow-scripts=@discordjs/opus` (npm 11 and newer skip the install scripts of dependencies by default).",
-  "doctor.voiceNative.unused.source": "Voice: the native modules {missing} cannot be loaded. Voice is not configured, so nothing is missing now. To use voice later, run `npm rebuild @discordjs/opus` in {dir} (npm 11 and newer skip the install scripts of dependencies by default).",
+  "doctor.voiceNative.missing.packaged": "Voice: the native modules {missing} cannot be loaded, so voice stays off (the rest of mcmate works). Newer npm versions can block the install scripts of dependencies: reinstall with `npm i -g mcmate --allow-scripts=@discordjs/opus` (inside a project: `npm i mcmate --allow-scripts=@discordjs/opus`). sherpa-onnx-node comes as a package for your platform; a reinstall restores it. Details: {errors}",
+  "doctor.voiceNative.missing.source": "Voice: the native modules {missing} cannot be loaded, so voice stays off (the rest of mcmate works). In {dir} run `npm rebuild @discordjs/opus` (newer npm versions can block the install scripts of dependencies); `npm install` restores a missing sherpa-onnx-node. Details: {errors}",
+  "doctor.voiceNative.unused.packaged": "Voice: the native modules {missing} cannot be loaded. Voice is not configured, so nothing is missing now. To use voice later, reinstall with `npm i -g mcmate --allow-scripts=@discordjs/opus` (newer npm versions can block the install scripts of dependencies).",
+  "doctor.voiceNative.unused.source": "Voice: the native modules {missing} cannot be loaded. Voice is not configured, so nothing is missing now. To use voice later, run `npm rebuild @discordjs/opus` in {dir} (newer npm versions can block the install scripts of dependencies).",
   "doctor.voiceNative.unchecked": "Voice: the native modules could not be checked ({reason})"
 }

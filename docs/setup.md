@@ -28,9 +28,9 @@ mcmate start
 
 The commands in the rest of this guide are written `npx mcmate ...`, which works in a source checkout and with `npx`. After `npm i -g mcmate`, write `mcmate ...` instead.
 
-- **One package.** `mcmate` is a single npm package of about 17 MB packed (about 160 MB unpacked). The patched Minecraft 26.3 protocol stack is already inside it: nothing is built on your computer and no install script runs. Only Java Edition data is included.
+- **One package.** `mcmate` is a single npm package of about 17 MB packed (about 160 MB unpacked). The patched Minecraft 26.3 protocol stack is already inside it: nothing is built on your computer and mcmate itself has no install script. Only Java Edition data is included.
 - **Nothing is written into the package folder.** Settings, logs and data go to your user data folder (see [Data folder of an npm or npx install](#data-folder-of-an-npm-or-npx-install)).
-- **Voice modules are optional.** The two native modules for voice (`@discordjs/opus`, `sherpa-onnx-node`) are optional dependencies. If one cannot be installed, mcmate still installs, voice stays off and `mcmate doctor` says so. Newer npm versions skip the install scripts of dependencies; if you want voice, install with `npm i -g mcmate --allow-scripts=@discordjs/opus`, or allow it once for every install and update with `npm config set allow-scripts=@discordjs/opus --location=user`.
+- **Voice modules are optional.** The two native modules for voice (`@discordjs/opus`, `sherpa-onnx-node`) are optional dependencies. If one cannot be installed, mcmate still installs, voice stays off and `mcmate doctor` says so. `@discordjs/opus` downloads its binary in an install script, and newer npm versions can block the install scripts of dependencies (npm 11.21 only warns about them); if you want voice, install with `npm i -g mcmate --allow-scripts=@discordjs/opus`, or allow it once for every install and update with `npm config set allow-scripts=@discordjs/opus --location=user`.
 
 ## Install from source (for developers)
 
