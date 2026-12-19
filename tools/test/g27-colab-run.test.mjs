@@ -664,7 +664,7 @@ test('status: text lines and --json (the state module result as it is)', async (
 test('help: colab lists its subcommands and flags', async () => {
   const r = await run(['colab', '--help'])
   assert.equal(r.code, 0)
-  assert.match(r.out, /mcmate colab <run\|save\|restore\|status>/)
+  assert.match(r.out, /mcmate colab <run\|save\|restore\|status\|remote>/)
   for (const f of ['--state-dir DIR', '--save-min N', '--max-hours H', '--stdin-guard']) assert.ok(r.out.includes(f), f)
 })
 

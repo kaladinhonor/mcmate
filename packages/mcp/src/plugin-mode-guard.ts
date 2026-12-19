@@ -4,6 +4,7 @@ import { playHoursOpen } from './play-hours.js'
 import { GUI_LOCKED_SKILL_TAILS, IDLE_TOOLS, PLUGIN_GUI_WINDOW_MS, isActionTool, lockedGuiSkills, type PluginModeConfig } from './plugin-mode-config.js'
 import { isStopRequest } from './plugin-mode-events.js'
 import { applyGrantLimits, grantLimitsFromEnv, type GrantLimits } from './block-protection.js'
+import { grantPlaceDenial, isGrantSentence, type GrantPlace } from './grant-intent.js'
 
 const guiTail = (skillId: string): string => String(skillId ?? '').trim().toLowerCase().split('.').pop() ?? ''
 
@@ -37,11 +38,11 @@ export class PluginGuard {
   /** Last verified message time per friend (lower case), any channel, in game too: the GUI window (Gorev 26). */
   private readonly friendRequests = new Map<string, number>()
   /**
-   * Görev 31 (C2): each person's newest request that may lead to grant_permission (voice, Discord or a chat channel;
-   * not in-game chat, a greeting, "stop" or "leave the game": opensGrantWindow) and the spot (x,y,z and dimension) its
-   * first allowed grant used. One request, one spot.
+   * Görev 31 (C2) / Görev 33 (D01, D02): each person's newest explicit permission sentence (voice, Discord or a chat
+   * channel; opensGrantWindow), the hub event it came in (epoch, id, channel), the named place it bound (if any) and the
+   * spot (x,y,z and dimension) its first allowed grant used. One request, one spot.
    */
-  private readonly grantRequests = new Map<string, { at: number, spot?: string }>()
+  private readonly grantRequests = new Map<string, GrantRequest>()
   private stopState: StopState | undefined
   readonly startedAt: number
   refused = 0
@@ -106,10 +107,21 @@ export class PluginGuard {
    * V-FIX-YETKI: `at` is when the message was written (the hub event time): min(now, at); a missing, broken or future
    * time counts as now, so a message read late does not get a fresh 5 minutes.
    */
-  noteGrantRequest (user: string, at?: number): void {
+  noteGrantRequest (user: string, at?: number, meta: GrantRequestMeta = {}): void {
     const key = String(user ?? '').trim().toLowerCase()
+    if (!key) return
     const now = this.now()
-    if (key) this.grantRequests.set(key, { at: typeof at === 'number' && Number.isFinite(at) ? Math.min(now, at) : now })
+    const when = typeof at === 'number' && Number.isFinite(at) ? Math.min(now, at) : now
+    const old = this.grantRequests.get(key)
+    // Görev 33 (D02): the same hub event handed over again, or an older one, never replaces the request (and so never
+    // clears the spot its grant already bound). Same epoch: the hub's event numbers order them; otherwise the time.
+    if (old && sameOrOlderRequest(old, when, meta)) return
+    this.grantRequests.set(key, { at: when, ...meta })
+  }
+
+  /** Görev 33: the request a grant by `user` would use (event, channel, place), for the permission's record. */
+  grantRequestOf (user: string): Readonly<GrantRequest> | undefined {
+    return this.grantRequests.get(String(user ?? '').trim().toLowerCase())
   }
 
   /**
@@ -127,9 +139,12 @@ export class PluginGuard {
     if (!granters.length) return GRANT_EMPTY_LIST
     if (!granters.includes(by.toLowerCase())) return `Only the owner, or a person the owner gave grantAccess, may grant; ${by} may not.`
     const request = this.grantRequests.get(by.toLowerCase())
-    if (!request || at < request.at || at - request.at > PLUGIN_GRANT_WINDOW_MS) return `No request from ${by} on Discord, voice or a chat channel in the last ${PLUGIN_GRANT_WINDOW_MS / 60_000} minutes. In-game chat, a greeting and "stop" do not count. Ask them there first, then grant.`
+    if (!request || at < request.at || at - request.at > PLUGIN_GRANT_WINDOW_MS) return grantNoRequestMessage(by)
     const coords = [input.x, input.y, input.z]
     if (!coords.every((v) => typeof v === 'number' && Number.isFinite(v))) return 'x, y and z must be numbers.'
+    // Görev 33 (D01): a sentence that named a place from memory binds the grant to that place.
+    const placeDenied = grantPlaceDenial(request.place, input)
+    if (placeDenied) return placeDenied
     if (limits) {
       const limited = applyGrantLimits(limits, input)
       if (!limited.ok) return limited.message
@@ -261,6 +276,23 @@ const guiLockedMessage = (skillId: string): string =>
 
 export const PLUGIN_GRANT_WINDOW_MS = 5 * 60_000
 
+/** Görev 33: where a grant request came from: the hub event (epoch and id), its channel, the place it named. */
+export interface GrantRequestMeta { eventId?: number | string, epoch?: string, channel?: string, text?: string, place?: GrantPlace }
+interface GrantRequest extends GrantRequestMeta { at: number, spot?: string }
+
+/** Görev 33 (D02): is (when, meta) the request already kept, handed over again, or an older one? */
+function sameOrOlderRequest (old: GrantRequest, when: number, meta: GrantRequestMeta): boolean {
+  if (old.epoch !== undefined && old.epoch === meta.epoch && typeof old.eventId === 'number' && typeof meta.eventId === 'number') return meta.eventId <= old.eventId
+  if (old.eventId !== undefined && old.eventId === meta.eventId && old.epoch === meta.epoch) return true
+  if (when < old.at) return true
+  return when === old.at && old.eventId === undefined && meta.eventId === undefined && old.text === meta.text
+}
+
+/** The refusal without a fresh explicit permission sentence (Görev 33 D01: no confirmation question either). */
+export function grantNoRequestMessage (by: string): string {
+  return `No explicit permission from ${by} on Discord, voice or a chat channel in the last ${PLUGIN_GRANT_WINDOW_MS / 60_000} minutes. Only their own permission sentence counts ("you can use the chest", "go ahead and take it", "sandığı kullanabilirsin", "izin veriyorum"); a question, small talk, a greeting, "stop" and in-game chat do not. Do not ask them to confirm: leave it alone unless they say so.`
+}
+
 /** grant_permission input as the grant rule reads it. */
 export interface GrantInput { grantedBy: string, x: number, y: number, z: number, dimension?: string, radius?: number, expiresInMinutes?: number }
 
@@ -274,7 +306,7 @@ export function spotDimension (dimension: unknown): string {
  * supervisor's bot/CLAUDE.md says the same in Turkish). Code: PluginGuard.grantDenial here, permissions.ts grantKontrol
  * under the supervisor; tools/test/g31-yetki-contract.test.mjs holds both to one table.
  */
-export const GRANT_RULE = 'Only the setup\'s owner, or a person the owner gave grantAccess, may grant, asking on Discord, voice or a chat channel in the last 5 minutes; in-game chat does not count.'
+export const GRANT_RULE = 'Only the setup\'s owner, or a person the owner gave grantAccess, may grant, with their own explicit permission sentence on Discord, voice or a chat channel in the last 5 minutes ("you can use the chest", "sandığı kullanabilirsin", "izin veriyorum"); a question, small talk, a greeting and in-game chat do not count, and you never ask them to confirm.'
 
 const GRANT_NO_LIST = 'grant_permission is off: the list of people who may grant (MCMATE_GRANT_LIMITS "granters") is missing. Start the server with "mcmate mcp", which writes it from the settings; a hand-written MCP config must set MCMATE_GRANT_LIMITS to {"granters":["<the owner\'s Minecraft name>"]}.'
 const GRANT_EMPTY_LIST = 'grant_permission is off: nobody may grant. Set owner.minecraftName in the settings (or give a person grantAccess) and start again with "mcmate mcp".'
@@ -356,9 +388,10 @@ export function isQuitRequest (message: string, names: readonly string[] = []): 
 }
 
 /**
- * Görev 31 (2a): may this verified channel message open a grant request? Not a stop, not a greeting, not "leave the
- * game" (V-FIX-YETKI: the supervisor's izinPenceresiAcar always left that out).
+ * Görev 33 (D01): may this verified channel message open a grant request? Only an explicit permission sentence
+ * (grant-intent.ts isGrantSentence; positive recognition, not "anything but a greeting"), and never a stop, a greeting
+ * or "leave the game". Twin of the supervisor's izinTalebiAcar (tools/test g31-yetki and g33-grant-intent contracts).
  */
 export function opensGrantWindow (message: string, names: readonly string[] = []): boolean {
-  return !isStopRequest(message, names) && !isGreeting(message, names) && !isQuitRequest(message, names)
+  return isGrantSentence(message) && !isStopRequest(message, names) && !isGreeting(message, names) && !isQuitRequest(message, names)
 }

@@ -2,7 +2,7 @@
 
 # Google Colab (*deneysel*)
 
-> **Drive'daki anlık görüntüler şifresizdir.** Arşivlerde Microsoft giriş önbelleği ve abonelik girişleri (token'lar), model transkriptleri, hafıza ve notlar düz dosya olarak durur. Drive klasörünü açabilen herkes bunları okuyabilir ve botun hesaplarıyla giriş yapabilir. Klasörü gizli tut ([ayrıntı](#google-drive-üzerindeki-durum-klasörü)).
+> **Drive'daki anlık görüntüler şifresizdir.** Arşivlerde Microsoft giriş önbelleği ve abonelik girişleri (token'lar), model transkriptleri, hafıza ve notlar düz dosya olarak durur. Drive klasörünü açabilen herkes bunları okuyabilir ve botun hesaplarıyla giriş yapabilir. Yalnız kişisel, özel bir Drive klasörü kullan ya da durumu [`mcmate colab remote`](#kendi-cihazından-sür) ile kendi cihazında tut (Drive gerekmez). **Paylaşılan bir Drive klasöründe ya da paylaşılan sürücüde oturum önbelleğini** (Microsoft giriş önbelleğini ve abonelik girişlerini; ikisi de token içerir) **taşıma**: klasör paylaşılıyorsa önbelleği anlık görüntülerin dışında tut (`MCMATE_MS_CACHE_DIR`, `MCMATE_SECRETS_FILE`; bkz. [Anlık görüntünün içeriği](#anlık-görüntünün-içeriği)) ve her yeni çalışma zamanında yeniden giriş yap. Klasörü gizli tut ([ayrıntı](#google-drive-üzerindeki-durum-klasörü)).
 
 Colab kipi mcmate'i bir Google Colab not defterinde (notebook) çalıştırır. Colab çalışma zamanı (runtime), diski çalışma zamanı bitince silinen bir Linux makinesidir. Bu yüzden mcmate çalışma zamanının yerel diskinde çalışır ve durumunu arşivler (*anlık görüntüler*, snapshot) hâlinde bir durum klasörüne, normalde Google Drive'ına kaydeder. Sonraki çalıştırma en yeni geçerli anlık görüntüyü geri yükler; bot ayarları, hafızası, notları, harcama defteri, Microsoft girişi ve kayıtlı oyuncu oturumuyla devam eder.
 
@@ -157,6 +157,87 @@ Harcama defterinin günü ve ayı `MCMATE_TIMEZONE` değerine uyar; manifest kay
 Hücrenin durdurma düğmesine bir kez bas. Notebook `mcmate colab run` sürecine SIGTERM gönderir, o da bunu süpervizöre iletir: bot oyundan çıkar, süpervizör biter ve `colab run` son anlık görüntüyü yazar. Notebook bunun için en çok 300 saniye bekler; ikinci bir basış beklemeyi bölmez. Süreç 300 saniye sonra hâlâ çalışıyorsa notebook onu öldürür ve son periyodik anlık görüntü en yeni olarak kalır. Ardından notebook Google Drive'ı boşaltıp ayırır ve `finished` yazar. Drive bağlıysa sayfayı kapatmadan ya da çalışma zamanını bitirmeden önce `Google Drive flushed and unmounted` satırını bekle.
 
 `MAX_HOURS` dolunca bot aynı yoldan, son kayıt dahil durur. Yeni bir oturum için hücreyi yeniden çalıştır. Notebook'un çekirdeği biterse botun girdisi kapanır ve `--stdin-guard` botu aynı yoldan durdurur.
+
+## Kendi cihazından sür
+
+`mcmate colab remote start|status|save|stop`, botu cihazının Colab CLI ile açtığı bir Colab makinesinde çalıştırır. Botun durumu (hafıza, notlar, harcama defteri, oturumlar, ayarlar) cihazında, normal bir durum klasöründe kalır: varsayılan `<install>/data/colab-remote`, ya da `--state-dir` veya `MCMATE_COLAB_STATE_DIR` ile verdiğin klasör. Google Drive gerekmez.
+
+### Notebook kipiyle karşılaştırma
+
+| | Notebook kipi | Kendi cihazından |
+|---|---|---|
+| Nereden çalışır | tarayıcındaki Colab notebook'u | cihazındaki `mcmate colab remote` |
+| Durum nerede | bir durum klasörü, normalde Google Drive'da | cihazındaki bir durum klasörü |
+| Google Drive gerekir mi | normalde evet | hayır |
+| Anahtarlar | Colab Secrets (ya da durum klasöründeki `.env`) | cihazının ortamı ya da kurulumun `.env` dosyası |
+| Açık kalması gereken | tarayıcı sekmesi | cihaz, açık ve çevrimiçi |
+| Kayıtlar | her `SAVE_MIN` dakikada, her biri tam bir arşiv | her `--interval` sürede, yalnız değişen dosyalar gider |
+
+### Gereksinimler
+
+- Python ve Colab CLI: `pip install google-colab-cli`.
+- Bir kez giriş yap: `colab sessions` tarayıcıda girişi açar.
+- Cihazında Node.js (mcmate'in kendisi için gerekenle aynı).
+- Kurulmuş bir mcmate: ayarlar `mcmate setup` ile ya da ilk başlatmada `--answers FILE` ile.
+- Ayarların istediği API anahtarları, ortamda ya da kurulumun `.env` dosyasında.
+
+### Komutlar
+
+```sh
+mcmate colab remote start --interval 5m
+mcmate colab remote start --high-mem --session NAME
+mcmate colab remote start --source git --repo URL --ref REF
+mcmate colab remote start --answers FILE --real --max-hours 8 --foreground --keep 3
+mcmate colab remote status
+mcmate colab remote save
+mcmate colab remote stop
+```
+
+`start` tek bir standart CPU makinesi açar; yüksek RAM'li makine yalnız `--high-mem` ile (Colab Pro ister). Sonra:
+
+1. bu kurulumun kodunu yükler (varsayılan, `--source package`) ya da git deposunu klonlar (`--source git`);
+2. Node.js'i kurar (sağlama toplamı doğrulanır) ve derler; bu birkaç dakika sürer;
+3. durum klasöründeki en yeni geçerli anlık görüntüyü yükler;
+4. botu makinede arka planda başlatır.
+
+Ardından cihazında arka planda bir eşitleme döngüsü çalışır. Günlüğü `<state>/remote/sync.log` dosyasıdır. `--foreground` ile döngü terminalinde kalır ve Ctrl+C güvenle durdurur. `--session` Colab oturumuna ad verir (varsayılan `mcmate`). `status` makineyi, botu, döngüyü ve en yeni anlık görüntüyü gösterir. `save` durumu şimdi cihazına kopyalar. `stop` botu güvenle durdurur, son kopyayı alır, makinedeki gizli değerleri siler ve makineyi kapatır.
+
+### Kayıt nasıl çalışır
+
+- Kayıt artımlıdır. mcmate her dosyanın sağlama toplamını karşılaştırır; yalnız değişen dosyalar gider.
+- Cihazın birleştirilmiş, tam bir kopya tutar. Her kopya kendi başına geri yüklenen ve doğrulanan normal bir anlık görüntüdür. Cihaz 3 nesil tutar (`--keep N` bunu değiştirir).
+- Hiçbir şey değişmediyse kopya alınmaz.
+- Harcama defteri ve notlar değiştikten hemen sonra kopyalanır: döngü bunları makinede bekler.
+- Aynı anda tek kopya çalışır. Bir kopya sürerken vadesi gelen periyot atlanır ve sayılır.
+- Varsayılan periyot 5 dakikadır. `--interval` ile ayarla, örneğin `--interval 1m`; izin verilen aralık 30 saniyeden 60 dakikaya.
+
+Bir test çalıştırmasından, yalnız örnek olarak sayılar: birkaç dosyası değişen bir kopya yaklaşık 0,5 ile 1 KB idi ve baştan sona yaklaşık 10 sn sürdü; çoğu Colab CLI gidiş gelişleriydi. Değişiklik olmayan bir denetim yaklaşık 4 ile 7 sn sürdü. Tutarlı SQLite kopyası yaklaşık 0,3 ile 1,3 sn sürdü ve botu durdurmaz.
+
+### Anahtarlar ve gizlilik
+
+- Yalnız ayarların istediği anahtar adları gönderilir. Makinenin RAM'ine (`/dev/shm`) yüklenen bir dosyayla gider. Makine, bot dosyayı okur okumaz onu siler. Anahtarlar hiçbir zaman bir komut satırında ya da günlükte yer almaz.
+- Microsoft giriş önbelleği durumun parçası olduğu için anlık görüntünün içinde taşınır.
+- `stop` ile makine gizli değerleri ve giriş önbelleğini siler, sonra makine silinir.
+- Cihazındaki durum klasörü token'ları düz dosyalarda tutar. Gizli tut.
+
+### Bir şey ters giderse
+
+- Colab CLI yok ya da giriş yapılmamış: mcmate bunu söyler ve ne çalıştıracağını yazar.
+- Hesabın aynı anda açık makine sınırına ulaştı: mcmate bunu söyler. Açmadığı bir makineyi asla durdurmaz ya da ona dokunmaz. Yalnız kendi oturumunun adını verir ve `--all` kullanmaz.
+- Bağlantı koptu: en yeni geçerli anlık görüntü cihazında kalır, çünkü başarısız bir kopya hiçbir şey yazmaz. Bağlantısını yitiren Colab CLI çağrıları yeniden denenir.
+- Bozuk bir anlık görüntü, notebook kipiyle aynı `.hold` ve geri dönüş kurallarına uyar (bkz. [Geri yükleme](#geri-yükleme)).
+- Makine yüklenen kaydı geri yüklemeyi bitirmeden kopya alınmaz. Harcama defterini (`.hold` dosyası olmadan) ya da dosyaların yarısından fazlasını düşürecek bir kopya reddedilir. İkisi de yarım geri yüklenmiş bir makineden korur.
+- Makine kaybolursa: döngü durur ve son geçerli anlık görüntü korunur.
+- Yarıda başarısız olan bir başlatma, açtığı makineyi kapatır.
+
+### Bu kipin sınırları
+
+- Bot çalışırken cihaz açık ve çevrimiçi kalmalı.
+- Her kopya birkaç Colab CLI gidiş gelişine mal olur. Her biri saniyeler sürer, bazen yavaştır.
+- İlk başlatma en yeni anlık görüntüyü yükler. Testte bilgi kütüphanesiyle birlikte yaklaşık 8 MB idi.
+- Colab oturum sınırları geçerlidir (yaklaşık 12 saat) ve makine açıkken işlem birimleri harcanır.
+- `--source git` yalnız bu kipi içeren yayımlanmış bir sürümle çalışır.
+- `stop` çalıştırmalı ya da makineyi Colab'da kapatmalısın. Cihaz kapanırsa makine, Colab bitirene kadar çalışmaya devam eder; bot `--max-hours` dolunca durur.
 
 ## Colab sınırları
 

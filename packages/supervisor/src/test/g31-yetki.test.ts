@@ -31,7 +31,7 @@ function fresh(): void {
   turnBegin()
 }
 const request = (olayId: string, user: string, agoMs: number, window = true, perms: ReadonlySet<Permission> = ALL) =>
-  turnAddEvent({ olayId, source: 'discord_text', user, verified: true, human: true, perms, window, at: Date.now() - agoMs })
+  turnAddEvent({ olayId, source: 'discord_text', user, verified: true, human: true, perms, window, grant: window, at: Date.now() - agoMs }) // Görev 33: a request here is an explicit permission sentence
 
 test('G31 yetki: a greeting does not renew the request; the grant needs the request itself to be at most 5 minutes old', () => {
   fresh()

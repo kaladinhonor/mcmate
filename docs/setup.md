@@ -304,7 +304,7 @@ The table below lists the variables you are most likely to need. The switches th
 
 | Variable | Effect |
 |---|---|
-| `MCMATE_COLAB_STATE_DIR`, `MCMATE_COLAB_SAVE_MIN`, `MCMATE_COLAB_MAX_HOURS`, `MCMATE_COLAB_KEEP` | Colab mode: the state folder, the minutes between saves (default 5), the hours until the bot stops (default 11.5) and the number of snapshots kept (default 3). See [Google Colab](colab.md). |
+| `MCMATE_COLAB_STATE_DIR`, `MCMATE_COLAB_SAVE_MIN`, `MCMATE_COLAB_MAX_HOURS`, `MCMATE_COLAB_KEEP` | Colab mode: the state folder, the minutes between saves (default 5), the hours until the bot stops (default 11.5) and the number of snapshots kept (default 3). See [Google Colab](colab.md); the snapshots on Drive are not encrypted, read the warning at the top of that page first. |
 | `MCMATE_KNOWLEDGE_DIR`, `MCMATE_KNOWLEDGE_OFFLINE`, `MCMATE_JAVA` | Knowledge library: its folder (default `data/knowledge`, relative to the install folder), `1` = `minecraft_lookup` answers from the local library only and never contacts minecraft.wiki, and the Java program for the game data generator. See [Minecraft knowledge library](knowledge.md). |
 | `MCMATE_TIMEZONE` | IANA time zone for play hours and for the day and month of the supervisor's spend ledger (default: the system zone). The voice cost ledger does not use it: its month is the UTC month. |
 | `MCMATE_SAFE_ZONES=0` | Ignore `safeZones` (old behaviour). |
@@ -361,6 +361,8 @@ The switches that loosen one of the protections above, and `MCMATE_CHILD_ENV_LEG
 ### Generated skills sandbox
 
 The model can write a small planning function (a *generated skill*) that returns a list of steps of existing skills. mcmate runs that code only where it can isolate it.
+
+**This sandbox is not a security boundary for untrusted code.** It separates user, network, PID and `/proc` and kills the process group with SIGKILL at the time limit, but there is no separate root filesystem. Only run code from trusted sources.
 
 - **On Linux** the code runs in a child process started with `unshare` in a new user, network and pid namespace (at the time limit the whole group is killed with SIGKILL, so a signal handler in the code cannot outlive the limit), with a fresh `/proc`, the Node permission model (`--permission`, read access to its own file only), a heap limit of 64 MB and a time limit of 1.5 seconds. It receives its input on standard input (the observation, not the bot object) and only `PATH` and `LANG` as environment, so it holds no keys and has no network. The source may be 64 KiB, the output 1 MiB and the plan 64 steps. The plan is checked against the registered skills before any step runs.
 - **On Windows and macOS, and on Linux where unprivileged user namespaces are off** (Ubuntu 24.04 with its AppArmor restriction, Docker without extra rights, Colab), generated skills are switched off: the tools answer `GENERATED_SKILLS_UNSUPPORTED`. Composite skills still work. There is no separate on/off switch; the feature is on where the start-up check passes.
@@ -471,10 +473,26 @@ Every sender is matched to a person through `people[]`: Minecraft name (verified
 - A person whose `role` is not `owner`, `trusted` or `friend` (a typo such as `Guest` or `admin` too) is a guest
   everywhere; a person without `role` is a friend.
 - Build and area permissions (`grant_permission`): only the setup's owner, or a person the owner gave grantAccess, may
-  grant, asking on Discord, voice or a chat channel in the last 5 minutes; in-game chat does not count. A greeting, a
-  "stop" or "leave the game" is not such a request, and one request covers one spot (the same x,y,z in the same
-  dimension). The same rule applies in both modes; an MCP server that a client starts directly, without `mcmate mcp`
-  (see [MCP clients](mcp-clients.md)), has no people list and does not check it.
+  grant, and only with **their own explicit permission sentence** on Discord, voice or a chat channel (the web panel
+  too) in the last 5 minutes. The bot never asks for a confirmation: say it when you mean it. Sentences that open a
+  permission (the code recognises them; the model does not decide):
+  - "you can use the chest", "you may open the barrel", "go ahead and take it", "help yourself", "feel free to use the
+    furnace", "it's yours", "permission granted", "I give you permission"
+  - "sandığı kullanabilirsin", "eve girebilirsin", "izin veriyorum", "al kullan", "iznin var"
+
+  Anything else opens nothing: small talk ("how are you?"), a greeting ("hi there"), a question ("can you use the
+  chest?"), a command ("open the chest", "dig"), "stop" or "leave the game", in-game chat, and any sentence with a
+  negation ("don't take it", "sandığı kullanma", "izin vermiyorum"). The permission is bound to the person who wrote
+  the sentence, that channel and that message (its event id is written into the permission's note); one sentence
+  covers one spot (the same x,y,z in the same dimension). When the sentence names a place the bot remembers
+  (`mark_location`, for example "you can use the chest at home" with a place called "home", or "evin sandığını
+  kullanabilirsin"), the permission must be at that place (within 16 blocks, same dimension). The same rule applies in
+  both modes; an MCP server that a client starts directly, without `mcmate mcp` (see [MCP clients](mcp-clients.md)),
+  has no people list and does not check it.
+- Stopping the bot: say **`stop`** (or **`dur`**) on voice, Discord, a chat channel or in game; the bot's name may come
+  before it. No model is involved. Short waits ("wait a minute", "hold on", "dur bir dakika", "biraz bekle") and
+  explicit cancels of an action ("stop mining", "stop following me", "kazmayı bırak") are stops too; "don't stop",
+  "sakın durma" and "keep mining" are not. Say "continue" (or "devam") to go on.
 - Plugin mode uses the same people list: the event hub marks events `owner` / `friend` / `guest`. Of the table above,
   plugin mode applies the `grantAccess` row (`mcmate mcp` passes its holders to the MCP server); the other rows are not
   applied there.

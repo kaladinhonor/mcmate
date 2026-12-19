@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import zlib from 'node:zlib'
+import { performance } from 'node:perf_hooks'
 import { packTar } from './tar-lite.mjs'
 import { STATE_VERSION, DEFAULT_KEEP, DEFAULT_PERIOD_MS, MANIFEST_FILE, MANIFEST_BAK_FILE, SNAPSHOT_DIR, META_ENTRY, MARKER_REL, STAGE_REL, MAX_UNZIPPED, HOLD_REASONS, LEDGERS, LEDGER_RELS, CRITICAL, snapshotName, sha256, stripBom, errText, isoOf, byRestoreOrder, statePlan } from './colab-state-plan.mjs'
 import { writeAll, writeFileAtomic, removeAfterFailure, writeJsonAtomic, loadState, candidates, readVerified, readMarker, loadLedgerChecks, holdBody, snapshotSqlite } from './colab-state-storage.mjs'
@@ -56,16 +57,7 @@ export async function saveSnapshot({ root, stateDir, env = process.env, now = Da
   }
 
   const seq = Math.max(state.latest, state.files[0]?.seq ?? 0) + 1
-  const file = snapshotName(seq)
   const savedAt = isoOf(now)
-
-  let plan
-  try {
-    plan = statePlan({ root, env })
-  } catch (err) {
-    return fail('plan-failed', errText(err), warnings)
-  }
-  for (const s of plan.skipped) if (s.reason !== 'excluded') warnings.push(`notSaved: ${s.rel} (${s.reason}${s.why ? `, ${s.why}` : ''})`)
 
   // The previous valid snapshot, read only when a file has to be carried over.
   let prev
@@ -84,6 +76,32 @@ export async function saveSnapshot({ root, stateDir, env = process.env, now = Da
     const e = prev?.map.get(rel)
     return e ? { data: e.data, mode: e.mode, mtimeMs: e.mtimeMs, seq: prev.seq } : null
   }
+  const got = await collectEntries({ root, env, now, previousVersion, ledgerChecks, warnings })
+  if (!got.ok) return got
+  const { entries, plan } = got
+  return writeSnapshot({ root, stateDir, state, marker, markerRoot: root, entries, budgeted: plan.budgeted, seq, savedAt, sessionId, reason, keep, timezone: tz, installRoot: root, now, maxUnzippedBytes, warnings, log })
+}
+
+/**
+ * collectEntries(opts) → { ok: true, entries, plan, stats } | { ok: false, code, error, warnings }
+ * The files of one save, read and checked exactly as saveSnapshot does (ledger checks and hold files, JSON carry-over,
+ * consistent SQLite copies), without writing anything outside the stage folder. Görev 32 builds its incremental
+ * transfer on this. opts: { root, env, now, previousVersion(rel) → { data, mode, mtimeMs, seq } | null, ledgerChecks,
+ * warnings (array, appended to), filter(rel) → boolean (only these plan items; default all) }.
+ * stats: { sqliteMs (total time spent on consistent SQLite copies), sqliteFiles }.
+ */
+export async function collectEntries({ root, env = process.env, now = Date.now, previousVersion = () => null, ledgerChecks, warnings = [], filter } = {}) {
+  root = path.resolve(root)
+  const stats = { sqliteMs: 0, sqliteFiles: 0 }
+  let plan
+  try {
+    plan = statePlan({ root, env })
+  } catch (err) {
+    return fail('plan-failed', errText(err), warnings)
+  }
+  if (typeof filter === 'function') plan = { ...plan, items: plan.items.filter((i) => filter(i.rel)) }
+  for (const s of plan.skipped) if (s.reason !== 'excluded') warnings.push(`notSaved: ${s.rel} (${s.reason}${s.why ? `, ${s.why}` : ''})`)
+
   const carryOver = (rel, why) => {
     const p = previousVersion(rel)
     if (p) {
@@ -114,7 +132,10 @@ export async function saveSnapshot({ root, stateDir, env = process.env, now = Da
         const dest = path.join(stageDir, `db-${++sqliteIndex}.sqlite`)
         try {
           st = fs.statSync(item.abs)
+          const t0 = performance.now()
           const method = await snapshotSqlite(item.abs, dest)
+          stats.sqliteMs += performance.now() - t0
+          stats.sqliteFiles++
           if (method !== 'vacuum') warnings.push(`sqliteBackupFallback: ${item.rel} copied with backup()`)
           data = fs.readFileSync(dest)
         } catch (err) {
@@ -255,7 +276,20 @@ export async function saveSnapshot({ root, stateDir, env = process.env, now = Da
     }
   }
   entries.sort((a, b) => byRestoreOrder({ rel: a.path }, { rel: b.path }))
+  return { ok: true, entries, plan, stats }
+}
 
+/**
+ * writeSnapshot(opts) → { ok: true, seq, file, bytes, files, sha256, warnings } | { ok: false, code, error, warnings }
+ * Packs `entries` into snapshot `seq` of the state folder and commits it (archive, manifest, .bak, pruning). `state` is
+ * loadState(stateDir). The local marker is written only with `markerRoot` (Görev 32: the device copy has none).
+ */
+export function writeSnapshot({ stateDir, state, marker = null, markerRoot = null, entries, budgeted, seq, savedAt, sessionId = '', reason = 'periodic', keep = DEFAULT_KEEP, timezone = '', installRoot, now = Date.now, maxUnzippedBytes = MAX_UNZIPPED, warnings = [], log = () => {} }) {
+  const tz = timezone
+  const root = installRoot
+  const snapDir = path.join(stateDir, SNAPSHOT_DIR)
+  const file = snapshotName(seq)
+  const plan = { budgeted }
   const meta = {
     version: STATE_VERSION,
     seq,
@@ -353,10 +387,12 @@ export async function saveSnapshot({ root, stateDir, env = process.env, now = Da
     }
   }
 
-  try {
-    writeJsonAtomic(path.join(root, ...MARKER_REL.split('/')), { version: STATE_VERSION, sessionId, lastSeq: seq, lastSavedAt: savedAt, restoredFrom: marker?.restoredFrom ?? null })
-  } catch (err) {
-    warnings.push(`markerWriteFailed: ${MARKER_REL}: ${errText(err)}`)
+  if (markerRoot) {
+    try {
+      writeJsonAtomic(path.join(markerRoot, ...MARKER_REL.split('/')), { version: STATE_VERSION, sessionId, lastSeq: seq, lastSavedAt: savedAt, restoredFrom: marker?.restoredFrom ?? null })
+    } catch (err) {
+      warnings.push(`markerWriteFailed: ${MARKER_REL}: ${errText(err)}`)
+    }
   }
   log(`snapshot ${seq} saved: ${entries.length} files, ${gz.length} bytes (${reason})`)
   return { ok: true, seq, file, bytes: gz.length, files: entries.length, sha256: digest, warnings }

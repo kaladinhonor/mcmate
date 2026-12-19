@@ -76,12 +76,13 @@ test('G31 stop rule: every copy decides the corpus and the extra sentences like 
 
 // V-FIX-UYUM: before Görev 31 plugin mode and the waker took any short message holding "stop" as a stop. The shared
 // rule keeps the short English forms of 0.1.0 ("stop now", "ok stop", a repeated "STOP STOP STOP STOP") without
-// taking a stop with an object ("stop following me") or a longer sentence.
+// taking a longer sentence. Görev 33 (D03): an explicit action cancel ("stop following me", "stop mining", "kazmayı
+// bırak") and a short wait ("dur bir dakika", "wait a minute") are stops too.
 test('G31 stop rule: every copy keeps the short English stops of plugin mode with the bot name (Steve)', async (t) => {
   const c = await classifiers()
   const names = ['Steve']
-  const stops = ['Steve, stop it now', 'steve stop', 'stop now steve', 'Steve, just stop', 'STOP STOP STOP STOP', 'Steve stop stop stop stop stop stop stop']
-  const notStops = ['Steve', 'Steve, stop following me', 'steve stop by later', 'okay steve now build a house', "steve don't stop"]
+  const stops = ['Steve, stop it now', 'steve stop', 'stop now steve', 'Steve, just stop', 'STOP STOP STOP STOP', 'Steve stop stop stop stop stop stop stop', 'Steve, stop following me', 'steve stop mining', 'Steve, wait a minute']
+  const notStops = ['Steve', 'steve stop by later', 'okay steve now build a house', "steve don't stop"]
   const wrong = []
   for (const [name, decide] of Object.entries(c)) {
     if (!decide) { t.diagnostic(`${name}: build missing, skipped`); continue }
@@ -92,7 +93,7 @@ test('G31 stop rule: every copy keeps the short English stops of plugin mode wit
 })
 
 test('G31 stop rule: the four source copies carry the same word lists', () => {
-  const lines = ['DUR_SOZ', 'DUR_DOLGU', 'DUR_DOLGU_EK', 'DUR_BOT', 'AD_EKI']
+  const lines = ['DUR_SOZ', 'DUR_DOLGU', 'DUR_DOLGU_EK', 'DUR_BOT', 'AD_EKI', 'BEKLE_SOZ', 'SURE_SOZ', 'TUT_SOZ', 'EYLEM_ISIM', 'EYLEM_BIRAK', 'GERUND', 'GERUND_DEGIL']
   const pick = (src, name) => new RegExp(`^(?:export )?const ${name}(?:: [^=]+)? = (.+?);?\\s*$`, 'm').exec(src)?.[1]
   const found = {}
   for (const [name, file] of Object.entries(SOURCES)) {

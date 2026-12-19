@@ -112,7 +112,7 @@ flowchart LR
 
 - Botu yalnız izin olan yerde çalıştır (kendi sunucun ya da kuralları bota izin veren bir sunucu) ve ona **kendine ait** bir Minecraft hesabı ver.
 - Vanilla istemci gibi hareket etmeyi hedefler ve hile korumasını atlatmaya asla çalışmaz; atlatma ekleyen PR'lar kabul edilmez. Bilinen bir fark: durduktan hemen sonra bir ek konum paketi gönderir; vanilla istemci bunun için saniyede bir yaptığı güncellemeyi beklerdi. Hareket, geliştiricilerin kendi sunucularında GrimAC ile sınanır; başka hile koruma eklentileri denenmedi.
-- Ayarları, bütçeleri ve modelleri yalnız sahip değiştirir. Kimliği doğrulanmış bir arkadaşın "dur" demesi model olmadan işlenir: süren eylemi iptal eder ve bağımsız modda bot, o tur bitene ya da bir arkadaş yeni bir şey isteyene kadar yeni eylem başlatmaz. Misafirin "dur" demesi yalnız sohbettir. Eklenti modunda MCP sunucusu durdan sonra eylem araçlarını reddeder; süren model turunun da kesilip kesilmeyeceği harness'a bağlıdır (bkz. [Harness eklentileri](docs/plugins/README.tr.md)).
+- Ayarları, bütçeleri ve modelleri yalnız sahip değiştirir. Botu durdurmak için **`dur`** (ya da `stop`) de. Kimliği doğrulanmış bir arkadaşın "dur" demesi model olmadan işlenir: süren eylemi iptal eder ve bağımsız modda bot, o tur bitene ya da bir arkadaş yeni bir şey isteyene kadar yeni eylem başlatmaz. Misafirin "dur" demesi yalnız sohbettir. Eklenti modunda MCP sunucusu durdan sonra eylem araçlarını reddeder; süren model turunun da kesilip kesilmeyeceği harness'a bağlıdır (bkz. [Harness eklentileri](docs/plugins/README.tr.md)).
 
 ## Katkıda bulunma
 

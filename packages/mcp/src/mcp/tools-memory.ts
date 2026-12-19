@@ -81,7 +81,7 @@ export function registerMemoryTools(ctx: McpContext) {
   const grantLimits = grantLimitsFromEnv()
   const longest = Math.max(grantLimits.maxMinutes, grantLimits.maxLongMinutes)
   ctx.registerTool('grant_permission', {
-    description: `Record an explicit permission so the bot may open a container or break/build in an area that is not its own. ${GRANT_RULE} A spoken request is enough, no written confirmation needed. grantedBy must be the Minecraft name of the person who asked. One request covers one spot: a retry uses the same x,y,z and dimension; another spot needs a new request. Never for a guest (misafir), a stranger or on your own initiative. kind=container: one chest/barrel/furnace at x,y,z. kind=area: a sphere (radius 1..${grantLimits.maxRadius}, default ${Math.min(8, grantLimits.maxRadius)}) where breaking/placing/opening is allowed. expiresInMinutes defaults to ${grantLimits.defaultMinutes} (max ${grantLimits.maxMinutes}${longest > grantLimits.maxMinutes ? `; the owner up to ${longest}` : ''}).`,
+    description: `Record an explicit permission so the bot may open a container or break/build in an area that is not its own. ${GRANT_RULE} grantedBy must be the Minecraft name of the person who asked. One request covers one spot: a retry uses the same x,y,z and dimension; another spot needs a new request. Never for a guest (misafir), a stranger or on your own initiative. kind=container: one chest/barrel/furnace at x,y,z. kind=area: a sphere (radius 1..${grantLimits.maxRadius}, default ${Math.min(8, grantLimits.maxRadius)}) where breaking/placing/opening is allowed. expiresInMinutes defaults to ${grantLimits.defaultMinutes} (max ${grantLimits.maxMinutes}${longest > grantLimits.maxMinutes ? `; the owner up to ${longest}` : ''}).`,
     inputSchema: z.object({
       kind: z.enum(['container', 'area']),
       x: z.number().int(), y: z.number().int(), z: z.number().int(),
@@ -100,10 +100,14 @@ export function registerMemoryTools(ctx: McpContext) {
     if (!limited.ok) return jsonResult({ ok: false, permission: null, code: 'PERMISSION_DENIED', message: limited.message }, ctx.mirrorMode)
     let dimension = input.dimension
     if (!dimension) { try { dimension = ctx.rawBody.quickStatus().dimension } catch { dimension = 'overworld' } }
+    // Görev 33 (D01): plugin mode records which message gave the permission (hub event id and channel).
+    const request = ctx.pluginGuard?.grantRequestOf(input.grantedBy)
+    const from = request && request.eventId !== undefined ? `request #${request.eventId}${request.channel ? ` via ${request.channel}` : ''}${request.place ? ` at ${request.place.name}` : ''}` : ''
+    const note = from ? [input.note, from].filter(Boolean).join(' · ').slice(0, 200) : input.note
     try {
       const permission = ctx.protection.grant({
         kind: input.kind, x: input.x, y: input.y, z: input.z, radius: limited.radius, dimension,
-        grantedBy: input.grantedBy, expiresAt: Date.now() + limited.minutes * 60_000, note: input.note
+        grantedBy: input.grantedBy, expiresAt: Date.now() + limited.minutes * 60_000, note
       })
       ctx.rawBody.emitSystemEvent('permission_granted', permission.grantedBy, { id: permission.id, kind: permission.kind, x: permission.x, y: permission.y, z: permission.z, radius: permission.radius, dimension: permission.dimension })
       return jsonResult({ ok: true, permission }, ctx.mirrorMode)

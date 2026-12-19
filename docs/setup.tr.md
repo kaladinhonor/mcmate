@@ -304,7 +304,7 @@ Aşağıdaki tablo en çok gerek duyacağın değişkenleri listeler. Bu sürüm
 
 | Değişken | Etkisi |
 |---|---|
-| `MCMATE_COLAB_STATE_DIR`, `MCMATE_COLAB_SAVE_MIN`, `MCMATE_COLAB_MAX_HOURS`, `MCMATE_COLAB_KEEP` | Colab kipi: durum klasörü, kayıtlar arası dakika (varsayılan 5), bot durana kadar geçen saat (varsayılan 11.5) ve tutulan anlık görüntü sayısı (varsayılan 3). Bkz. [Google Colab](colab.tr.md). |
+| `MCMATE_COLAB_STATE_DIR`, `MCMATE_COLAB_SAVE_MIN`, `MCMATE_COLAB_MAX_HOURS`, `MCMATE_COLAB_KEEP` | Colab kipi: durum klasörü, kayıtlar arası dakika (varsayılan 5), bot durana kadar geçen saat (varsayılan 11.5) ve tutulan anlık görüntü sayısı (varsayılan 3). Bkz. [Google Colab](colab.tr.md); Drive'daki anlık görüntüler şifresizdir, önce o sayfanın başındaki uyarıyı oku. |
 | `MCMATE_KNOWLEDGE_DIR`, `MCMATE_KNOWLEDGE_OFFLINE`, `MCMATE_JAVA` | Bilgi kütüphanesi: klasörü (varsayılan `data/knowledge`, kurulum klasörüne göreli), `1` = `minecraft_lookup` yalnız yerel kütüphaneden cevap verir ve minecraft.wiki'ye hiç bağlanmaz, ve oyun verisi üreteci için Java programı. Bkz. [Minecraft bilgi kütüphanesi](knowledge.tr.md). |
 | `MCMATE_TIMEZONE` | Oyun saatleri ve süpervizörün harcama defterinin günü ve ayı için IANA saat dilimi (varsayılan: sistem dilimi). Ses maliyet defteri bunu kullanmaz: onun ayı UTC ayıdır. |
 | `MCMATE_SAFE_ZONES=0` | `safeZones` yok sayılır (eski davranış). |
@@ -361,6 +361,8 @@ Yukarıdaki korumalardan birini gevşeten anahtarlar ve `MCMATE_CHILD_ENV_LEGACY
 ### Üretilmiş beceriler için sandbox
 
 Model, var olan becerilerin adımlarından oluşan bir liste döndüren küçük bir planlama fonksiyonu (*üretilmiş beceri*) yazabilir. mcmate bu kodu yalnız yalıtabildiği yerde çalıştırır.
+
+**Bu sandbox, güvenilmeyen kod için bir güvenlik sınırı değildir.** Kullanıcı, ağ, PID ve `/proc` ayrımı sağlar ve zaman sınırında süreç grubunu SIGKILL ile öldürür; ancak ayrı bir kök dosya sistemi yoktur. Yalnız güvenilir kaynaklardan gelen kodu çalıştır.
 
 - **Linux'ta** kod, `unshare` ile yeni bir kullanıcı, ağ ve pid ad alanında başlatılan bir alt süreçte çalışır (süre sınırında bütün grup SIGKILL ile öldürülür; koddaki bir sinyal işleyicisi sınırı aşamaz); yeni bir `/proc`, Node izin modeli (`--permission`, yalnız kendi dosyasını okuma), 64 MB yığın sınırı ve 1,5 saniyelik süre sınırı vardır. Girdisini standart girdiden alır (gözlem; bot nesnesi değil) ve ortam olarak yalnız `PATH` ile `LANG` görür, yani anahtar tutmaz ve ağı yoktur. Kaynak 64 KiB, çıktı 1 MiB, plan 64 adım olabilir. Plan, herhangi bir adım çalışmadan önce kayıtlı becerilere karşı denetlenir.
 - **Windows ve macOS'ta, ayrıcalıksız kullanıcı ad alanlarının kapalı olduğu Linux'ta** (AppArmor kısıtlı Ubuntu 24.04, ek yetkisiz Docker, Colab) üretilmiş beceriler kapalıdır: araçlar `GENERATED_SKILLS_UNSUPPORTED` cevabı verir. Bileşik beceriler yine çalışır. Ayrı bir aç/kapat anahtarı yoktur; özellik, başlangıç denetiminin geçtiği yerde açıktır.
@@ -470,11 +472,25 @@ sohbet kanalları için `identities` (`telegram`, `web`). Eşleşmeyen herkes **
 - Misafirin "dur"u bota sohbet olarak gider; hiçbir şeyi iptal etmez.
 - `role` değeri `owner`, `trusted` ya da `friend` olmayan kişi (`Guest` ya da `admin` gibi bir yazım hatası da) her yerde
   misafirdir; `role` verilmeyen kişi arkadaştır.
-- Yapı ve alan izni (`grant_permission`): izni yalnız kurulumun sahibi ya da sahibin grantAccess verdiği kişi verebilir;
-  son 5 dakikada Discord'dan, sesle ya da bir sohbet kanalından istemiş olmalı, oyun içi sohbet sayılmaz. Selam, "dur"
-  ya da "oyundan çık" böyle bir istek değildir ve bir istek tek bir yer içindir (aynı boyutta aynı x,y,z). Kural iki
-  modda da aynıdır; bir istemcinin `mcmate mcp` olmadan doğrudan başlattığı MCP sunucusunun kişi listesi yoktur ve bu
-  kuralı denetlemez (bkz. [MCP istemcileri](mcp-clients.tr.md)).
+- Yapı ve alan izni (`grant_permission`): izni yalnız kurulumun sahibi ya da sahibin grantAccess verdiği kişi verebilir
+  ve yalnız son 5 dakikada Discord'da, sesle ya da bir sohbet kanalında (web paneli de) yazdığı **kendi açık izin
+  cümlesiyle**. Bot onay sormaz: izin vermek istediğinde söyle. İzin açan cümleler (bunları kod tanır, model karar
+  vermez):
+  - "sandığı kullanabilirsin", "eve girebilirsin", "izin veriyorum", "al kullan", "iznin var", "serbestsin"
+  - "you can use the chest", "go ahead and take it", "help yourself", "it's yours", "permission granted"
+
+  Başka hiçbir şey izin açmaz: sohbet ("canın kaç?"), selam ("hi there", "selam"), soru ("sandığı kullanabilir
+  misin?"), komut ("sandığı aç", "kaz"), "dur" ya da "oyundan çık", oyun içi sohbet ve olumsuzluk taşıyan her cümle
+  ("sandığı kullanma", "izin vermiyorum", "don't take it"). İzin cümleyi yazan kişiye, o kanala ve o mesaja bağlanır
+  (olay kimliği iznin notuna yazılır); bir cümle tek bir yer içindir (aynı boyutta aynı x,y,z). Cümle botun hatırladığı
+  bir yeri anıyorsa (`mark_location`; örneğin "ev" adlı yer varken "evin sandığını kullanabilirsin"), izin o yerde
+  olmalıdır (en çok 16 blok uzakta, aynı boyutta). Kural iki modda da aynıdır; bir istemcinin `mcmate mcp` olmadan
+  doğrudan başlattığı MCP sunucusunun kişi listesi yoktur ve bu kuralı denetlemez (bkz.
+  [MCP istemcileri](mcp-clients.tr.md)).
+- Botu durdurmak: sesle, Discord'da, bir sohbet kanalında ya da oyunda **`dur`** (ya da **`stop`**) de; önüne botun adı
+  gelebilir. Model kullanılmaz. Kısa bekleme kalıpları ("dur bir dakika", "biraz bekle", "wait a minute", "hold on") ve
+  bir eylemi açıkça bırakma ("kazmayı bırak", "stop mining", "stop following me") da durdurur; "sakın durma", "don't
+  stop" ve "kazmaya devam et" durdurmaz. Sürdürmek için "devam" (ya da "continue") de.
 - Plugin modu aynı kişi listesini kullanır: olay merkezi olayları `owner` / `friend` / `guest` diye işaretler. Yukarıdaki
   tablodan plugin modu `grantAccess` satırını uygular (`mcmate mcp` bu izne sahip kişileri MCP sunucusuna verir); diğer
   satırlar orada uygulanmaz.

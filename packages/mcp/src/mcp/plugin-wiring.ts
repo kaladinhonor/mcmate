@@ -8,6 +8,7 @@ import { HubClient, ReplyEpochs } from '../plugin-hub-client.js'
 import { onReflexReport } from '../reflex-reports.js'
 import { noteAppend } from '../plugin-notes.js'
 import { stopJobAndSkills } from './lifecycle.js'
+import { grantPlaceIn, type GrantPlace } from '../grant-intent.js'
 import type { McpContext } from './context.js'
 
 export function createPluginEvents(ctx: McpContext) {
@@ -17,14 +18,19 @@ export function createPluginEvents(ctx: McpContext) {
    * `at`: when the message was written (the hub event's `at`); the grant request counts from then, not from when it
    * was read (V-FIX-YETKI: the hub client also hands over events from up to 60 s before this process started).
    */
-  const pluginFriendMessage = (user: string, message: string, origin: 'game' | 'channel' = 'game', at?: number): void => {
+  const pluginFriendMessage = (user: string, message: string, origin: 'game' | 'channel' = 'game', at?: number, from: { eventId?: number, epoch?: string, channel?: string } = {}): void => {
     if (!ctx.pluginGuard || !ctx.pluginQueue) return
     const names = ctx.plugin.botName ? [ctx.plugin.botName] : []
     // Gorev 26: any verified friend message opens the GUI window (unchanged).
     ctx.pluginGuard.noteFriendRequest(user)
-    // Görev 31 (2a, C2): only a channel message that asks for something opens a grant_permission request; in-game
-    // chat (a name is not proof on an offline server), a greeting, "stop" and "leave the game" never do, the supervisor's rule.
-    if (origin === 'channel' && opensGrantWindow(message, names)) ctx.pluginGuard.noteGrantRequest(user, at)
+    // Görev 33 (D01): only a channel message with an explicit permission sentence opens a grant_permission request,
+    // bound to this person, the hub event (epoch, id), its channel and a place from memory it names; in-game chat (a
+    // name is not proof on an offline server), small talk, a greeting, "stop" and "leave the game" never do.
+    if (origin === 'channel' && opensGrantWindow(message, names)) {
+      let place: GrantPlace | undefined
+      try { place = grantPlaceIn(message, ctx.memory?.listLocations(undefined, 5000) ?? []) } catch { place = undefined }
+      ctx.pluginGuard.noteGrantRequest(user, at, { ...from, text: message, ...(place ? { place: { name: place.name, x: place.x, y: place.y, z: place.z, dimension: place.dimension } } : {}) })
+    }
     // Görev 31 M1: the voice bridge's stop rule; the bot's name (MCMATE_BOT_NAME) counts as a wake name.
     if (isStopRequest(message, names)) {
       ctx.pluginGuard.stop({ source: 'friend', by: user, reason: `${user} said stop`, permanent: false })
@@ -197,7 +203,7 @@ export function installPluginMode(ctx: McpContext) {
           // hubEventId: say_to_friends({ reply_to }) answers in the same chat/voice channel.
           mark(queue.push({ source: event.source, kind: 'message', user: event.user, text: `${tag} ${event.verifiedFriend ? event.user : `guest (${event.user})`}: ${event.text}`, priority: event.source === 'voice' ? 'now' : 'next', verifiedFriend: event.verifiedFriend, data: { hubEventId: event.id, viaHub: true } }))
           // The hub client passes only voice, Discord and chat messages here (game and system events never).
-          if (event.verifiedFriend) ctx.pluginFriendMessage(event.user, event.text, 'channel', event.at)
+          if (event.verifiedFriend) ctx.pluginFriendMessage(event.user, event.text, 'channel', event.at, { eventId: event.id, epoch: eventEpoch, channel: event.channel ? `${event.source}:${event.channel}` : event.source })
         }
       })
       // Class 1 harness plugins (OpenCode) wake their session from the hub: forward this server's own game and

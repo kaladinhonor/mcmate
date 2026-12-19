@@ -43,6 +43,40 @@ const DUR_DOLGU = ['hey', 'ey', 'ya', 'yahu', 'abi', 'kanka', 'lan', 'be', 'tama
 const DUR_DOLGU_EK = ['please', 'it', 'playing', 'now', 'ok', 'okay', 'right', 'just', 'that', 'pls', 'no'];
 const DUR_SOZ = /^(?:dur+|dursana|durun|durunuz|durdur|durdurun|stop|halt|freeze|iptal|birak|yeter|kes|vazgec|cancel|abort)$/;
 const DOLGU = new Set([...DUR_DOLGU, ...DUR_DOLGU_EK]);
+// Görev 33 (D03): explicit action cancels and short waits are stops too. A short wait: stop/wait words with only a
+// duration ("dur bir dakika", "biraz bekle", "wait a minute", "hold on"). An action cancel: a Turkish verbal noun of a
+// known action before bırak/kes/durdur/vazgeç ("kazmayı bırak", "ağaç kesmeyi bırak", "kazmaktan vazgeç"), or
+// stop/quit before an English -ing verb ("stop mining", "stop following me"). Still not a stop: "sakın durma",
+// "don't stop", "kazmayı bırakma", "elmayı bırak", "beni bekle", "kazmayı bırak ve gel".
+const BEKLE_SOZ = /^(?:bekle|bekleyin|beklesene|wait)$/;
+const SURE_SOZ = /^(?:bir|bi|biraz|birazcik|dakika|dakka|saniye|sn|a|one|minute|min|sec|second|moment|bit)$/;
+const TUT_SOZ = /^(?:hold|hang)$/;
+const EYLEM_ISIM = /^(?:kaz|kes|kir|yap|kos|saldir|topla|ara|yuru|zipla|avla|savas|dovus|oyna|yik|boz|kovala|et|gez|dolas|tasi|koy|izle|ilerle|yuz|tirman|vur|ye|ic)(?:mayi|meyi|maktan|mekten)$/;
+const EYLEM_BIRAK = /^(?:birak|birakin|kes|durdur|durdurun|vazgec)$/;
+const GERUND = /^[a-z]{2,}ing$/;
+const GERUND_DEGIL = /^(?:thing|nothing|something|anything|everything|king|ring|wing|spring|string|sing|swing|bring|sting|ceiling|morning|evening|ping)$/;
+
+/**
+ * @param {readonly string[]} kalan
+ * The words left after names and filler: a plain stop, a short wait or an explicit action cancel (Görev 33 D03).
+ */
+function durKalaniMi (kalan) {
+  if (!kalan.length || kalan.length > 4) return false;
+  if (kalan.length <= 3 && kalan.every((t) => DUR_SOZ.test(t))) return true;
+  let cekirdek = 0;
+  let bekleme = true;
+  for (let i = 0; i < kalan.length; i++) {
+    const t = kalan[i];
+    if (DUR_SOZ.test(t) || BEKLE_SOZ.test(t)) { cekirdek++; continue }
+    if (TUT_SOZ.test(t) && (kalan[i + 1] === 'on' || kalan[i + 1] === 'up')) { cekirdek++; i++; continue }
+    if (SURE_SOZ.test(t)) continue;
+    bekleme = false;
+    break;
+  }
+  if (bekleme && cekirdek > 0) return true;
+  if (kalan.length >= 2 && EYLEM_BIRAK.test(kalan[kalan.length - 1]) && EYLEM_ISIM.test(kalan[kalan.length - 2])) return true;
+  return kalan.length >= 2 && (kalan[0] === 'stop' || kalan[0] === 'quit') && GERUND.test(kalan[1]) && !GERUND_DEGIL.test(kalan[1]);
+}
 
 /**
  * @param {string} metin
@@ -63,5 +97,5 @@ export function durIstegiMi(metin, adlar = []) {
     kalan.push(t);
   }
   // Dolgu yalnız atlanır: en az bir gerçek dur sözü şart ("it", "please" tek başına dur değil).
-  return kalan.length > 0 && kalan.length <= 3 && kalan.every((t) => DUR_SOZ.test(t));
+  return durKalaniMi(kalan);
 }

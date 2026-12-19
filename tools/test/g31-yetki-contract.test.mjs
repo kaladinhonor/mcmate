@@ -43,8 +43,9 @@ async function loadModes() {
   const plugin = await importMcp('plugin-mode.js')
   const wiring = await importMcp('mcp/plugin-wiring.js')
   const guard = await importMcp('plugin-mode-guard.js')
-  if (!perm || !access || !ev || !eq || !status || !plugin || !wiring || !guard) return null
-  return { perm, access, ev, eq, status, plugin, wiring, guard }
+  const intent = await importSup('grant-intent.js')
+  if (!perm || !access || !ev || !eq || !status || !plugin || !wiring || !guard || !intent) return null
+  return { perm, access, ev, eq, status, plugin, wiring, guard, intent }
 }
 
 /**
@@ -88,7 +89,10 @@ function standalone(m, c) {
     // pushEvent: a verified "stop" from a person with the stop permission is handled without the model (no turn event).
     if (verified && perms.has('stop') && m.status.durIstegiMi(e.text, names)) return
     const window = verified && perms.has('command') && m.ev.izinPenceresiAcar(source, e.text, names)
-    m.perm.turnAddEvent({ olayId: `${c.name}#${i}`, source, user, verified, human: true, perms, window, at: now - e.ageMin * MIN })
+    // Görev 33 (D01): the grant request: an explicit permission sentence, and the place from memory it names.
+    const grant = window && m.ev.izinTalebiAcar(source, e.text, names)
+    const place = grant && c.places ? m.intent.grantPlaceIn(e.text, TABLE.places) : undefined
+    m.perm.turnAddEvent({ olayId: `${c.name}#${i}`, source, user, verified, human: true, perms, window, grant, ...(place ? { place } : {}), at: now - e.ageMin * MIN })
   })
   const out = c.grants.map((g) => m.perm.decide(`mcp__${m.perm.MINECRAFT_SERVER}__grant_permission`, { kind: 'area', ...grantInput(g), radius: g.radius ?? 4 }, {}).behavior === 'allow')
   m.perm.clearHumanRequests()
@@ -103,7 +107,8 @@ function plugin(m, c) {
   let clock = base
   const granters = m.access.namesWith('grantAccess', s).map((n) => n.toLowerCase())
   const guard = new m.plugin.PluginGuard({ maxToolCallsPerHour: 0, maxActionsPerHour: 0, sessionMaxMin: 0, granters }, () => clock)
-  const ctx = { pluginGuard: guard, pluginQueue: new m.plugin.EventQueue(), plugin: { botName: TABLE.names[0] }, pluginHalt: async () => undefined }
+  const memory = { listLocations: () => (c.places ? TABLE.places : []) }
+  const ctx = { pluginGuard: guard, pluginQueue: new m.plugin.EventQueue(), plugin: { botName: TABLE.names[0] }, pluginHalt: async () => undefined, memory }
   const { pluginFriendMessage, pluginGameEvent } = m.wiring.createPluginEvents(ctx)
   for (const e of c.events) {
     clock = base - e.ageMin * MIN
@@ -137,7 +142,7 @@ test('G31 yetki contract: the greeting rule is the same in both modes (superviso
   for (const text of TABLE.greetings) {
     assert.equal(m.plugin.isGreeting(text, names), m.ev.selamMi(text, names), `greeting: ${JSON.stringify(text)}`)
     // A channel message opens the request in both modes alike (the stop and greeting rules together).
-    assert.equal(m.plugin.opensGrantWindow(text, names), m.ev.izinPenceresiAcar('discord_text', text, names), `request: ${JSON.stringify(text)}`)
+    assert.equal(m.plugin.opensGrantWindow(text, names), m.ev.izinTalebiAcar('discord_text', text, names), `request: ${JSON.stringify(text)}`)
   }
 })
 
@@ -150,7 +155,7 @@ test('G31 yetki contract: the leave rule is the same in both modes (supervisor c
     for (const text of TABLE.leaves) {
       const quit = m.status.cikisIstegiMi(text, names)
       assert.equal(m.guard.isQuitRequest(text, names), quit, `leave: ${JSON.stringify(text)} (names ${names.length})`)
-      assert.equal(m.plugin.opensGrantWindow(text, names), m.ev.izinPenceresiAcar('discord_text', text, names), `request: ${JSON.stringify(text)}`)
+      assert.equal(m.plugin.opensGrantWindow(text, names), m.ev.izinTalebiAcar('discord_text', text, names), `request: ${JSON.stringify(text)}`)
       if (quit) assert.equal(m.plugin.opensGrantWindow(text, names), false, `a leave request opens no window: ${JSON.stringify(text)}`)
     }
   }

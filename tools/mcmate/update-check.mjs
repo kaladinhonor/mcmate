@@ -5,6 +5,10 @@
 // Cache: <root>/.runtime/update-check.json { checkedAt, source, current, latest }. At most one network request per
 // 24 hours; a failed attempt counts too (checkedAt is written, latest stays null). Timeout 2000 ms. Network, HTTP and
 // JSON errors are silent.
+// Concurrent checks in one data root share one request: the stale-check, request and cache write run under a short
+// exclusive-create lock file (update-check.json.lock, stale after 5 s, removed in finally). A second caller waits for
+// it and then reads the fresh cache; when the lock stays busy it skips the network. An explicit `mcmate update` (force)
+// ignores the lock and the 24 hour rule.
 // Off: MCMATE_NO_UPDATE_CHECK (set, not 0/false/no/off), NO_UPDATE_NOTIFIER (set, not empty), CI (CI not
 // empty/false/0, CONTINUOUS_INTEGRATION, GITHUB_ACTIONS, BUILD_NUMBER, RUN_ID, TF_BUILD), tests (NODE_TEST_CONTEXT
 // set or NODE_ENV=test) and the private layout (packageVersion() is null).
@@ -20,6 +24,8 @@ export const UPDATE_CHECK_FILE = fileURLToPath(import.meta.url)
 export const CACHE_FILE_NAME = 'update-check.json'
 export const CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000
 export const FETCH_TIMEOUT_MS = 2000
+export const LOCK_STALE_MS = 5000
+export const LOCK_POLL_MS = 10
 export const NPM_LATEST_URL = `https://registry.npmjs.org/${NPM_PACKAGE}/latest`
 export const GITHUB_LATEST_URL = `https://api.github.com/repos/${GITHUB_REPO}/releases/latest`
 export const GITHUB_RELEASES_URL = `https://github.com/${GITHUB_REPO}/releases/latest`
@@ -142,6 +148,33 @@ export function cacheFresh(cache, { source, now = new Date() } = {}) {
   return age >= -5 * 60 * 1000 && age < CHECK_INTERVAL_MS
 }
 
+// ---------------------------------------------------------------- lock
+
+export const lockPath = (root) => `${cachePath(root)}.lock`
+
+/**
+ * Takes the check lock (exclusive create; a lock file older than `staleMs` is removed first). Waits up to `waitMs`.
+ * Returns a release function, or null when the lock stayed busy (or the folder is not writable).
+ */
+export async function acquireCheckLock(root, { waitMs = FETCH_TIMEOUT_MS + 1000, staleMs = LOCK_STALE_MS } = {}) {
+  const file = lockPath(root)
+  try { fs.mkdirSync(path.dirname(file), { recursive: true }) } catch { return null }
+  const deadline = Date.now() + waitMs
+  for (;;) {
+    try {
+      const fd = fs.openSync(file, 'wx')
+      try { fs.writeSync(fd, String(process.pid)) } catch {}
+      fs.closeSync(fd)
+      return () => { try { fs.rmSync(file, { force: true }) } catch {} }
+    } catch (e) {
+      if (e?.code !== 'EEXIST') return null
+    }
+    try { if (Date.now() - fs.statSync(file).mtimeMs > staleMs) { fs.rmSync(file, { force: true }); continue } } catch {}
+    if (Date.now() >= deadline) return null
+    await new Promise((r) => setTimeout(r, LOCK_POLL_MS))
+  }
+}
+
 // ---------------------------------------------------------------- network
 
 /**
@@ -196,9 +229,23 @@ export async function checkForUpdate({ root, kind, version, env, hostEnv, fetchI
   const source = updateSource(kind)
   let cache = force ? null : readCache(root)
   let fresh = cacheFresh(cache, { source, now: now() })
-  if ((force || !fresh) && wait) {
+  if (force && wait) {
     cache = await refreshCache({ root, source, version, fetchImpl, now, timeoutMs })
     fresh = true
+  } else if (!fresh && wait) {
+    // One step: check the cache, ask the network and write the cache under the lock. A caller that waited for the lock
+    // finds the cache the first one wrote; when the lock stays busy there is no request (the cached answer, if any, is used).
+    const release = await acquireCheckLock(root, { waitMs: (timeoutMs ?? FETCH_TIMEOUT_MS) + 1000 })
+    try {
+      cache = readCache(root)
+      fresh = cacheFresh(cache, { source, now: now() })
+      if (!fresh && release) {
+        cache = await refreshCache({ root, source, version, fetchImpl, now, timeoutMs })
+        fresh = true
+      }
+    } finally {
+      release?.()
+    }
   }
   const latest = cache && cache.source === source ? cache.latest ?? null : null
   return { enabled: true, current: version, latest, source, checkedAt: cache?.checkedAt ?? null, available: isNewer(latest, version), fresh }

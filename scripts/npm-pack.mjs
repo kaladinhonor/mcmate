@@ -487,14 +487,41 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.`
 
+/** Label of a licence text the packer had to generate because no original text could be found. */
+export const GENERATED_LICENCE_LABEL = 'License file not found in the published package or its source; text generated from package.json license field'
+
+/** Original licence texts of bundled packages that ship none (review D07), stored in the repository: packing is offline. */
+export const LICENCE_STORE_DIR = path.join(SCRIPT_DIR, 'third-party-license-texts')
+
+/** Stored texts of `dir`: Map 'name@version' -> { text, source, kind, sha256 }. Throws when a file does not match its sha256. */
+export function loadStoredLicences(dir = LICENCE_STORE_DIR) {
+  const out = new Map()
+  const file = path.join(dir, 'index.json')
+  if (!fs.existsSync(file)) return out
+  for (const e of readJson(file).stored ?? []) {
+    const buf = fs.readFileSync(path.join(dir, `${e.name.replace('/', '_')}@${e.version}.txt`))
+    if (crypto.createHash('sha256').update(buf).digest('hex') !== e.sha256) throw new Error(`${e.name}@${e.version}: stored licence text does not match its sha256 in ${file}`)
+    out.set(`${e.name}@${e.version}`, { text: buf.toString('utf8'), source: e.source, kind: e.kind, sha256: e.sha256 })
+  }
+  return out
+}
+
+let storedCache = null
+/** The stored licence of `pkg` ({ name, version }) from the repository store, or null. */
+export function storedLicenceFor(pkg, store = (storedCache ??= loadStoredLicences())) {
+  return store.get(`${pkg.name}@${pkg.version}`) ?? null
+}
+
 const personName = (a) => (typeof a === 'string' ? a.replace(/\s*[<(].*$/, '').trim() : a?.name ?? '')
 
 /** The `## name@version` section of THIRD_PARTY_LICENSES.md for `name` ('' when absent). */
 export function licenceSection(text, name) {
   const i = text.indexOf(`\n## ${name}@`)
   if (i < 0) return ''
-  const j = text.indexOf('\n## ', i + 4)
-  return text.slice(i, j < 0 ? undefined : j)
+  // A licence text may hold its own `## ` headings: the next section is the next `## name@version` line.
+  const rest = text.slice(i + 4)
+  const m = /\n## \S+@\S+\n/.exec(rest)
+  return text.slice(i, m ? i + 4 + m.index : undefined)
 }
 
 /**
@@ -521,10 +548,16 @@ export function renderLicences(entries, { patched = PATCHED_MODULES } = {}) {
     if (repo) out.push(`- Source: ${repo}`)
     let text = e.licenceText
     let note = ''
+    if (text && e.licenceSource) {
+      out.push(`- Licence text source: ${e.licenceSource}`)
+      if (e.licenceNote) note = e.licenceNote
+    }
     if (!text && /^MIT$/i.test(lic)) {
       const holder = personName(e.pkg.author) || `the ${e.pkg.name} authors`
       text = MIT_TEXT(holder)
-      note = 'The package ships no licence file; the MIT text below names the author from its package.json.'
+      note = `${GENERATED_LICENCE_LABEL}. The MIT text below names the author from its package.json.`
+    } else if (!text) {
+      note = `${GENERATED_LICENCE_LABEL}: no original text was found, so none is reproduced here.`
     }
     if (note) out.push('', note)
     out.push('', text ? '```text\n' + text.replace(/```/g, "'''").trim() + '\n```' : `No licence text is shipped with this package; its package.json declares ${lic}.`, '')
@@ -533,12 +566,16 @@ export function renderLicences(entries, { patched = PATCHED_MODULES } = {}) {
 }
 
 /** Reads the licence file of every bundled package folder under `pkgDir`. */
-export function collectLicences(pkgDir, dests) {
+export function collectLicences(pkgDir, dests, store = undefined) {
   return dests.map((dest) => {
     const dir = path.join(pkgDir, dest)
     const pkg = readJson(path.join(dir, 'package.json'))
-    const f = fs.readdirSync(dir).filter((n) => /^(LICEN[CS]E|COPYING)(\.(md|txt|markdown))?$/i.test(n)).sort()[0]
-    return { dest, pkg, licenceText: f ? fs.readFileSync(path.join(dir, f), 'utf8') : '' }
+    const names = fs.readdirSync(dir)
+    const f = names.filter((n) => /^(LICEN[CS]E|COPYING)(\.(md|txt|markdown))?$/i.test(n)).sort()[0]
+      ?? names.filter((n) => /^(LICEN[CS]E|COPYING)[-._]/i.test(n)).sort()[0] // e.g. LICENSE-MIT.txt
+    if (f) return { dest, pkg, licenceText: fs.readFileSync(path.join(dir, f), 'utf8') }
+    const stored = storedLicenceFor(pkg, store)
+    return stored ? { dest, pkg, licenceText: stored.text, licenceSource: stored.source } : { dest, pkg, licenceText: '' }
   })
 }
 
@@ -642,7 +679,9 @@ export async function checkPackage({ extractDir, entries, manifest, closureDests
   // Every bundled package folder made it into the tarball (npm-packlist follows bundleDependencies).
   for (const d of closureDests) if (!set.has(`${d}/package.json`)) errors.push(`bundle incomplete: ${d} is not in the tarball`)
   const noLicence = closureDests.filter((d) => !files.some((f) => f.startsWith(`${d}/`) && /^(LICEN[CS]E|COPYING)/i.test(f.slice(d.length + 1)) && !f.slice(d.length + 1).includes('/')))
-  if (noLicence.length) warnings.push(`${noLicence.length} bundled packages have no licence file of their own; ${LICENCES_FILE} carries the licence text built from package.json: ${noLicence.map((d) => d.replace(/^node_modules\//, '')).join(', ')}`)
+  // Packages with no licence file of their own: a stored original text (third-party-license-texts) is used when one exists; the rest get a generated, labelled text.
+  const generated = noLicence.filter((d) => !storedLicenceFor(readJson(path.join(extractDir, d, 'package.json'))))
+  if (generated.length) warnings.push(`${generated.length} bundled packages have no licence file and no stored original text; ${LICENCES_FILE} labels the text generated from package.json ("${GENERATED_LICENCE_LABEL}"): ${generated.map((d) => d.replace(/^node_modules\//, '')).join(', ')}`)
   // Native code, platform-restricted packages and install scripts cannot be bundled (built for this machine; npm 11
   // does not run dependency install scripts anyway).
   for (const d of closureDests) {

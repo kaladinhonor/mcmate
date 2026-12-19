@@ -312,7 +312,8 @@ test('logs: tail of the newest file, --file filter, --follow until aborted, --de
   fs.mkdirSync(dir, { recursive: true })
   const old = path.join(dir, 'old.log')
   fs.writeFileSync(old, 'old-1\nold-2\n')
-  const tenDays = (Date.now() - 10 * 86_400_000) / 1000
+  // Ten days before the harness clock (run() fixes now at 2026-12-16), not the real one: the real clock passed it.
+  const tenDays = (Date.parse('2026-12-16T10:00:00.000Z') - 10 * 86_400_000) / 1000
   fs.utimesSync(old, tenDays, tenDays)
   const file = path.join(dir, 'supervisor-2026-12-16.log')
   fs.writeFileSync(file, Array.from({ length: 100 }, (_, i) => `line ${i + 1}`).join('\n') + '\n')

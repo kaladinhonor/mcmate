@@ -11,6 +11,7 @@ import { DISCORD_TOOL_NAMES, decideDiscord, discordAllowedTools, isDiscordTool }
 import type { Permission } from './settings/schema.js'
 import { EMAIL_PATTERN as EMAIL } from './secret-patterns.js'
 import { callsForLocks, flattenRunSkillCalls, type FlatRunSkill } from './run-skill-calls.js'
+import { grantPlaceDenial, type GrantPlace } from './grant-intent.js'
 
 export const MINECRAFT_SERVER = 'minecraft'
 export const BOT_SERVER = 'bot'
@@ -192,11 +193,26 @@ interface PencereKaydi {
   at: number
   olayId?: string
   source?: string
+  /** Görev 33 (D01): an explicit permission sentence (opens the grant request, not only the item window). */
+  grant?: boolean
+  place?: GrantPlace
+  /** The newest explicit permission sentence of this person (a later request without one keeps it). */
+  grantAt?: number
+  grantOlayId?: string
+  grantSource?: string
+  grantPlace?: GrantPlace
 }
 const sonIstekler = new Map<string, PencereKaydi>()
-export function noteHumanRequest(user: string | undefined, now = Date.now(), meta: { olayId?: string; source?: string } = {}): void {
+export function noteHumanRequest(user: string | undefined, now = Date.now(), meta: { olayId?: string; source?: string; grant?: boolean; place?: GrantPlace } = {}): void {
   if (!user) return
-  sonIstekler.set(user.trim().toLowerCase(), { at: now, ...meta })
+  const k = user.trim().toLowerCase()
+  const onceki = sonIstekler.get(k)
+  // Görev 33 (D02): the same event again, or an older one, never replaces the kept request.
+  if (onceki && ((meta.olayId !== undefined && onceki.olayId === meta.olayId) || now < onceki.at)) return
+  const talep = meta.grant
+    ? { grantAt: now, grantOlayId: meta.olayId, grantSource: meta.source, grantPlace: meta.place }
+    : onceki?.grantAt !== undefined ? { grantAt: onceki.grantAt, grantOlayId: onceki.grantOlayId, grantSource: onceki.grantSource, grantPlace: onceki.grantPlace } : {}
+  sonIstekler.set(k, { at: now, ...meta, ...talep })
 }
 
 /** Aktif turdaki doğrulanmış gönderici. */
@@ -208,9 +224,14 @@ export interface TurnPrincipal {
   /** Bu olay izin/eşya penceresi açabilir mi (Discord/sohbet kanalı, selam/dur değil). */
   window: boolean
   at: number
-  /** Görev 31: bu kişinin turdaki en yeni pencere açan talebi (kimlik ve zaman); selam/dur değiştirmez. */
+  /**
+   * Görev 31 / Görev 33 (D01): bu kişinin turdaki en yeni AÇIK İZİN CÜMLESİ (olay kimliği, zaman, kanal, andığı yer);
+   * izin cümlesi olmayan istek, selam ya da "dur" değiştirmez.
+   */
   windowOlayId?: string
   windowAt?: number
+  windowSource?: string
+  windowPlace?: GrantPlace
 }
 export type GuestPolicy = 'ignore' | 'chat' | 'basic'
 /** permissions.grant ayarı (settings) → sınırlar; ayar yalnız daraltır (MCP sabitleri tavan). */
@@ -255,7 +276,7 @@ export function turnBegin(): void {
   if (tur) tur = { principals: new Map(), misafir: false }
 }
 /** Modele verilen olay: doğrulanmış gönderici turun yetkilisi olur; doğrulanmamış insan olayı turu misafir yapar. */
-export function turnAddEvent(ev: { olayId: string; source: string; user?: string; verified: boolean; human: boolean; perms?: ReadonlySet<Permission>; window?: boolean; at?: number }): void {
+export function turnAddEvent(ev: { olayId: string; source: string; user?: string; verified: boolean; human: boolean; perms?: ReadonlySet<Permission>; window?: boolean; grant?: boolean; place?: GrantPlace; at?: number }): void {
   if (!tur || !ev.human) return
   if (!ev.verified || !ev.user) {
     tur.misafir = true
@@ -265,8 +286,11 @@ export function turnAddEvent(ev: { olayId: string; source: string; user?: string
   const onceki = tur.principals.get(k)
   const window = ev.window === true || onceki?.window === true
   const at = ev.at ?? Date.now()
-  // Görev 31: only a window event sets the request; a later greeting or "stop" of the same person keeps the old one.
-  const talep = ev.window === true ? { windowOlayId: ev.olayId, windowAt: at } : onceki?.windowOlayId !== undefined ? { windowOlayId: onceki.windowOlayId, windowAt: onceki.windowAt } : {}
+  // Görev 33 (D01): only an explicit permission sentence sets the grant request; any other message of the same person
+  // keeps the old one. D02: the same event again, or an older one, never replaces it (its spot binding stays).
+  const eski = onceki?.windowOlayId !== undefined ? { windowOlayId: onceki.windowOlayId, windowAt: onceki.windowAt, windowSource: onceki.windowSource, windowPlace: onceki.windowPlace } : {}
+  const yeni = ev.grant === true && !(onceki?.windowOlayId !== undefined && (onceki.windowOlayId === ev.olayId || at < (onceki.windowAt ?? 0)))
+  const talep = yeni ? { windowOlayId: ev.olayId, windowAt: at, windowSource: ev.source, ...(ev.place ? { windowPlace: ev.place } : {}) } : eski
   tur.principals.set(k, { user: ev.user, perms: ev.perms ?? new Set(), olayId: ev.olayId, source: ev.source, window, at, ...talep })
 }
 /** Test/günlük için turun özeti. */
@@ -303,17 +327,17 @@ function pencereAcik(by: unknown, now: number): boolean {
  * Turn binding on: the person's newest window event in the active turn (a greeting/"stop" after it does not renew
  * it). Off (no supervisor: tests, tools): the last noted request; key = event id, else name@time.
  */
-function grantTalebi(by: unknown, now: number): string | undefined {
+function grantTalebi(by: unknown, now: number): { key: string; source?: string; place?: GrantPlace } | undefined {
   if (typeof by !== 'string' || !by.trim()) return undefined
   const k = by.trim().toLowerCase()
   if (tur) {
     const p = tur.principals.get(k)
     if (!p || p.windowOlayId === undefined || p.windowAt === undefined || now - p.windowAt > IZIN_PENCERE_MS) return undefined
-    return p.windowOlayId
+    return { key: p.windowOlayId, source: p.windowSource, place: p.windowPlace }
   }
   const t = sonIstekler.get(k)
-  if (!t || now - t.at > IZIN_PENCERE_MS) return undefined
-  return t.olayId ?? `${k}@${t.at}`
+  if (!t || t.grantAt === undefined || now - t.grantAt > IZIN_PENCERE_MS) return undefined
+  return { key: t.grantOlayId ?? `${k}@${t.grantAt}`, source: t.grantSource, place: t.grantPlace }
 }
 
 /**
@@ -357,7 +381,7 @@ function grantKontrol(name: string, input: unknown, now = Date.now()): Permissio
     return {
       behavior: 'deny',
       message:
-        'İzin yalnız bu turda Discord\'da (ses/yazı) ya da sohbet kanalında kimliği doğrulanmış olarak bizzat isteyen kişinin adıyla verilebilir (grantedBy = isteyen kişi). Oyun içi fısıltı/sohbet, selam ve "dur" izin açmaz.',
+        'İzin yalnız son 5 dakikada Discord\'da (ses/yazı) ya da sohbet kanalında kimliği doğrulanmış kişinin kendi AÇIK İZİN CÜMLESİYLE kaydedilir ("sandığı kullanabilirsin", "eve girebilirsin", "izin veriyorum", "you can use the chest"); grantedBy = o kişi. Soru, sohbet, selam, "dur" ve oyun içi fısıltı/sohbet izin açmaz. Onay sorma: o söylemedikçe dokunma.',
     }
   if (roleCheck && !roleCheck(String(by), 'grantAccess'))
     return { behavior: 'deny', message: `Only the owner, or a person the owner gave grantAccess, may grant; ${String(by)} may not.` }
@@ -370,10 +394,16 @@ function grantKontrol(name: string, input: unknown, now = Date.now()): Permissio
   const e = g.expiresInMinutes
   if (e !== undefined && (typeof e !== 'number' || !(e > 0) || e > l.enCokDk))
     return { behavior: 'deny', message: `expiresInMinutes 1-${l.enCokDk} olmalı (süresiz izin yok).` }
-  const merkez = merkezKilidi(talep, g)
+  // Görev 33 (D01): a sentence that named a place from memory binds the grant to that place.
+  const yer = grantPlaceDenial(talep.place, { x: g.x, y: g.y, z: g.z, dimension: g.dimension })
+  if (yer) return { behavior: 'deny', message: yer }
+  const merkez = merkezKilidi(talep.key, g)
   if (merkez) return merkez
+  // Görev 33 (D01): the permission records which message gave it (event id, channel, place) in its note.
+  const kaynak = `request ${talep.key}${talep.source ? ` via ${talep.source}` : ''}${talep.place ? ` at ${talep.place.name}` : ''}`
+  const note = [typeof g.note === 'string' ? g.note : '', kaynak].filter(Boolean).join(' · ').slice(0, 200)
   // Süre verilmediyse varsayılan (canUseTool updatedInput ile uygular; aracı otomatik onaylı değil).
-  return { behavior: 'allow', updatedInput: e === undefined ? { ...g, expiresInMinutes: l.defaultMinutes } : g }
+  return { behavior: 'allow', updatedInput: { ...g, note, ...(e === undefined ? { expiresInMinutes: l.defaultMinutes } : {}) } }
 }
 
 /** Ayar sınırları (yalnız daraltır), sahip için uzun süre. */

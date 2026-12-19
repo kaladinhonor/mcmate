@@ -62,7 +62,7 @@ export {
   loadLedgerChecks
 } from './colab-state-storage.mjs'
 export {
-  saveSnapshot
+  saveSnapshot, collectEntries, writeSnapshot
 } from './colab-state-save.mjs'
 export {
   discardIncomplete, restoreSnapshot, probeStateDir, stateStatus

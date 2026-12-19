@@ -273,7 +273,7 @@ test('A06-3: oyun içi fısıltı izin açmaz; yarıçap ≤16; süre ≤1440, v
   while (s.queue.size) s.modeleVerildi(s.queue.shift()!) // fısıltı turu: pencere açmaz
   assert.equal(decide(ad, { kind: 'container', x: 1, y: 2, z: 3, grantedBy: 'Bob' }).behavior, 'deny', 'fısıltı turu da pencere açmadı')
   ;(s as any).state = 'idle'
-  s.pushEvent(parseEvent({ source: 'discord_voice', discordId: loadKisiler().find((x) => x.mc === 'Bob')!.discordId!, text: 'izin ver' }))
+  s.pushEvent(parseEvent({ source: 'discord_voice', discordId: loadKisiler().find((x) => x.mc === 'Bob')!.discordId!, text: 'izin veriyorum' })) // Görev 33: an explicit permission sentence
   // Görev 20 A2(3): izin penceresi aktif tura bağlı; olay modele verilince turun yetkilisi olur.
   while (s.queue.size) s.modeleVerildi(s.queue.shift()!)
   assert.equal(decide(ad, { kind: 'area', x: 1, y: 2, z: 3, radius: 32, grantedBy: 'Bob' }).behavior, 'deny')

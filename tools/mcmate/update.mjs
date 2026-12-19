@@ -6,7 +6,10 @@
 //               not empty; confirmation rules as for npm-global)
 //   source      where to download the newest release
 // A running bot (the process records `mcmate status` and `mcmate stop` use) is never updated under it: the command
-// says "mcmate stop first" and exits 1. The explicit request ignores the update-notice switches; the timeout stays short.
+// says "mcmate stop first" and exits 1; when the process state cannot be read at all it refuses too (action 'refused',
+// reason 'running-unknown'). After the commands the installed version is read again (package.json of the checkout,
+// `npm ls -g` for a global install): below the target is action 'not_updated' (reason 'target_not_reached'), exit 1.
+// A git install shows its branch first; the user's branch is never switched. The explicit request ignores the update-notice switches; the timeout stays short.
 // Windows: npm is a .cmd shim, so it runs through cmd.exe with every value quoted by the shared helper (no other
 // shell use). Every process call goes through ctx.spawnSync (injectable).
 import fs from 'node:fs'
@@ -15,7 +18,10 @@ import { CODE_ROOT, GITHUB_REPO, NPM_PACKAGE, installKind, packageVersion } from
 import { shellStep } from '../platform.mjs'
 import { childEnv } from '../child-env.mjs'
 import { gatherStatus } from './status.mjs'
-import { GITHUB_RELEASES_URL, checkForUpdate, updateSource } from './update-check.mjs'
+import { GITHUB_RELEASES_URL, checkForUpdate, compareVersions, normalizeVersion, updateSource } from './update-check.mjs'
+
+/** The branch a release comes from; a checkout on another branch may not reach the newest release (never switched by mcmate). */
+export const RELEASE_BRANCH = 'main'
 
 const YES = /^(y|yes|e|evet)$/i
 
@@ -75,14 +81,48 @@ export function updatePlan(kind, platform = process.platform) {
   }
 }
 
-/** Running mcmate processes by the same records and identity check as `mcmate status` (names), [] when none. */
+/**
+ * Running mcmate processes by the same records and identity check as `mcmate status`:
+ * { running: ['name (pid 1)', ...] } (empty when none), or { error } when the process state cannot be read
+ * (unknown is not "nothing running").
+ */
 export async function runningProcesses(ctx) {
   try {
     const s = await gatherStatus({ root: ctx.root, configFile: ctx.configFile, procs: ctx.procs, fetchImpl: ctx.fetch })
-    return s.processes.filter((p) => p.running).map((p) => `${p.name} (pid ${p.pid})`)
-  } catch {
-    return []
+    return { running: s.processes.filter((p) => p.running).map((p) => `${p.name} (pid ${p.pid})`) }
+  } catch (e) {
+    return { error: String(e?.code ?? e?.message ?? e).slice(0, 120) }
   }
+}
+
+/** Current branch of the checkout (`git rev-parse --abbrev-ref HEAD`), or null when it cannot be read (or is detached). */
+export function gitBranch(ctx, codeRoot) {
+  try {
+    const r = ctx.spawnSync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: codeRoot, encoding: 'utf8', timeout: 30_000, windowsHide: true, env: helperEnv(ctx) })
+    const b = String(r?.stdout ?? '').trim().split(/\r?\n/)[0]
+    return !r?.error && r?.status === 0 && b && b !== 'HEAD' ? b.slice(0, 120) : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * The installed version after the commands, read again: a global install asks `npm ls -g mcmate --json` (then the
+ * package.json of the code folder), git and local installs read package.json. ctx.update.installedVersion overrides
+ * (value or function). null when it cannot be read.
+ */
+export function installedVersion(ctx, kind, codeRoot) {
+  const o = ctx.update ?? {}
+  if (Object.prototype.hasOwnProperty.call(o, 'installedVersion')) return normalizeVersion(typeof o.installedVersion === 'function' ? o.installedVersion() : o.installedVersion)
+  if (kind === 'npm-global') {
+    try {
+      const [file, args, shell] = spawnArgs(updateStep('npm', ['ls', '-g', NPM_PACKAGE, '--json', '--depth=0'], ctx.platform))
+      const r = ctx.spawnSync(file, args, { encoding: 'utf8', timeout: 30_000, windowsHide: true, env: helperEnv(ctx), ...shell })
+      const v = normalizeVersion(JSON.parse(String(r?.stdout ?? '{}'))?.dependencies?.[NPM_PACKAGE]?.version)
+      if (v) return v
+    } catch {}
+  }
+  return normalizeVersion(packageVersion(codeRoot))
 }
 
 /** `git status --porcelain` in the checkout: { clean: true } | { clean: false, files } | { error }. */
@@ -146,7 +186,12 @@ export async function cmdUpdate(ctx, { flags }) {
   }
   say('update.available', { current: u.version, latest: r.latest, kind })
 
-  const running = await runningProcesses(ctx)
+  const state = await runningProcesses(ctx)
+  if (state.error) {
+    warn('update.runningUnknown', { reason: state.error })
+    return report({ ...result, action: 'refused', reason: 'running-unknown', error: state.error, commands }, 1)
+  }
+  const running = state.running
   if (running.length) {
     warn('update.running', { names: running.join(', ') })
     return report({ ...result, action: 'refused', reason: 'running', running, commands }, 1)
@@ -159,6 +204,7 @@ export async function cmdUpdate(ctx, { flags }) {
     return report({ ...result, action: 'suggest', commands, ...(kind === 'source' ? { url: GITHUB_RELEASES_URL } : {}) }, 0)
   }
 
+  let branch = null
   if (kind === 'git') {
     const g = gitClean(ctx, u.codeRoot)
     if (g.error) {
@@ -168,6 +214,12 @@ export async function cmdUpdate(ctx, { flags }) {
     if (!g.clean) {
       warn('update.dirty', { dir: u.codeRoot, count: g.files.length, files: g.files.slice(0, 10).join('; ') })
       return report({ ...result, action: 'refused', reason: 'dirty', commands }, 1)
+    }
+    branch = gitBranch(ctx, u.codeRoot)
+    if (branch) {
+      say('update.branch', { branch, latest: r.latest })
+      if (branch !== RELEASE_BRANCH) say('update.branchNotRelease', { branch, release: RELEASE_BRANCH, latest: r.latest })
+      result.branch = branch
     }
   }
 
@@ -211,6 +263,13 @@ export async function cmdUpdate(ctx, { flags }) {
       return report({ ...result, action: 'failed', failed: s.display, commands }, 1)
     }
   }
+  const installed = installedVersion(ctx, kind, u.codeRoot)
+  const cmp = compareVersions(installed, r.latest)
+  if (cmp === null || cmp < 0) {
+    warn('update.notUpdated', { installed: installed ?? t('update.unknownVersion'), latest: r.latest })
+    if (kind === 'git' && branch && branch !== RELEASE_BRANCH) warn('update.branchNotRelease', { branch, release: RELEASE_BRANCH, latest: r.latest })
+    return report({ ...result, action: 'not_updated', reason: 'target_not_reached', installed, commands }, 1)
+  }
   say('update.done')
-  return report({ ...result, action: 'updated', commands }, 0)
+  return report({ ...result, action: 'updated', installed, commands }, 0)
 }

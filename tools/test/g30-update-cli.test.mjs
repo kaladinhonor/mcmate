@@ -79,7 +79,8 @@ async function run(argv, io = {}) {
 const isInstall = (c) => c.args[0] === 'i' || /^npm\.cmd i /.test(String(c.file))
 
 /** Install facts for ctx.update: an open-source release (enabled check) unless overridden. */
-const rel = (o = {}) => ({ version: '0.1.1', kind: 'npm', codeRoot: path.join(os.tmpdir(), 'g30-fake-code', 'node_modules', 'mcmate'), hostEnv: {}, voiceNative: () => ({ modules: [] }), ...o })
+// installedVersion: what the re-read after the commands finds (the fake commands install nothing); g33-update.test.mjs covers the real re-read.
+const rel = (o = {}) => ({ version: '0.1.1', installedVersion: '0.2.0', kind: 'npm', codeRoot: path.join(os.tmpdir(), 'g30-fake-code', 'node_modules', 'mcmate'), hostEnv: {}, voiceNative: () => ({ modules: [] }), ...o })
 
 // ---------------------------------------------------------------- command table
 
@@ -378,6 +379,7 @@ test('update (git): local changes block it; clean checkout + --yes runs git pull
   assert.equal(c.code, 0, c.err)
   assert.deepEqual(clean.calls.map((x) => [x.file, x.args.join(' '), Boolean(x.opts.shell), x.opts.cwd]), [
     ['git', 'status --porcelain', false, codeRoot],
+    ['git', 'rev-parse --abbrev-ref HEAD', false, codeRoot],
     ['git', 'pull --ff-only', false, codeRoot],
     ['npm.cmd run bootstrap', '', true, codeRoot],
   ])

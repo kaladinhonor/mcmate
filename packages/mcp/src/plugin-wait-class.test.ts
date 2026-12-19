@@ -50,7 +50,9 @@ const PROFILES: Profile[] = [
 const OLD_INSTRUCTIONS = ['3162b5d62df355fdc5839129883287b7fb2cca25a2a04b5a3309b21a6bc77d0a', '1d15e8a68c9372ea7c31c7c8356e48e8a008a748796dd84a4b937b889f14aa0e', 'e8da218238a5da82d61a00d6ba844e27f53d396739d537dabd6cb1f98d9e51d8', 'e85aeb5c2914c3d4d14d67a5af4e113e2d599b26cb74780ec67bd3b5a1a03a03']
 // Görev 31 (A-YETKI, 2b): guides re-pinned after plugin rule 1 carries the one grant rule sentence (GRANT_RULE); with
 // that one sentence reverted the guides hash to the previous pins (checked when re-pinning; instructions unchanged).
-const OLD_GUIDES = ['c570db9f395ef42f793aad27acf65aa9cfaa3102666e4054492c17eb4d9a5047', '69e9a422ffa5ad731f14cb3e2fba777fc6bc5f886b843a62d7620e13336b520c', '86000498e15b6530f82e38a61672b3efa80e966dd58f695ded5f32eeca2bfd86', '9c3c1cfc54c681a6e75314af607ead1fedf3362a54b2cd498c3ac417111a611d']
+// Görev 33 (D01): re-pinned after GRANT_RULE names the explicit permission sentence; with the Görev 31 sentence put
+// back the guides hash to the previous pins (checked when re-pinning; instructions unchanged).
+const OLD_GUIDES = ['4d8a83334ef7c4678f2fbc600e363485e975542fe85d9ba775ea2076f350a361', 'abae5177bcb1a8a4c79b647372a16f7739aa58775bfaa6829e4b64b74b29923e', '84a0ecbcb810779e47f6987ead00b65ae92196ea777fafdf63b5c0a236b3743b', 'f66b972f078e4d0dba5e1b808faaa17936bee5d462ed032a4d6bedb19fab40a9']
 // Görev 28: the 'Unknown skill' line of PLUGIN_PLAY names minecraft_lookup (deliberate; classes 2/3 still share it).
 const OLD_PLAY = '2cb89ad286664d378b7096f0e1cae14cdb62e2dde1245ebb9ba425e36a95465e'
 

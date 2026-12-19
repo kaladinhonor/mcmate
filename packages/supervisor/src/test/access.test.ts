@@ -43,12 +43,12 @@ test('roles in the supervisor: owner label, friend may not grant areas, owner ma
   const sup = new Supervisor({ ayarlar: loadAyarlar(), mcp: null, logDir, syncOnExit: false, botAdi: 'Botley', yerlerAraligiMs: 0 })
   const id = (mc: string) => loadKisiler().find((k) => k.mc === mc)!.discordId!
   const grant = (by: string) => decide('mcp__minecraft__grant_permission', { kind: 'container', x: 1, y: 2, z: 3, grantedBy: by }).behavior
-  sup.pushEvent(parseEvent({ source: 'discord_text', discordId: id('OwnerMc'), text: 'open my chest for Bob' }))
+  sup.pushEvent(parseEvent({ source: 'discord_text', discordId: id('OwnerMc'), text: 'you can open my chest for Bob' }))
   const ownerEvent = sup.queue.shift()!
   // Görev 20 A2(3): izin penceresi aktif tura bağlı; olay modele verilince (eventStream) turun yetkilisi olur.
   sup.modeleVerildi(ownerEvent)
   assert.equal(ownerEvent.rol, 'owner')
-  assert.match(formatEvent(ownerEvent), /OwnerMc \((owner|sahip)\): open my chest/)
+  assert.match(formatEvent(ownerEvent), /OwnerMc \((owner|sahip)\): you can open my chest/)
   assert.equal(grant('OwnerMc'), 'allow')
   sup.pushEvent(parseEvent({ source: 'discord_text', discordId: id('Bob'), text: 'let Alice use my farm' }))
   const friendEvent = sup.queue.shift()!

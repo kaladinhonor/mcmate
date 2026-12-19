@@ -59,7 +59,7 @@ const misafir = (text: string) => ({ source: 'discord_text', discordId: '9999999
 test('W5 A2(3)/C22a: sahibin önceki turdaki isteği, sonraki (misafir/sistem) turunda grantedBy=sahip ile izin açmaz', async () => {
   clearHumanRequests()
   const s = sup()
-  tur(s, owner('Bob için sandığımı aç'))
+  tur(s, owner('Bob için sandığımı açabilirsin'))
   assert.equal(grant('OwnerMc').behavior, 'allow', 'sahibin kendi turunda izin verilir')
   tur(s, misafir('selam bot'))
   assert.equal(grant('OwnerMc').behavior, 'deny', 'başka göndericinin turunda sahibin adı kullanılamaz')
@@ -83,7 +83,7 @@ test('W5 C22b: doğrulanmış "dur" ve sıradan selam izin penceresini açmaz/ye
   assert.equal(grant('OwnerMc').behavior, 'deny', '"dur" pencere açmaz')
   tur(s, owner('selam'))
   assert.equal(grant('OwnerMc').behavior, 'deny', 'selam pencere açmaz')
-  tur(s, owner('Bob için sandığımı aç'))
+  tur(s, owner('Bob için sandığımı açabilirsin'))
   assert.equal(grant('OwnerMc').behavior, 'allow')
   clearHumanRequests()
   await s.stop()
@@ -165,7 +165,7 @@ test('W5 permissions.grant: maxRadius/defaultMinutes/maxMinutes/maxLongMinutes u
   clearHumanRequests()
   await ayarlaIle({ permissions: { guests: 'chat', grant: { defaultMinutes: 10, maxMinutes: 30, maxLongMinutes: 90, maxRadius: 4 } } } as any, async () => {
     const s = sup()
-    tur(s, owner('Bob için çiftliğimi aç'))
+    tur(s, owner('Bob için çiftliğimi açabilirsin'))
     assert.equal(grant('OwnerMc', { kind: 'area', radius: 8 }).behavior, 'deny', 'maxRadius 4')
     const r = grant('OwnerMc', { kind: 'area', radius: 4 }) as { behavior: string; updatedInput?: Record<string, unknown> }
     assert.equal(r.behavior, 'allow')

@@ -112,7 +112,7 @@ flowchart LR
 
 - Run the bot only where you have permission (your own server, or one whose rules allow bots), and give it **its own** Minecraft account.
 - It aims to move like the vanilla client and never tries to evade anti-cheat; pull requests that add evasion are declined. One known difference: right after it stops moving it sends one extra position packet, where the vanilla client would wait for its once-a-second update. Movement is tested with GrimAC on the maintainers' own servers; other anti-cheat plugins are untested.
-- Only the owner changes settings, budgets and models. A verified friend's "stop" is handled without a model: it cancels the running action, and in standalone mode the bot starts no new action until that turn has ended or a friend asks for something new. A guest's "stop" is only chat. In plugin mode the MCP server refuses action tools after a stop; whether the running model turn is also cut depends on the harness (see [Harness plugins](docs/plugins/README.md)).
+- Only the owner changes settings, budgets and models. Say **`stop`** (or `dur`) to stop the bot. A verified friend's "stop" is handled without a model: it cancels the running action, and in standalone mode the bot starts no new action until that turn has ended or a friend asks for something new. A guest's "stop" is only chat. In plugin mode the MCP server refuses action tools after a stop; whether the running model turn is also cut depends on the harness (see [Harness plugins](docs/plugins/README.md)).
 
 ## Contributing
 

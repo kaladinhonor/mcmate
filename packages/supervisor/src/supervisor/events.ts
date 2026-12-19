@@ -4,7 +4,8 @@ import { installSettings } from '../config.js'
 import { discordIdIleArkadas } from '../people.js'
 import { grantLimits, guestPolicy, permissionsOf, roleOf, type AccessRole } from '../access.js'
 import { isOlayiMetni, type YonlendirmeSonucu } from '../notifications.js'
-import { yerlerDisaAktar, yerlerDosyaAdi } from '../places.js'
+import { yerleriOku, yerlerDisaAktar, yerlerDosyaAdi } from '../places.js'
+import { grantPlaceIn, isGrantSentence, type GrantPlace } from '../grant-intent.js'
 import { ayniOlay, parseEvent, resolveChatIdentity, type BotEvent } from '../event-queue.js'
 import { cikisIstegiMi, durAdlari, durCevabi, durIstegiMi, sesDurumOzeti } from '../status.js'
 import { noteHumanRequest, setTurnBinding, turnAddEvent, turnBegin } from '../permissions.js'
@@ -38,7 +39,8 @@ export abstract class SupervisorEvents extends SupervisorBase {
   protected abstract isBildirildi(jobId: string, now?: number): void
 
   /** Görev 20 C22b: bu olay izin/eşya penceresi açar (olay kimliği → modele verilince tura yazılır). */
-  protected readonly pencereOlaylari = new Map<string, number>()
+  /** Window events by id: when, whether it is an explicit permission sentence (Görev 33 D01) and the place it named. */
+  protected readonly pencereOlaylari = new Map<string, { at: number; grant: boolean; place?: GrantPlace }>()
   /** Task 26 Y10: the last /health `caps` answer of the voice bridge (see bridgeCaps). */
   private kopruYetenekleri: { at: number; caps: ReadonlySet<string> } | undefined
 
@@ -94,8 +96,12 @@ export abstract class SupervisorEvents extends SupervisorBase {
     // Görev 20 C22b/C22c: pencereyi yalnız eylem isteği açar ("dur", "oyundan çık", sıradan selam açmaz) ve yalnız
     // Discord ses/yazı ya da sohbet kanalı. Görev 31: oyun içi hiçbir zaman açmaz (MCMATE_GAME_GRANT_WINDOW kaldırıldı).
     if (yetki('command') && this.pencereAcarMi(e, komut)) {
-      noteHumanRequest(e.user, e.receivedAt, { olayId: e.id, source: e.source })
-      this.pencereOlaylari.set(e.id, e.receivedAt)
+      // Görev 33 (D01): the grant request opens only with an explicit permission sentence (izinTalebiAcar); any other
+      // request still opens the item window (give_item) as before. A place from memory it names binds the grant.
+      const grant = isGrantSentence(komut) && izinTalebiAcar(e.source, komut, [this.botAdi, ...durAdlari()])
+      const place = grant ? this.adlanmisYer(komut) : undefined
+      noteHumanRequest(e.user, e.receivedAt, { olayId: e.id, source: e.source, grant, ...(place ? { place } : {}) })
+      this.pencereOlaylari.set(e.id, { at: e.receivedAt, grant, ...(place ? { place } : {}) })
       if (this.pencereOlaylari.size > 200) this.pencereOlaylari.delete(this.pencereOlaylari.keys().next().value!)
     }
     // Görev 7 B': danışman gözlemi (yalnız doğrulanmış arkadaş sayılır; misafir/etiketsiz oyun sohbeti tetiklemez).
@@ -166,6 +172,19 @@ export abstract class SupervisorEvents extends SupervisorBase {
     return e.text
   }
 
+  /** Görev 33 (D01): the place from the MCP's memory (AGENT_DB, read only) a grant sentence names, if any. */
+  protected adlanmisYer(komut: string): GrantPlace | undefined {
+    if (!this.cfg.mcp || !('profil' in this.cfg.mcp)) return undefined
+    const db = this.cfg.mcp.profil.env.AGENT_DB
+    if (!db) return undefined
+    try {
+      const p = grantPlaceIn(komut, yerleriOku(db) ?? [])
+      return p ? { name: p.name, x: p.x, y: p.y, z: p.z, dimension: p.dimension } : undefined
+    } catch {
+      return undefined
+    }
+  }
+
   /** C22b/C22c: bu doğrulanmış mesaj izin/eşya penceresi açar mı (kural: izinPenceresiAcar). */
   protected pencereAcarMi(e: BotEvent, komut: string): boolean {
     return izinPenceresiAcar(e.source, komut, [this.botAdi, ...durAdlari()])
@@ -215,7 +234,9 @@ export abstract class SupervisorEvents extends SupervisorBase {
       human: insan,
       perms: dogrulanmis ? permissionsOf(this.rolBul(e.user), e.user) : undefined,
       window: pencere !== undefined,
-      at: pencere ?? e.receivedAt,
+      grant: pencere?.grant === true,
+      ...(pencere?.place ? { place: pencere.place } : {}),
+      at: pencere?.at ?? e.receivedAt,
     })
     if (!insan || dogrulanmis) {
       this.guvenilirRecent.push(`${e.source}${e.user ? ' ' + e.user : ''}: ${e.text.slice(0, 80)}`)
@@ -619,6 +640,16 @@ export function istekDegilMi(metin: string, adlar: readonly string[] = []): bool
 export function izinPenceresiAcar(source: string, komut: string, adlar: readonly string[] = []): boolean {
   if (source !== 'discord_voice' && source !== 'discord_text' && source !== 'chat') return false
   return !selamMi(komut, adlar) && !durIstegiMi(komut, adlar) && !cikisIstegiMi(komut, adlar)
+}
+
+/**
+ * Görev 33 (D01): does this verified message open a grant_permission request? Only an explicit permission sentence
+ * (grant-intent.ts isGrantSentence: "sandığı kullanabilirsin", "izin veriyorum", "you can use the chest"), on the
+ * channels of izinPenceresiAcar, never a greeting, "stop" or "leave the game". Nothing is asked back. Twin of the MCP's
+ * opensGrantWindow (tools/test g31-yetki and g33-grant-intent contracts).
+ */
+export function izinTalebiAcar(source: string, komut: string, adlar: readonly string[] = []): boolean {
+  return isGrantSentence(komut) && izinPenceresiAcar(source, komut, adlar)
 }
 
 /** Görev 20 C22b: yalnız selam/teşekkür (eylem isteği değil). "evet"/"tamam" gibi onaylar selam SAYILMAZ. */

@@ -2,7 +2,7 @@
 
 # Google Colab (*experimental*)
 
-> **Snapshots on Drive are not encrypted.** The archives hold the Microsoft sign-in cache and subscription logins (tokens), the model transcripts, the memory and the notes as plain files. Anyone who can open the Drive folder can read them and sign in with the bot's accounts. Keep the folder private ([details](#state-folder-on-google-drive)).
+> **Snapshots on Drive are not encrypted.** The archives hold the Microsoft sign-in cache and subscription logins (tokens), the model transcripts, the memory and the notes as plain files. Anyone who can open the Drive folder can read them and sign in with the bot's accounts. Use only a personal, private Drive folder, or keep the state on your own device with [`mcmate colab remote`](#drive-colab-from-your-own-device) (no Drive needed). **Do not carry the sign-in cache** (the Microsoft login cache and the subscription logins, both hold tokens) **in a shared Drive folder or shared drive**: if a folder is shared, keep the cache out of the snapshots (`MCMATE_MS_CACHE_DIR`, `MCMATE_SECRETS_FILE`; see [What a snapshot contains](#what-a-snapshot-contains)) and log in again on each new runtime. Keep the folder private ([details](#state-folder-on-google-drive)).
 
 Colab mode runs mcmate in a Google Colab notebook. A Colab runtime is a Linux machine whose disk is deleted when the runtime ends, so mcmate works on the runtime's local disk and saves its state as archives (*snapshots*) to a state folder, normally on your Google Drive. The next run restores the newest valid snapshot and the bot carries on with its settings, memory, notes, spend ledger, Microsoft sign-in and saved player session.
 
@@ -157,6 +157,87 @@ With `SERVER_AUTH` set to `microsoft`, the first run prints a one-time code and 
 Press the cell's stop button once. The notebook sends SIGTERM to the `mcmate colab run` process, which passes it to the supervisor: the bot leaves the game, the supervisor ends and `colab run` writes the last snapshot. The notebook waits up to 300 seconds for this; a second press does not cut the wait. If the process still runs after 300 seconds, the notebook kills it and the last periodic snapshot stays the newest. Then the notebook flushes and unmounts Google Drive and prints `finished`. When Drive is mounted, wait for the `Google Drive flushed and unmounted` line before you close the page or end the runtime.
 
 When `MAX_HOURS` is reached, the bot stops the same way, last save included. Run the cell again for a new session. When the notebook's kernel ends, the bot's input closes and `--stdin-guard` stops it the same way.
+
+## Drive Colab from your own device
+
+`mcmate colab remote start|status|save|stop` runs the bot on a Colab machine that your own device opens with the Colab CLI. The bot's state (memory, notes, spend ledger, sessions, settings) stays on your device, in a normal state folder: by default `<install>/data/colab-remote`, or the folder from `--state-dir` or `MCMATE_COLAB_STATE_DIR`. You do not need Google Drive.
+
+### Compared with the notebook mode
+
+| | Notebook mode | From your own device |
+|---|---|---|
+| Runs from | the Colab notebook in your browser | `mcmate colab remote` on your device |
+| State kept in | a state folder, normally on Google Drive | a state folder on your device |
+| Google Drive needed | normally yes | no |
+| Keys | Colab Secrets (or `.env` in the state folder) | your device's environment or the install's `.env` |
+| What must stay up | the browser tab | the device, switched on and online |
+| Saves | every `SAVE_MIN` minutes, one full archive each | every `--interval`, only changed files travel |
+
+### Requirements
+
+- Python and the Colab CLI: `pip install google-colab-cli`.
+- Sign in once: `colab sessions` opens the browser sign-in.
+- Node.js on the device (the same as for mcmate itself).
+- A set-up mcmate install: settings made with `mcmate setup`, or `--answers FILE` on the first start.
+- The API keys that the settings need, in the environment or in the install's `.env`.
+
+### Commands
+
+```sh
+mcmate colab remote start --interval 5m
+mcmate colab remote start --high-mem --session NAME
+mcmate colab remote start --source git --repo URL --ref REF
+mcmate colab remote start --answers FILE --real --max-hours 8 --foreground --keep 3
+mcmate colab remote status
+mcmate colab remote save
+mcmate colab remote stop
+```
+
+`start` opens one standard CPU machine; a high-RAM machine only with `--high-mem` (needs Colab Pro). It then:
+
+1. uploads the code of this install (default, `--source package`) or clones the git repository (`--source git`);
+2. installs Node.js (the checksum is verified) and builds, which takes a few minutes;
+3. uploads the newest valid snapshot from the state folder;
+4. starts the bot on the machine in the background.
+
+After that a sync loop runs in the background on your device. Its log is `<state>/remote/sync.log`. With `--foreground` the loop stays in your terminal and Ctrl+C stops safely. `--session` names the Colab session (default `mcmate`). `status` shows the machine, the bot, the loop and the newest snapshot. `save` copies the state to your device now. `stop` stops the bot safely, makes the last copy, wipes the secrets on the machine and closes it.
+
+### How saving works
+
+- Saving is incremental. mcmate compares a checksum of every file, and only changed files travel.
+- Your device keeps a merged, complete copy. Every copy is a normal snapshot that restores and verifies on its own. The device keeps 3 generations (`--keep N` changes this).
+- When nothing changed, no copy is made.
+- The spend ledger and the notes are copied right after they change: the loop waits for them on the machine.
+- One copy runs at a time. A period that falls due during a copy is skipped and counted.
+- The default period is 5 minutes. Set it with `--interval`, for example `--interval 1m`; allowed are 30 seconds to 60 minutes.
+
+Numbers from one test run, as examples only: a copy with a few changed files was about 0.5 to 1 KB and took about 10 s from start to end, mostly Colab CLI round trips. A check with no change took about 4 to 7 s. The consistent SQLite copy took about 0.3 to 1.3 s and does not stop the bot.
+
+### Keys and privacy
+
+- Only the key names that the settings need are sent. They go in a file that is uploaded to the machine's RAM (`/dev/shm`). The machine deletes the file as soon as the bot has read it. Keys are never on a command line or in a log.
+- The Microsoft sign-in cache travels inside the snapshot, because it is part of the state.
+- On `stop` the machine wipes the secrets and the sign-in cache, and then it is deleted.
+- The state folder on your device holds tokens in plain files. Keep it private.
+
+### When something fails
+
+- The Colab CLI is missing or not signed in: mcmate says so and tells you what to run.
+- Your account has reached its limit of machines open at once: mcmate says so. It never stops or touches a machine it did not open. It only names its own session and never uses `--all`.
+- The connection is lost: the newest valid snapshot stays on your device, because a failed copy writes nothing. Colab CLI calls that lose their connection are retried.
+- A damaged snapshot follows the same `.hold` and fall-back rules as the notebook mode (see [Restore](#restore)).
+- No copy is taken while the machine is still restoring the uploaded snapshot. A copy that would drop the spend ledger (without a `.hold` file), or more than half of the files, is refused. Both protect against a half-restored machine.
+- The machine disappears: the loop stops and the last valid snapshot is kept.
+- A start that fails half way closes the machine it opened.
+
+### Limits of this mode
+
+- The device must stay on and online while the bot runs.
+- Every copy costs a few Colab CLI round trips. They take seconds each and are sometimes slow.
+- The first start uploads the newest snapshot. In the test it was about 8 MB, with the knowledge library.
+- Colab session limits still apply (about 12 hours), and compute units are used while the machine is open.
+- `--source git` works only with a published version that contains this mode.
+- You must run `stop` or close the machine in Colab. If the device is switched off, the machine keeps running until Colab ends it; the bot stops at `--max-hours`.
 
 ## Colab limits
 
