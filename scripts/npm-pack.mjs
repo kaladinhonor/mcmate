@@ -499,9 +499,10 @@ export function loadStoredLicences(dir = LICENCE_STORE_DIR) {
   const file = path.join(dir, 'index.json')
   if (!fs.existsSync(file)) return out
   for (const e of readJson(file).stored ?? []) {
-    const buf = fs.readFileSync(path.join(dir, `${e.name.replace('/', '_')}@${e.version}.txt`))
-    if (crypto.createHash('sha256').update(buf).digest('hex') !== e.sha256) throw new Error(`${e.name}@${e.version}: stored licence text does not match its sha256 in ${file}`)
-    out.set(`${e.name}@${e.version}`, { text: buf.toString('utf8'), source: e.source, kind: e.kind, sha256: e.sha256 })
+    // The sha256 is of the LF text: a Windows checkout (core.autocrlf) may turn the file into CRLF.
+    const text = fs.readFileSync(path.join(dir, `${e.name.replace('/', '_')}@${e.version}.txt`), 'utf8').replace(/\r\n/g, '\n')
+    if (crypto.createHash('sha256').update(text).digest('hex') !== e.sha256) throw new Error(`${e.name}@${e.version}: stored licence text does not match its sha256 in ${file}`)
+    out.set(`${e.name}@${e.version}`, { text, source: e.source, kind: e.kind, sha256: e.sha256 })
   }
   return out
 }
