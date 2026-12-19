@@ -57,6 +57,7 @@ npm kurulum sırasında bunları yazabilir. Hiçbiri mcmate'in bozuk olduğu anl
 - **`@discordjs/voice` 1.0.0-dev derlemesi için `npm warn deprecated` ("This version is deprecated").** mcmate, Discord ses kitaplığının bir geliştirme derlemesini sabitler. Kararlı 0.19.2 de DAVE'i (Discord'un uçtan uca ses şifrelemesi) destekler; ancak alma yolu henüz çözemediği kareleri Opus çözücüsüne verir ve oturumun eski sürüme düşmesini işlemez. Geliştirme derlemesi bu kareleri atar ve sürüm düşmesini işler; mcmate de konuşmayı dinler. discord.js, daha yeni bir derleme yayımlanır yayımlanmaz her geliştirme derlemesini kullanımdan kalkmış işaretler; bu yüzden bu uyarı beklenir. Derlemenin bozuk olduğu anlamına gelmez.
 - **`npm audit`**, mcmate'in kendi paketleri için bulgu vermemelidir. Aynı klasördeki başka paketleri anan bulgular o paketlere aittir. Bir mcmate kurulumunda `npm audit fix --force` komutunu asla çalıştırma: npm, eski bir yer tutucu sürüm olan mcmate 0.0.1'i kurarak "düzeltmeyi" önerebilir; bu bir sürüm düşürmedir.
 - **`npm notice New major version of npm available`** npm'in kendi bildirimidir. mcmate ile ilgisi yoktur.
+- **PowerShell: "npx.ps1 cannot be loaded because running scripts is disabled on this system"** (`npm` için de). Bu Windows'un varsayılan betik politikasıdır, mcmate ile ilgisi yoktur. PowerShell'de `npx.cmd mcmate` (ve `npm.cmd`) yaz ya da Komut İstemi'ni (cmd) kullan; orada `npx mcmate` olduğu gibi çalışır.
 
 ## Kaynaktan kurulum (geliştiriciler için)
 
@@ -75,27 +76,107 @@ npx mcmate setup
 
 ## Sihirbazı çalıştır
 
-Henüz ayar dosyası yokken komutsuz ilk `mcmate` (ya da `npx mcmate`) kurulumu önerir: "Kurulumu şimdi başlatayım mı? (E/h, Enter=evet)". Enter sihirbazı başlatır; `h` sonrası için komutu yazar (`npm i -g` ile kurulduysa `mcmate setup`, değilse `npx mcmate setup`). Ayar yokken `mcmate start` da aynı teklifi yapar; terminal yoksa (betik, hizmet) kurulum komutunu söyleyen bir hatayla durur. Ayar varsa ya da terminal yoksa yalnız `mcmate` eskisi gibi yardımı yazar. npm kurulumdan sonra kendisi bir şey yazmaz: npm kurulum betiklerinin çıktısını gizler, mcmate'in de bilerek kurulum betiği yoktur.
+Henüz ayar dosyası yokken komutsuz ilk `mcmate` (ya da `npx mcmate`) kurulumu önerir. Soru "Kurulumu şimdi başlatayım mı?" biçimindedir ve tek tuş ister: `e` ya da `h`, Enter evet demektir. Evet sihirbazı başlatır; hayır sonrası için komutu yazar (`npm i -g` ile kurulduysa `mcmate setup`, değilse `npx mcmate setup`). Ayar yokken `mcmate start` da aynı teklifi yapar; terminal yoksa (betik, hizmet) kurulum komutunu söyleyen bir hatayla durur. Ayar varsa ya da terminal yoksa yalnız `mcmate` eskisi gibi yardımı yazar. npm kurulumdan sonra kendisi bir şey yazmaz: npm kurulum betiklerinin çıktısını gizler, mcmate'in de bilerek kurulum betiği yoktur.
 
-`[Köşeli parantez]` içindeki değeri kabul etmek için Enter'a bas. Yapıştırdığın anahtarlar yazarken gizlenir ve hiçbir zaman yazdırılmaz.
+Sihirbaz 6 adımdır. Her adımın bir başlığı ("Adım 2/6: ...") ve ne işe yaradığını anlatan tek bir cümlesi vardır. Listelerden ok tuşları ve Enter ile seçersin. Evet/hayır sorusu tek tuş ister (`e` ya da `h`). Enter işaretli varsayılanı korur. Ctrl+C her an çıkar, "Kurulum iptal edildi. Hiçbir şey kaydedilmedi." der ve hiçbir şey yazmaz. Sihirbazın ekran kitaplığı yüklenemezse aynı sorularla düz satır sorularına döner.
+
+Aşağıdaki, Windows'ta Microsoft hesaplı ve uzak sunuculu kısa bir kurulumdur. Anthropic anahtarı sonra eklenmek üzere boş bırakıldı. "…" olan satırlar burada çıkarıldı.
+
+```text
+┌  mcmate setup
+│
+│  6 short steps. Use the arrow keys and Enter; Enter keeps the marked choice. Ctrl+C quits without
+│  saving anything.
+│
+…
+◇  Adım 2/6: Yapay zekâ sağlayıcısı
+│  Bot bir yapay zekâ modeliyle düşünür. Modelin nereden geleceğini seç; en iyi sonucu Anthropic
+│  anahtarı verir.
+│
+◇  Bot hangi yapay zekâyı kullansın?
+│  Anthropic (Claude) API anahtarı
+│
+●  Anthropic anahtarını buradan oluştur: https://console.anthropic.com/settings/keys
+│
+◇  Anthropic API anahtarını yapıştır (gizli; Enter = sonra kendim .env'e eklerim)
+│
+│
+●  Şimdilik anahtar yok. Sonra kurulumu yeniden çalıştır ya da .env dosyasına
+│  ANTHROPIC_API_KEY=anahtarın satırını ekle.
+│
+…
+◇  Adım 4/6: Minecraft sunucusu
+│  Botun oynayacağı yer. En kolay başlangıç bu bilgisayardaki bir sunucu.
+│
+◇  Sunucu nerede?
+│  İnternette ya da başka bir bilgisayarda
+│
+◇  Sunucu adresi (ör. play.example.net ya da play.example.net:25570)
+│  play.example.net
+│
+◇  Nasıl bir sunucu?
+│  Premium: bot kendi Microsoft hesabıyla girer
+│
+●  Bot için ayrı bir Microsoft hesabı kullan, asla kendi hesabını değil. Girişi Microsoft sayfasında
+│   kendin yaparsın; mcmate şifreyi hiç görmez.
+│
+◇  Botun play.example.net sunucusunda oynamasına izin var mı?
+│  Evet, sunucu sahibi botlara izin veriyor
+│
+…
+◇  Özet ───────────────────────────────────────────────────────────────────────────╮
+│  Dil                Türkçe                                                       │
+│  Yapay zekâ         Anthropic · sonra eklenecek (.env içinde ANTHROPIC_API_KEY)  │
+│  Oyuncu modeli      claude-haiku-5-5                                             │
+│  Danışman modeli    claude-sonnet-5-5                                            │
+│  Aylık sınır        Sınır yok                                                    │
+│  Sunucu             play.example.net:25565 · sürüm algılanır · Microsoft hesabı  │
+│  Bot izni           evet (kaydedildi)                                            │
+│  Bot adı            Mate                                                         │
+│  Sahip              Steve                                                        │
+├──────────────────────────────────────────────────────────────────────────────────╯
+◇  Bu ayarlar kaydedilsin mi?
+│  Evet
+│
+◆  Ayarlar <ayar klasörü>\config.json dosyasına kaydedildi.
+●  Gizli dosya <ayar klasörü>\.env (yalnız sahibi okuyabilir) artık şunları içeriyor:
+│  ANTHROPIC_API_KEY. Değerler asla yazdırılmaz; boş olanları orada doldur.
+●  Sıradaki: botun Microsoft hesabına `npx mcmate login --microsoft` ile giriş yap.
+…
+└  Bitti. Sıradaki: npx mcmate start (önce npx mcmate doctor ile kontrol edebilirsin).
+```
 
 ### Sorular
 
-1. **Dil**: `en` ya da `tr`, varsayılan `en`. Dil açıkça seçilmedikçe mcmate İngilizcedir: bu cevap (ayar dosyasındaki `language`), `--lang` ya da `MCMATE_LANG`. İşletim sisteminin dili kullanılmaz. Sihirbazın, komut satırının ve botun sohbet dilini belirler; ayrıca modelsiz "dur" cevabının, MCP sunucusunun oyun olayı metinlerinin ve süpervizörün modelsiz bildirimlerinin dilidir.
-2. **Sağlayıcılar**: listeden bir ya da birkaçını seç. Her API anahtarlı sağlayıcı için ortam değişkeninin *adını* (ör. `ANTHROPIC_API_KEY`) verirsin, istersen anahtarı yapıştırırsın. Abonelik girişleri risk uyarısıyla gösterilir ve `I understand` yazmanı ister.
-3. **Rol başına model**: *oyuncu* oyunda hareket eder, *danışman* büyük işleri planlar. Önbellekteki model listesinden seç, bir model kimliği yaz ya da `auto` bırak (önerilen model seçilir).
-4. **Saatlik bütçe**: saatte en çok model çağrısı (varsayılan 400) ve isteğe bağlı olarak saatte en çok USD (`budgets.player`). Sınırda bot saat penceresinin kalanında kendi başına hareket etmeyi bırakır; doğrulanmış arkadaşların istekleri sınırın 1,5 katına kadar yanıtlanır, sonra her şey bekler (bkz. [Bütçeler ve sınırlar](#bütçeler-ve-sınırlar)).
-5. **Sunucu**: adres, port, Minecraft sürümü (boş = bağlanırken algıla), hesap türü (`offline` ya da `microsoft`) ve offline modda botun kullanıcı adı.
-   - **Microsoft hesabı**: sihirbaz hemen giriş yapmayı önerir (bkz. [Microsoft girişi](#microsoft-girişi)).
-   - **Giriş eklentisi**: sunucu AuthMe ya da benzeri bir `/login` eklentisi kullanıyorsa botun şifresini tutacak ortam değişkeninin *adını* ver (varsayılan `MCMATE_LOGIN_PASSWORD`). Sihirbaz şifreyi asla sormaz; doldurman için `.env` dosyasına boş bir satır ekler. mcmate bu ayarı henüz uygulamıyor: MCP sunucusu giriş şifresini yalnız profilindeki `SERVER_LOGIN_PASSWORD_FILE` ile adı verilen dosyadan okur (bkz. [Henüz uygulanmayan ayarlar](#henüz-uygulanmayan-ayarlar)).
-   - **Sahibin izni**: kendi makinende olmayan bir sunucu için, orada bot çalıştırmak üzere sunucu sahibinin iznine sahip olduğunu onaylamak için sunucu adresini yeniden yaz. Onay zaman damgasıyla kaydedilir (`server.ownerPermission`). Onay yoksa `mcmate doctor` uyarır, `mcmate doctor --real` hata bildirir.
-6. **Bot adı**: botun seslenildiği ad.
-7. **Sahip ve arkadaşlar**: senin Minecraft adın (bot bu hesapla asla bağlanmaz) ve arkadaşlarının adları; isteğe bağlı görünen ad ve Discord kullanıcı kimliği.
-8. **Discord** (isteğe bağlı): bot token'ının değişken adı, token'ın kendisi (gizli) ve sunucu ile kanal kimlikleri.
-9. **Ses** (isteğe bağlı): ses dili, konuşmadan yazıya modeli ve yazıdan konuşmaya motoru.
-10. **Boşta oyun** (varsayılan evet, Enter ile geçilir): `autonomy.enabled`, kimse bir şey istemediğinde bot kendi başına oynar. Kapalıyken bot yalnız mesajlara ve oyun olaylarına tepki verir; sunucuda yalnızken bekler. Boşta oyun daha çok model çağrısı demektir; saatlik bütçe yine geçerlidir. Kapatmak için: `mcmate config set autonomy.enabled false` ya da cevap dosyasında `"autonomy": false`.
+1. **Dil**: English (varsayılan) ya da Türkçe. Dil açıkça seçilmedikçe mcmate İngilizcedir: bu cevap (ayar dosyasındaki `language`), `--lang` ya da `MCMATE_LANG`. İşletim sisteminin dili kullanılmaz. Sihirbazın, komut satırının ve botun sohbet dilini belirler; ayrıca modelsiz "dur" cevabının, MCP sunucusunun oyun olayı metinlerinin ve süpervizörün modelsiz bildirimlerinin dilidir.
+2. **Yapay zekâ sağlayıcısı**: Anthropic API anahtarı önerilen olarak işaretlidir. Listede ayrıca OpenAI, Gemini, OpenRouter, bu bilgisayardaki Ollama, aylık kodlama planı, zaten kullandığın bir yapay zekâ aracı (deneysel), abonelik girişi (deneysel; risk uyarısı gösterir ve `I understand` yazmanı ister) ve OpenAI uyumlu herhangi bir sunucu vardır (bkz. [Sağlayıcılar ve modeller](providers.tr.md)).
+   - **Anahtarın.** Sihirbaz anahtarın kendisini ister ve gizler: yazdığın ya da yapıştırdığın her karakter için tek bir maske karakteri görürsün. Anahtar, kurulumun `.env` dosyasında standart değişken adıyla (örneğin `ANTHROPIC_API_KEY`) saklanır ve bir daha gösterilmez.
+   - **Ücretsiz denetim.** Anahtar, sağlayıcının model listesi üzerinden denetlenir. Bu bir model çağrısı değildir ve para tutmaz. Sağlayıcı anahtarı reddederse yeniden yapıştırabilir, yine de saklayabilir ya da geçebilirsin. İnternet yoksa anahtar yine de kaydedilir ve `mcmate doctor` onu sonra denetler.
+   - **Yanlış metin.** Anahtarın yerine sağlayıcı sitesindeki anahtarın *adını* yazarsan açık bir mesaj alırsın.
+3. **Modeller**: *oyuncu* (oyunda hareket eder, sık çağrılır) ve *danışman* (büyük işleri planlar) için birer liste. Önerilen model işaretlidir ve tek satırlık bir not maliyeti söyler. "Başka bir model" bir model adı yazmana izin verir. Ücretli API anahtarında sihirbaz ayrıca **aylık harcama sınırı** sorar: Sınır yok, 10 $, 25 $, 50 $, 100 $ ya da Başka tutar. Sınıra gelince bot durur (bkz. [Bütçeler ve sınırlar](#bütçeler-ve-sınırlar)).
+4. **Minecraft sunucusu**: bu bilgisayar (bir portla) ya da bir adres. Sürüm bot bağlanırken algılanır ya da kendin yazarsın. Sonra hesap türü:
+   - **Premium (Microsoft hesabı)**: sihirbaz kaydettikten hemen sonra giriş yapmayı ve tarayıcıyı açmayı önerir. Kod bağlantısı bunu destekleyen terminallerde tıklanabilir (bkz. [Microsoft girişi](#microsoft-girişi)).
+   - **Çevrimdışı (offline)**: hesap gerekmez. Sihirbaz botun adını ve sunucuda şifre eklentisi (`/register`, `/login`) olup olmadığını sorar. Varsa aşağıdaki "Giriş eklentisi" maddesine bak.
+   - **Giriş eklentisi**: sihirbaz şifreyi asla sormaz. Doldurman için `.env` dosyasına boş bir satır ekler. mcmate bu ayarı henüz uygulamıyor: MCP sunucusu giriş şifresini yalnız profilindeki `SERVER_LOGIN_PASSWORD_FILE` ile adı verilen dosyadan okur (bkz. [Henüz uygulanmayan ayarlar](#henüz-uygulanmayan-ayarlar)).
+   - **Sahibin izni**: kendi makinende olmayan bir sunucu için sihirbaz sunucu sahibinin botlara izin verip vermediğini sorar. Evet zaman damgasıyla kaydedilir (`server.ownerPermission`); böylece `mcmate start` o sunucu için `--real` istemez. Hayır, botun o sunucuya girmeyeceği anlamına gelir.
+5. **Sen ve bot**: Minecraft adın (bot bu hesapla asla bağlanmaz), rolleriyle arkadaşların ve kimse bota iş vermediğinde botun ne yapacağı: kendi başına oynar (önerilen, `autonomy.enabled`) ya da mesaj bekler. Kendi başına oynamak daha çok model çağrısı demektir; sınırlar yine geçerlidir. Sonradan kapatmak için: `mcmate config set autonomy.enabled false` ya da cevap dosyasında `"autonomy": false`.
+6. **Ekstralar** (hepsi isteğe bağlı):
+   - **Discord botu**: bot token'ını yapıştırırsın (gizli). Sunucu ve kanal kimlikleri, tek satırlık bir "kimlik nasıl kopyalanır" yardımıyla gelir.
+   - **Ses**: ses dilini listeden seçersin. Yerel ses parçaları eksikse sihirbaz, kaydettikten sonra `seda-v0.2` konuşma modelini (yaklaşık 67 MB, CC BY-SA 4.0, boyut ve SHA-256 denetlenir) indirmeyi ve Python konuşma çıkışı ortamını kurmayı önerir. İstersen sonra `mcmate voice install` ile yaparsın.
+   - **Gelişmiş ayarlar**: anahtarlar, Discord ve giriş şifresi için ortam değişkeni adları, harness komutu, saatlik çağrı ve USD sınırları, günlük USD sınırı ve danışman için başka bir sağlayıcı yalnız burada bulunur. Buradaki bir ad alanına anahtar yapıştırırsan maskelenir ve sihirbaz onu anahtar olarak kaydetmeyi önerir. Eski saatlik bütçe soruları artık ana akışta yok.
 
-Sonunda sihirbaz sıradaki adımları söyler: `mcmate doctor`, sonra `mcmate start`. Microsoft hesabıyla sihirbazda giriş yapmadıysan botu bir kez `mcmate login --microsoft` ile giriş yaptır.
+Sonunda sihirbaz, anahtarın maskelendiği bir özet kutusu gösterir ve "Bu ayarlar kaydedilsin mi?" diye sorar. Kaydettikten sonra yazdığı dosyaları listeler, indirmeleri çalıştırır (bkz. aşağıdaki İndirilecekler bölümü), sesi seçtiysen ses indirmesini önerir ve son bir satır yazar: "Bitti. Sıradaki: npx mcmate start (önce npx mcmate doctor ile kontrol edebilirsin)." (global kurulumdan sonra `mcmate start` ve `mcmate doctor`). Microsoft hesabıyla sihirbazda giriş yapmadıysan botu bir kez `mcmate login --microsoft` ile giriş yaptır.
+
+`mcmate doctor` artık daha sadedir. Aylık sınırın olmaması uyarı değil, bilgi satırıdır ve her mesaj ne yapacağını söyler.
+
+### Ses kurulumu
+
+```sh
+npx mcmate voice install          # önce sorar
+npx mcmate voice install --yes    # soru yok; betikler ve terminalsiz çalıştırma için
+```
+
+`mcmate voice install` yerel sesin hâlâ eksik parçalarını indirir ve kurar: `seda-v0.2` konuşma modeli ve Python konuşma çıkışı ortamı. Ses ayarlarında açık değilse ya da eksik bir şey yoksa bunu söyler. Bkz. [Yerel ses ön koşulları](#yerel-ses-ön-koşulları).
 
 ### Microsoft girişi
 
@@ -103,7 +184,7 @@ Sonunda sihirbaz sıradaki adımları söyler: `mcmate doctor`, sonra `mcmate st
 npx mcmate login --microsoft
 ```
 
-mcmate tek seferlik bir kod ve bir Microsoft adresi gösterir. Adresi aç, kodu gir ve botun Microsoft hesabıyla girişi kendin yap; şifre mcmate'ten hiç geçmez. Token'lar `data/ms-cache/` içinde önbelleğe alınır (`server.microsoftLogin.cacheDir` ya da `MCMATE_MS_CACHE_DIR` ile değiştirilebilir) ve kendiliğinden yenilenir; kod yalnız bir kez gerekir. Göreli bir önbellek klasörü kurulum klasörüne görelidir. Microsoft hesabında önbellek dosyalarını `server.username` adlandırır; onu değiştirmek yeni bir giriş ister. Botun oyun içi adı `data/minecraft-name.txt` dosyasına yazılır. mcmate resmî Minecraft Java istemcisi olarak giriş yapar; bu istemci Xbox title doğrulaması kullanmadığı için doğrulama kapalıdır.
+mcmate tek seferlik kodu zaten içeren doğrudan bir giriş bağlantısı gösterir (bağlantıyı destekleyen terminallerde tıklanabilir; kurulumda tarayıcıyı açmayı da teklif eder); sayfa sorarsa diye kodu ve Microsoft adresini ayrıca yazar. Botun Microsoft hesabıyla girişi kendin yap; şifre mcmate'ten hiç geçmez. Token'lar `data/ms-cache/` içinde önbelleğe alınır (`server.microsoftLogin.cacheDir` ya da `MCMATE_MS_CACHE_DIR` ile değiştirilebilir) ve kendiliğinden yenilenir; kod yalnız bir kez gerekir. Göreli bir önbellek klasörü kurulum klasörüne görelidir. Microsoft hesabında önbellek dosyalarını `server.username` adlandırır; onu değiştirmek yeni bir giriş ister. Botun oyun içi adı `data/minecraft-name.txt` dosyasına yazılır. mcmate resmî Minecraft Java istemcisi olarak giriş yapar; bu istemci Xbox title doğrulaması kullanmadığı için doğrulama kapalıdır.
 
 ### Etkileşimsiz kurulum
 
@@ -147,7 +228,7 @@ Giriş eklentili, Microsoft hesaplı ve sahibinin izni olan bir sunucu için `se
 npx mcmate setup --answers answers.json
 ```
 
-Var olan ayar dosyası `--force` vermezsen korunur. Cevap dosyasındaki abonelik girişi ön ayarı ayrıca `"acceptRisk": "I understand"` ister. Anahtarları cevap dosyasına koyma; `.env`'e ekle.
+Cevap dosyası eskisiyle aynı biçimde kalır, yani eski dosyalar çalışmaya devam eder. Var olan ayar dosyası `--force` vermezsen korunur. Cevap dosyasındaki abonelik girişi ön ayarı ayrıca `"acceptRisk": "I understand"` ister. Anahtarları cevap dosyasına koyma; `.env`'e ekle.
 
 ### İndirilecekler
 
@@ -158,7 +239,7 @@ Kurulum sonunda (sihirbazda da `--answers` ile de) indirilecekler listesini yaza
   - Minecraft bilgi paketi (oyun verisi + ~200 wiki sayfası), yaklaşık 1-3 dakika. Atlamak için: --skip-knowledge
 ```
 
-Bilgi paketi, sunucunun Minecraft sürümüne ait oyun verisi ve minecraft.wiki'nin temel sayfalarıdır; botun `minecraft_lookup` aracı için senin bilgisayarında `data/knowledge/` içinde saklanır. `npx mcmate setup --skip-knowledge` onu atlar; `npx mcmate knowledge update` sonra indirir. Başarısız bir indirme bildirilir ve kurulumu başarısız yapmaz. Bkz. [Minecraft bilgi kütüphanesi](knowledge.tr.md).
+Bilgi paketi, sunucunun Minecraft sürümüne ait oyun verisi ve minecraft.wiki'nin temel sayfalarıdır; botun `minecraft_lookup` aracı için senin bilgisayarında `data/knowledge/` içinde saklanır. `npx mcmate setup --skip-knowledge` onu atlar; `npx mcmate knowledge update` sonra indirir. Başarısız bir indirme bildirilir ve kurulumu başarısız yapmaz. Sihirbaz ilerlemeyi gösterir: yüzde, megabayt, hız ve kalan süre. Bkz. [Minecraft bilgi kütüphanesi](knowledge.tr.md). Yerel sesi seçtiysen ve parçalar eksikse sihirbaz ses indirmesini de önerir (bkz. [Ses kurulumu](#ses-kurulumu)).
 
 ## Ayarlar nerede saklanır
 
@@ -221,7 +302,7 @@ npx mcmate logs --follow      # yeni satırları yazdırmaya devam et (durdurmak
 npx mcmate stop               # yalnız mcmate'in başlattıklarını durdurur
 ```
 
-- `doctor` hiçbir şeyi değiştirmez. Her sağlayıcı anahtarının değişkeninin ayarlı olduğunu denetler, değeri asla yazdırmaz. Bozuk ya da okunamayan harcama defteri (`data/spend-ledger.json`) hatadır: dosyayı onar ya da başka yere taşı (toplamlar o zaman, okunabiliyorsa `data/spend-ledger.json.bak` kopyasından sürer; sıfırdan başlamak için iki dosyayı da sil). `--quick` paket yaması denetimini atlar; `--real` uzak sunucu için sahibin iznini de şart koşar. `start` önce aynı denetimleri çalıştırır ve hata varsa `--force` vermedikçe başlamaz.
+- `doctor` hiçbir şeyi değiştirmez. Her sağlayıcı anahtarının değişkeninin ayarlı olduğunu denetler, değeri asla yazdırmaz. Bozuk ya da okunamayan harcama defteri (`data/spend-ledger.json`) hatadır: dosyayı onar ya da başka yere taşı (toplamlar o zaman, okunabiliyorsa `data/spend-ledger.json.bak` kopyasından sürer; sıfırdan başlamak için iki dosyayı da sil). `--quick` paket yaması denetimini atlar; `--real` uzak sunucu için sahibin iznini de şart koşar. Sihirbaz o sunucu için sahibin iznini kaydettiyse `mcmate start` `--real` istemez. `start` önce aynı denetimleri çalıştırır ve hata varsa `--force` vermedikçe başlamaz.
 - `doctor` ayrıca mcmate'in nasıl kurulduğunu (tür, kod klasörü ve ayar klasörü), daha yeni bir sürüm olup olmadığını ve isteğe bağlı yerel ses modüllerinin yüklenip yüklenmediğini gösterir. Yüklenemeyen modül, onu düzelten komutla birlikte bildirilir; ses ayarlı değilse henüz eksik olan bir şey yoktur.
 - `start` süreci `.runtime/mcmate-processes.json` dosyasına kaydeder. `stop` süpervizörden düzgün kapanmasını ister, gerekirse süreç ağacını durdurur; ama önce kayıtlı sürecin hâlâ bizim olduğunu denetler (aynı süreç kimliği, aynı program, aynı betik). Artık başka bir programa ait olan süreç kimliğine asla dokunulmaz. `stop`, süreç ağacını durdurmadan önce güvenli çıkışı, oturum özetini ve oturum sonu kancasını bekler (en az 150 saniye; `MCMATE_STOP_GRACE_SEC` başka bir süre verir); bu bekleme sırasında verilen ikinci `stop` beklemeyi kısaltmaz.
 - Bu terminaldeki `start`, bir kanal ayarlıysa ses köprüsünü de başlatır ve süpervizör çıkınca o köprüyü yeniden durdurur. `--detach` ile ya da servis olarak çalışırken köprü `mcmate stop` ile durur; uğruna başlatıldığı süpervizör süreci yok olunca kendini de kapatır (`MCMATE_BRIDGE_OWNER_WATCH=0` bunu kapatır).
@@ -248,7 +329,7 @@ Google Cloud yazıdan konuşmaya çağrısı anahtarı `x-goog-api-key` başlı�
 
 ## Yerel ses ön koşulları
 
-Ses isteğe bağlıdır. Yazı kanalları (Discord yazı, Telegram, web paneli) bunların hiçbirini gerektirmez. Model dosyaları depoda ya da indirilen pakette yoktur; onları kendin kurar ve lisans koşullarına uyarsın ([THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md), F bölümü; İngilizce).
+Ses isteğe bağlıdır. Yazı kanalları (Discord yazı, Telegram, web paneli) bunların hiçbirini gerektirmez. Model dosyaları depoda ya da indirilen pakette yoktur; onları `mcmate voice install` (ya da sihirbaz, kaydettikten hemen sonra) indirir ve Python ortamını kurar; lisans koşullarına uyarsın ([THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md), F bölümü; İngilizce).
 
 | Parça | Nereye konur | Ne gerekir |
 |---|---|---|

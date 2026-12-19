@@ -1,5 +1,5 @@
-// `mcmate setup` wizard (TASARIM §4, §19, §20). node:readline only, no dependencies.
-// Interactive mode asks the questions and builds an answers object; `--answers file.json` supplies the same object
+// `mcmate setup` (TASARIM §4, §19, §20). Görev 39: the interactive wizard lives in wizard.mjs (six steps, lists, masked
+// keys; UI in ui.mjs). Interactive mode asks the questions and builds an answers object; `--answers file.json` supplies the same object
 // directly (tests and scripted installs). Both paths go through buildConfig(), which validates and produces:
 //   config.json  version 1, English keys, env var NAMES only (never a key)
 //   .env         secret values, mode 600, never printed
@@ -8,16 +8,16 @@ import fs from 'node:fs'
 import path from 'node:path'
 import readline from 'node:readline/promises'
 import { Writable } from 'node:stream'
-import { ENV_NAME, GATEWAY_PLAYER_ADAPTERS, HARNESS_CHOICES, PROVIDER_PRESETS, RISK_PHRASE, findPreset, providerEntry, riskAccepted } from './providers.mjs'
+import { ENV_NAME, GATEWAY_PLAYER_ADAPTERS, RISK_PHRASE, findPreset, providerEntry, riskAccepted } from './providers.mjs'
 import { isLoopbackHostName } from './mcp-launch.mjs'
 import { ENV_FILE_NAME, ensureRoot, loadSchema, readConfig, writeConfig, writeEnvSecrets } from './config-store.mjs'
 import { VOICE_MIN_NODE, versionAtLeast, voiceChecks, voiceWanted } from './doctor.mjs'
 
 export const SETUP_ROLES = Object.freeze(['player', 'advisor'])
-const MC_NAME = /^[A-Za-z0-9_]{3,16}$/
-const DISCORD_ID = /^\d{15,22}$/
+export const MC_NAME = /^[A-Za-z0-9_]{3,16}$/
+export const DISCORD_ID = /^\d{15,22}$/
 const LANG = /^[a-z]{2,3}(-[A-Za-z]{2,4})?$/
-const BASE_URL = /^https?:\/\/\S+$/
+export const BASE_URL = /^https?:\/\/\S+$/
 /** Chat identities (= supervisor settings schema PersonSchema.identities): channel id -> user id, exact match. */
 const IDENTITY_CHANNEL = /^[a-z][a-z0-9_-]{1,23}$/
 const IDENTITY_VALUE = /^\S{1,128}$/
@@ -26,6 +26,11 @@ export { GATEWAY_PLAYER_ADAPTERS }
 /** Default env var NAME for the login-plugin (AuthMe) password. */
 export const DEFAULT_LOGIN_PASSWORD_ENV = 'MCMATE_LOGIN_PASSWORD'
 export const DEFAULT_MAX_CALLS_PER_HOUR = 400
+/**
+ * Görev 39: the login-plugin password typed in the wizard (masked) travels under this symbol key, so it goes to .env but
+ * never into an answers file (JSON drops symbol keys) and an answers file cannot carry one (as before).
+ */
+export const LOGIN_PASSWORD = Symbol('loginPassword')
 /** Loopback hosts need no owner-permission confirmation (the user's own machine). Same rule as mcp-launch / supervisor
  * settings/connection.ts isLoopbackHost; an unset host is not assumed to be loopback here. */
 export const isLoopback = (h) => h != null && isLoopbackHostName(h)
@@ -138,8 +143,8 @@ export function buildConfig(answers, { now = () => new Date() } = {}) {
     if (!MC_NAME.test(str(s.username))) throw new SetupError('mcName', { value: str(s.username) })
     server.username = str(s.username)
   }
-  // Login plugin (AuthMe and similar): only the NAME of the env var that holds the bot's password; the password
-  // itself never enters the config, the answers or the wizard (an empty `NAME=` line is added to .env to fill in).
+  // Login plugin (AuthMe and similar): the config holds only the NAME of the env var with the bot's password. The
+  // password goes to .env (wizard, masked) or an empty `NAME=` line is added there to fill in.
   const lp = s.loginPlugin
   if (isObj(lp) ? lp.enabled !== false : lp === true) {
     const passwordEnv = str(isObj(lp) ? lp.passwordEnv : '') || DEFAULT_LOGIN_PASSWORD_ENV
@@ -147,7 +152,9 @@ export function buildConfig(answers, { now = () => new Date() } = {}) {
     const kind = str(isObj(lp) ? lp.kind : '') || 'authme'
     if (!['authme', 'other'].includes(kind)) throw new SetupError('loginPluginKind', { value: kind })
     server.loginPlugin = { kind, passwordEnv }
-    if (!(passwordEnv in secrets)) secrets[passwordEnv] = undefined
+    // Görev 39: the wizard may ask the password (masked); like a key it goes only to .env, never to the settings.
+    const pw = isObj(lp) && typeof lp[LOGIN_PASSWORD] === 'string' && lp[LOGIN_PASSWORD].trim() ? lp[LOGIN_PASSWORD].trim() : undefined
+    if (!(passwordEnv in secrets) || pw !== undefined) secrets[passwordEnv] = pw
   }
   // Server owner's permission to run a bot: recorded with a timestamp. `true`, or the host name typed again.
   const perm = s.ownerPermission
@@ -354,284 +361,8 @@ export function createPrompter({ input = process.stdin, output = process.stdout 
   }
 }
 
-const YES = /^(y|yes|e|evet)$/i
-
-/** Interactive wizard; returns an answers object for writeSetup(). `makeT(lang)` returns a translator. */
-export async function askAnswers({ prompter: p, makeT, initialLanguage = 'en', root, voiceEnv = {} }) {
-  let t = makeT(initialLanguage)
-  const yesNo = async (q, def = false) => {
-    const a = await p.ask(`${q} (${t('setup.yesNo')})`, def ? t('setup.yes') : t('setup.no'))
-    return YES.test(a) || a.toLowerCase() === t('setup.yes').toLowerCase()
-  }
-  const answers = {}
-
-  p.say(t('setup.welcome'))
-  // 1. Language
-  for (;;) {
-    const l = (await p.ask(t('setup.ask.language'), initialLanguage)).toLowerCase()
-    if (['en', 'tr'].includes(l)) { answers.language = l; break }
-    p.say(t('setup.invalidChoice'))
-  }
-  t = makeT(answers.language)
-
-  // 2. How the player runs: API key / local model / installed harness (Görev 15 EK 1)
-  p.say(`\n${t('setup.section.playerMode')}`)
-  const modes = ['api-key', 'local', 'harness']
-  modes.forEach((m, i) => p.say(`  ${i + 1}. ${t(`setup.playerMode.${m}`)}`))
-  let mode
-  for (;;) {
-    const a = (await p.ask(t('setup.ask.playerMode'), '1')).toLowerCase()
-    mode = /^\d+$/.test(a) ? modes[Number(a) - 1] : modes.find((m) => m === a)
-    if (mode) break
-    p.say(t('setup.invalidChoice'))
-  }
-  answers.playerMode = mode
-  p.say(t('setup.deepseekHint'))
-  answers.providers = []
-  // A45-1: free-text answers are checked where they are asked (same rules as buildConfig), not only at the end.
-  const askBaseUrl = async (id, def) => {
-    for (;;) {
-      const u = await p.ask(t('setup.ask.baseUrl', { id }), def)
-      if (BASE_URL.test(u)) return u
-      p.say(t('setup.error.baseUrl', { value: u }))
-    }
-  }
-  if (mode === 'local') answers.providers.push({ preset: 'ollama', baseUrl: await askBaseUrl('ollama', findPreset('ollama').baseUrl) })
-  if (mode === 'harness') {
-    const names = Object.keys(HARNESS_CHOICES)
-    names.forEach((n, i) => p.say(`  ${i + 1}. ${t(`setup.harness.${n}`)}`))
-    let h
-    for (;;) {
-      const a = (await p.ask(t('setup.ask.harness'), '1')).toLowerCase()
-      h = /^\d+$/.test(a) ? names[Number(a) - 1] : names.find((n) => n === a)
-      if (h) break
-      p.say(t('setup.invalidChoice'))
-    }
-    const pr = findPreset(HARNESS_CHOICES[h])
-    if (pr.subscriptionLogin) {
-      p.say(`\n${t('setup.subscription.warning')}`)
-      const typed = await p.ask(t('setup.subscription.confirm', { phrase: RISK_PHRASE }))
-      if (riskAccepted(typed)) {
-        answers.providers.push({ preset: pr.id, acceptRisk: RISK_PHRASE })
-        p.say(t(`setup.login.${pr.loginHint}`))
-      } else p.say(t('setup.subscription.skipped', { id: pr.id }))
-    } else {
-      p.say(t(`setup.harness.${h}.login`))
-      const command = await p.ask(t('setup.ask.harnessCommand', { id: pr.id }), pr.command)
-      answers.providers.push({ preset: pr.id, ...(command && command !== pr.command ? { command } : {}) })
-    }
-  }
-
-  // 3. Providers (API keys; also extra providers for the advisor in local/harness mode)
-  p.say(`\n${t('setup.section.providers')}`)
-  PROVIDER_PRESETS.forEach((pr, i) => p.say(`  ${String(i + 1).padStart(2)}. ${pr.id.padEnd(22)} ${t(`provider.${pr.id}`)}`))
-  let askMore = !answers.providers.length || (await yesNo(t('setup.ask.moreProviders')))
-  while (askMore) {
-    askMore = false
-    const pick = await p.ask(t('setup.ask.providers'), '1')
-    const chosen = []
-    for (const tok of pick.split(/[\s,]+/).filter(Boolean)) {
-      const pr = /^\d+$/.test(tok) ? PROVIDER_PRESETS[Number(tok) - 1] : findPreset(tok)
-      if (!pr) { p.say(t('setup.unknownProvider', { id: tok })); chosen.length = 0; break }
-      if (!chosen.includes(pr)) chosen.push(pr)
-    }
-    for (const pr of chosen) {
-      const entry = { preset: pr.id }
-      if (pr.subscriptionLogin) {
-        p.say(`\n${t('setup.subscription.warning')}`)
-        const typed = await p.ask(t('setup.subscription.confirm', { phrase: RISK_PHRASE }))
-        if (!riskAccepted(typed)) { p.say(t('setup.subscription.skipped', { id: pr.id })); continue }
-        entry.acceptRisk = RISK_PHRASE
-        p.say(t(`setup.login.${pr.loginHint}`))
-        answers.providers.push(entry)
-        continue
-      }
-      if (pr.keyPage) p.say(t('setup.keyPage', { id: pr.id, url: pr.keyPage }))
-      if (pr.needsBaseUrl || pr.baseUrl) entry.baseUrl = await askBaseUrl(pr.id, pr.baseUrl ?? '')
-      if (!pr.noKey) {
-        for (;;) {
-          entry.apiKeyEnv = await p.ask(t('setup.ask.apiKeyEnv', { id: pr.id }), pr.apiKeyEnv)
-          if (ENV_NAME.test(entry.apiKeyEnv)) break
-          p.say(t('setup.error.envName', { value: entry.apiKeyEnv }))
-        }
-        const key = await p.secret(t('setup.ask.apiKey', { env: entry.apiKeyEnv }))
-        if (key) entry.apiKey = key
-      }
-      answers.providers.push(entry)
-    }
-    if (!answers.providers.length) {
-      p.say(t('setup.error.noProviders'))
-      askMore = true
-    }
-  }
-
-  // 3. Model per role
-  p.say(`\n${t('setup.section.roles')}`)
-  const ids = answers.providers.map((e) => e.id ?? e.preset)
-  answers.roles = {}
-  for (const role of SETUP_ROLES) {
-    let provider
-    for (;;) {
-      provider = await p.ask(t('setup.ask.roleProvider', { role: t(`role.${role}`), list: ids.join(', ') }), ids[0])
-      if (ids.includes(provider)) break
-      p.say(t('setup.invalidChoice'))
-    }
-    const models = cachedModels(root, provider)
-    const pe = answers.providers.find((e) => (e.id ?? e.preset) === provider)
-    const pr = findPreset(pe?.preset ?? provider)
-    // Harness players need a concrete model id in the harness's own notation (e.g. opencode/big-pickle);
-    // a gateway player (C05: openai-compatible, chatgpt-login, copilot-login) needs a concrete model name too.
-    const gateway = role === 'player' && !pr?.harness && GATEWAY_PLAYER_ADAPTERS.includes(pr?.adapter)
-    const concrete = Boolean(pr?.harness) || gateway
-    const def = pr?.harness ? (pr.defaultModel ?? '') : gateway ? (models[0] ?? '') : 'auto'
-    let model
-    const shown = models.slice(0, 20)
-    if (shown.length) shown.forEach((m, i) => p.say(`  ${String(i + 1).padStart(2)}. ${m}`))
-    else p.say(t(pr?.harness ? 'setup.harnessModelHint' : gateway ? 'setup.gatewayModelHint' : 'setup.noCatalog', { id: provider }))
-    for (;;) {
-      const a = await p.ask(t(shown.length ? 'setup.ask.modelFromList' : 'setup.ask.model', { role: t(`role.${role}`) }), def)
-      model = /^\d+$/.test(a) && shown[Number(a) - 1] ? shown[Number(a) - 1] : a
-      if (!concrete || (model && model !== 'auto')) break
-      p.say(t(pr?.harness ? 'setup.error.harnessModel' : 'setup.error.gatewayModel', { role, id: provider }))
-    }
-    answers.roles[role] = { provider, model }
-    // EK 1 example: player effort medium, advisor the same model with high effort.
-    if (pr?.harness) answers.roles[role].effort = role === 'advisor' ? 'high' : 'medium'
-  }
-
-  // 4. Hourly budget (budgets.player)
-  p.say(`\n${t('setup.section.budget')}`)
-  answers.budget = {}
-  for (;;) {
-    const a = await p.ask(t('setup.ask.budgetCalls'), String(DEFAULT_MAX_CALLS_PER_HOUR))
-    if (/^\d+$/.test(a) && Number(a) >= 1) { answers.budget.maxCallsPerHour = Number(a); break }
-    p.say(t('setup.error.budgetCalls', { value: a }))
-  }
-  for (;;) {
-    const a = await p.ask(t('setup.ask.budgetUsd'), '')
-    if (!a) break
-    if (Number.isFinite(Number(a)) && Number(a) > 0) { answers.budget.maxUsdPerHour = Number(a); break }
-    p.say(t('setup.error.budgetUsd', { value: a }))
-  }
-
-  // 5. Server
-  p.say(`\n${t('setup.section.server')}`)
-  answers.server = {}
-  answers.server.host = await p.ask(t('setup.ask.host'), '127.0.0.1')
-  for (;;) {
-    const port = await p.ask(t('setup.ask.port'), '25565')
-    if (/^\d+$/.test(port) && Number(port) >= 1 && Number(port) <= 65535) { answers.server.port = Number(port); break }
-    p.say(t('setup.error.port', { value: port }))
-  }
-  answers.server.version = await p.ask(t('setup.ask.version'), '')
-  for (;;) {
-    const a = await p.ask(t('setup.ask.auth'), 'offline')
-    if (['offline', 'microsoft'].includes(a)) { answers.server.auth = a; break }
-    p.say(t('setup.invalidChoice'))
-  }
-  if (answers.server.auth === 'offline') {
-    for (;;) {
-      const u = await p.ask(t('setup.ask.username'), '')
-      if (!u || MC_NAME.test(u)) { if (u) answers.server.username = u; break }
-      p.say(t('setup.error.mcName', { value: u }))
-    }
-  } else {
-    p.say(t('setup.microsoftInfo'))
-    answers.microsoftLoginNow = await yesNo(t('setup.ask.microsoftNow'), true)
-    if (!answers.microsoftLoginNow) p.say(t('setup.microsoftLater'))
-  }
-  // Login plugin (AuthMe and similar): env var NAME only, never the password.
-  if (await yesNo(t('setup.ask.loginPlugin'))) {
-    const lp = { enabled: true }
-    for (;;) {
-      lp.passwordEnv = await p.ask(t('setup.ask.loginPluginEnv'), DEFAULT_LOGIN_PASSWORD_ENV)
-      if (ENV_NAME.test(lp.passwordEnv)) break
-      p.say(t('setup.error.envName', { value: lp.passwordEnv }))
-    }
-    p.say(t('setup.loginPluginNote', { env: lp.passwordEnv }))
-    answers.server.loginPlugin = lp
-  }
-  // Server owner's permission (non-loopback servers): the user types the host name again to confirm.
-  if (!isLoopback(answers.server.host)) {
-    p.say(t('setup.permission.reminder', { host: answers.server.host }))
-    const typed = await p.ask(t('setup.permission.confirm', { host: answers.server.host }), '')
-    if (typed.trim().toLowerCase() === answers.server.host.trim().toLowerCase()) answers.server.ownerPermission = true
-    else p.say(t('setup.permission.notRecorded'))
-  }
-
-  // 6. Bot name
-  answers.botName = await p.ask(t('setup.ask.botName'), answers.server.username ?? 'Mate')
-
-  // 7. Owner + friends
-  p.say(`\n${t('setup.section.people')}`)
-  answers.owner = {}
-  for (;;) {
-    const o = await p.ask(t('setup.ask.owner'), '')
-    if (!o || MC_NAME.test(o)) { if (o) answers.owner.minecraftName = o; break }
-    p.say(t('setup.error.mcName', { value: o }))
-  }
-  if (answers.owner.minecraftName) {
-    const odid = await p.ask(t('setup.ask.ownerDiscord'), '')
-    if (odid) { if (DISCORD_ID.test(odid)) answers.owner.discordId = odid; else p.say(t('setup.error.discordId', { value: odid })) }
-  }
-  answers.friends = []
-  for (;;) {
-    const f = await p.ask(t('setup.ask.friend'), '')
-    if (!f) break
-    if (!MC_NAME.test(f)) { p.say(t('setup.error.mcName', { value: f })); continue }
-    const friend = { minecraftName: f }
-    const dn = await p.ask(t('setup.ask.friendDisplay', { name: f }), f)
-    if (dn && dn !== f) friend.displayName = dn
-    const did = await p.ask(t('setup.ask.friendDiscord', { name: f }), '')
-    if (did) {
-      if (DISCORD_ID.test(did)) friend.discordId = did
-      else p.say(t('setup.error.discordId', { value: did }))
-    }
-    const role = await p.ask(t('setup.ask.friendRole', { name: f }), 'friend')
-    if (['friend', 'trusted', 'guest'].includes(role)) friend.role = role
-    answers.friends.push(friend)
-  }
-
-  // 8. Discord (optional)
-  if (await yesNo(t('setup.ask.discord'))) {
-    const d = { enabled: true }
-    for (;;) {
-      d.tokenEnv = await p.ask(t('setup.ask.discordTokenEnv'), 'DISCORD_TOKEN')
-      if (ENV_NAME.test(d.tokenEnv)) break
-      p.say(t('setup.error.envName', { value: d.tokenEnv }))
-    }
-    const token = await p.secret(t('setup.ask.apiKey', { env: d.tokenEnv }))
-    if (token) d.token = token
-    for (const k of ['guildId', 'voiceChannelId', 'textChannelId']) {
-      for (;;) {
-        const v = await p.ask(t(`setup.ask.discord.${k}`), '')
-        if (!v) break
-        if (DISCORD_ID.test(v)) { d[k] = v; break }
-        p.say(t('setup.error.discordId', { value: v }))
-      }
-    }
-    answers.discord = d
-  }
-
-  // 9. Voice (optional)
-  if (await yesNo(t('setup.ask.voice'))) {
-    const v = { enabled: true }
-    v.language = await p.ask(t('setup.ask.voiceLanguage'), answers.language)
-    const stt = await p.ask(t('setup.ask.sttModel'), '')
-    if (stt) v.sttModel = stt
-    const tts = await p.ask(t('setup.ask.ttsEngine'), '')
-    if (tts) v.ttsEngine = tts
-    answers.voice = v
-    // Görev 26 Y15: the voice choice is only a preference; say now which local parts are not installed yet.
-    for (const line of await voiceSetupNotes({ t, config: { voice: {}, ...(answers.discord?.voiceChannelId ? { channels: { discord: { voiceChannelId: answers.discord.voiceChannelId } } } : {}) }, root, env: voiceEnv })) p.say(line)
-  }
-
-  // 10. Idle play (Görev 34): shown as yes; Enter keeps it on.
-  p.say(`
-${t('setup.section.autonomy')}`)
-  answers.autonomy = { enabled: await yesNo(t('setup.ask.autonomy'), true) }
-  return answers
-}
+/** Interactive wizard (Görev 39): wizard.mjs. */
+export { askAnswers } from './wizard.mjs'
 
 /**
  * Görev 26 Y15: lines for the wizard after the voice step: the selected voice parts that are missing (same checks as

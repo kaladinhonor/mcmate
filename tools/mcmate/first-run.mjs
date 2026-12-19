@@ -1,17 +1,17 @@
 // Görev 38 EK: the first run. npm hides the output of install scripts and the package deliberately has none,
 // so `npm i mcmate` ends without a word. The first `mcmate` / `npx mcmate` (no arguments) and a `mcmate start` without
 // a settings file therefore offer the setup themselves:
-//   interactive terminal  short welcome + "Start the setup now? (Y/n, Enter = yes)"; yes runs `mcmate setup`, no prints
+//   interactive terminal  short welcome + "Start the setup now?" (one key, Enter = yes); yes runs `mcmate setup`, no prints
 //                         the setup command of this install (`mcmate setup` after `npm i -g`, else `npx mcmate setup`)
 //   no terminal           bare `mcmate`: the help text as before (exit 2); `start`: a clear error with the command (exit 1)
 // A settings file that exists (config.local.json or config.json, or --config / MCMATE_CONFIG) skips all of this.
 import fs from 'node:fs'
 import { installKind } from '../install-kind.mjs'
 import { childEnv } from '../child-env.mjs'
-import { createPrompter } from './setup.mjs'
+import { UiCancelled, createUi } from './ui.mjs'
 import { updateKind } from './update.mjs'
 
-/** Enter, y/yes, e/evet start the setup; anything else does not. */
+/** Enter, y/yes, e/evet start the setup; anything else does not (line answers, e.g. scripts). */
 export function wantsSetup(answer) {
   return /^(|y|yes|e|evet)$/i.test(String(answer ?? '').trim())
 }
@@ -26,7 +26,7 @@ export function cliInvocation({ kind = installKind(), npmGlobal = () => false } 
   return 'npx mcmate'
 }
 
-function invocationOf(ctx) {
+export function invocationOf(ctx) {
   if (ctx.invocation) return ctx.invocation
   return cliInvocation({
     npmGlobal: () => updateKind({ base: 'npm', platform: ctx.platform, spawnSyncImpl: ctx.spawnSync, env: childEnv('helper', ctx.env, { platform: ctx.platform }) }) === 'npm-global',
@@ -45,19 +45,28 @@ export async function firstRun(ctx, mode, runSetup) {
     ctx.err(t('firstRun.noConfig', { file: ctx.configFile, command: `${invocationOf(ctx)} setup` }))
     return 1
   }
-  const own = !ctx.prompter
-  const p = ctx.prompter ?? createPrompter({ input: ctx.stdin, output: ctx.stdoutStream })
+  // Görev 39: the offer is a yes/no with one key (Enter = yes) in the same UI the wizard then uses.
+  const own = !ctx.ui
+  const ui = ctx.ui ?? await createUi({ input: ctx.stdin ?? process.stdin, output: ctx.stdoutStream ?? process.stdout, env: ctx.env })
   try {
-    ctx.out(t('firstRun.welcome'))
-    const answer = await p.ask(t('firstRun.offer'), '')
-    if (!wantsSetup(answer)) {
+    if (t.lang === 'tr') ui.setKeys?.({ yes: ['e'], no: ['h'] })
+    ui.intro?.('mcmate')
+    ui.say(t('firstRun.welcome'))
+    let go
+    try {
+      go = await ui.confirm({ message: t('firstRun.offer'), initialValue: true, yesLabel: t('wiz.yes'), noLabel: t('wiz.no') })
+    } catch (e) {
+      if (e instanceof UiCancelled) { ctx.out(t('wiz.cancelled')); return 130 }
+      throw e
+    }
+    if (!go) {
       ctx.out(t('firstRun.later', { command: `${invocationOf(ctx)} setup` }))
       return mode === 'bare' ? 0 : 1
     }
-    // The wizard reuses this prompter (one reader on stdin).
-    if (own) ctx.prompter = p
+    // The wizard reuses this UI (one reader on the terminal).
+    if (own) ctx.ui = ui
     return await runSetup(ctx)
   } finally {
-    if (own) { ctx.prompter = undefined; p.close() }
+    if (own) { ctx.ui = undefined; ui.close() }
   }
 }

@@ -99,6 +99,8 @@ export function runKnowledgeCli(root, args, { env = process.env, platform = proc
   // Görev 30: a packaged install names the library folder explicitly (its root may come from --root; the MCP package
   // would otherwise work the data root out again).
   if (env.MCMATE_KNOWLEDGE_DIR || PACKAGED) childEnvVars.MCMATE_KNOWLEDGE_DIR = knowledgeDirFor(root, env)
+  // Görev 39: `mcmate setup` asks for '@progress' lines (shown as a progress bar).
+  if (env.MCMATE_PROGRESS === '1') childEnvVars.MCMATE_PROGRESS = '1'
   // The child runs in the install root; a packaged one may not exist before the first command that writes there.
   if (!fs.existsSync(root)) ensureRoot(root)
   return new Promise((resolve) => {

@@ -134,6 +134,8 @@ The npm package also ships the MCP server's runtime dependencies in node_modules
 - **prismarine-*** (auth, block, chat, entity, item, nbt, recipe, registry, windows, world, biome), **protodef**,
   **vec3** — MIT / BSD as declared by each package.
 - **@azure/msal-node** — MIT. **fflate** — MIT.
+- **@clack/prompts** and **@clack/core** — MIT (the `mcmate setup` screens), with **sisteransi**,
+  **fast-wrap-ansi**, **fast-string-width** and **fast-string-truncated-width** — MIT.
 
 ## E. Optional Python text-to-speech service (installed by the user with pip)
 
@@ -145,8 +147,10 @@ The npm package also ships the MCP server's runtime dependencies in node_modules
 
 ## F. Models (downloaded during setup, never stored in this repository)
 
-Models are not part of this repository or the npm package: download them yourself from the sources below and keep
-their license terms. The voice bridge prints each model's license and source when it loads it.
+Models are not part of this repository or the npm package: download them from the sources below and keep their
+license terms. The voice bridge prints each model's license and source when it loads it. `mcmate setup` (and
+`mcmate voice install`) can download **seda-v0.2** for you after asking: it fetches the four files from a fixed
+revision of the Hugging Face repository below and checks each file's size and SHA-256 before using it.
 
 - **seda-v0.2** (atasoglu) — CC BY-SA 4.0 — https://huggingface.co/atasoglu/seda-v0.2.
   Attribution: "seda-v0.2 by atasoglu, licensed under CC BY-SA 4.0."

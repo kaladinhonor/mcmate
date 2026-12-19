@@ -143,7 +143,7 @@ export async function microsoftLogin({
  * CLI step shared by `mcmate login --microsoft` and the setup wizard. Prints localized lines through `out`.
  * Returns an exit code (0 ok, 1 failed).
  */
-export async function runMicrosoftLogin({ t, out, err, root, config, env, defaults, auth, loginOptions = {} }) {
+export async function runMicrosoftLogin({ t, out, err, root, config, env, defaults, auth, loginOptions = {}, link = (u) => u, open = null }) {
   const paths = resolveMsPaths({ root, config, env, defaults })
   const a = auth ?? loadPrismarineAuth(root)
   if (!a) { err(t('msLogin.unavailable')); return 1 }
@@ -153,7 +153,12 @@ export async function runMicrosoftLogin({ t, out, err, root, config, env, defaul
     const r = await microsoftLogin({
       auth: a, cacheDir: paths.cacheDir, userKey: paths.userKey, nameFile: paths.nameFile,
       title: (env?.[MS_TITLE_ENV] || 'java') === 'switch' ? 'switch' : 'java',
-      onCode: (c) => out(t('msLogin.code', { url: c.verificationUri, code: c.userCode, link: c.linkUri, expires: c.expiresAt })),
+      // Görev 39: the direct link carries the code (microsoft.com/link?otc=CODE); clickable where the terminal can, and
+      // opened in the browser when the user said yes. The code is shown on its own as well.
+      onCode: (c) => {
+        out(t('msLogin.code', { url: c.verificationUri, code: c.userCode, link: link(c.linkUri), expires: c.expiresAt }))
+        if (open && c.attempt === 1) open(c.linkUri)
+      },
       onRetry: (r) => out(t('msLogin.retry', { attempt: r.attempt, message: r.message })),
       ...loginOptions,
     })

@@ -14,6 +14,7 @@ import { loadDelegates, privateBridge, runDelegate, cmdDoctor, cmdLogs, cmdSetup
 import { cmdColab } from './mcmate/colab.mjs'
 import { cmdKnowledge } from './cli-commands.mjs'
 import { cmdUpdate } from './mcmate/update.mjs'
+import { cmdVoice } from './cli-commands.mjs'
 import { packageVersion } from './install-kind.mjs'
 import { firstRun } from './mcmate/first-run.mjs'
 
@@ -73,6 +74,11 @@ export async function main(argv, io = {}) {
     spawnSync: io.spawnSync ?? spawnSync,
     runCommand: io.runCommand,
     prompter: io.prompter,
+    // Görev 39: the terminal UI of the setup (tools/mcmate/ui.mjs); tests pass a scripted one.
+    ui: io.ui,
+    voiceReadiness: io.voiceReadiness,
+    voicePython: io.voicePython,
+    voiceSpawn: io.voiceSpawn,
     stdin: io.stdin ?? process.stdin,
     stdoutStream: io.stdoutStream ?? process.stdout,
     interactive: io.interactive ?? Boolean(process.stdin.isTTY),
@@ -157,6 +163,7 @@ export async function main(argv, io = {}) {
       case 'colab': return await cmdColab(ctx, args)
       case 'knowledge': return await cmdKnowledge(ctx, args)
       case 'update': return await cmdUpdate(ctx, args)
+      case 'voice': return await cmdVoice(ctx, args)
     }
     return 2
   } catch (e) {

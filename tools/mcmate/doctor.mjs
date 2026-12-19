@@ -642,7 +642,8 @@ export async function runDoctor({
         const vars = { spent: usd(s.spent), limit: usd(b.monthlyUsd), left: usd(s.left), player: usd(s.player), advisor: usd(s.advisor), today: usd(s.today), daily: s.dailyUsd === null ? '-' : usd(s.dailyUsd), onLimit: b.onLimit ?? 'pause', month: s.month, file: s.file }
         add('budget.month', s.left > 0 ? 'ok' : 'warn', s.left > 0 ? 'doctor.budget.month' : 'doctor.budget.exhausted', vars)
       }
-    } else add('budget.month', paid ? 'warn' : 'skip', paid ? 'doctor.budget.noneApiKey' : 'doctor.budget.none', {})
+    // Görev 39: no monthly limit is a choice the wizard offers ("No limit"), so it is an information line, not a warning.
+    } else add('budget.month', 'skip', paid ? 'doctor.budget.noneApiKey' : 'doctor.budget.none', {})
   }
 
   // A33-1: 0.1.0 has no external plugin loader; a plugins list in the settings is ignored.
@@ -684,7 +685,9 @@ export async function runDoctor({
       add('connection', 'ok', 'doctor.connection.ok', { host: plan.host, port: plan.port, profile: plan.ad })
     } catch (e) {
       const code = String(e?.code ?? '')
-      if (CONNECTION_REFUSALS.has(code)) { planned = true; add('connection', 'fail', 'doctor.connection.refused', { host: server.host ?? '-', code, reason: String(e?.message ?? e).slice(0, 200) }) }
+      // Görev 39: a missing owner permission gets its own plain line (the reason text of the plan asked for --real,
+      // which a recorded permission now implies).
+      if (CONNECTION_REFUSALS.has(code)) { planned = true; add('connection', 'fail', code === 'NOT_STRICT' ? 'doctor.connection.refused' : 'doctor.connection.needsPermission', { host: server.host ?? '-', code, reason: String(e?.message ?? e).slice(0, 200) }) }
       // Görev 26 (class 5): the other connection-plan refusals (forbidden account, in-game name not known yet, no
       // profile) used to vanish here; `mcmate start` would then stop with no doctor line to explain it. Warning only:
       // the supervisor's own check stays the gate. Errors without a plan code (profile file not there) keep the older

@@ -202,7 +202,7 @@ export class KnowledgeLibrary {
    * Downloads the core page list: one page per request, one request at a time, no fixed delay. Pages whose vault copy
    * is newer than the sitemap's lastmod are skipped (unless force), so an update only fetches changed pages.
    */
-  async updateWikiPack (titles: readonly string[], o: { version: string | null, force?: boolean, packVersion: number, log?: (s: string) => void }): Promise<WikiPackResult> {
+  async updateWikiPack (titles: readonly string[], o: { version: string | null, force?: boolean, packVersion: number, log?: (s: string) => void, progress?: (done: number, total: number) => void }): Promise<WikiPackResult> {
     const started = Date.now()
     const before = { ...this.client.stats }
     const sm = await this.refreshSitemap(Boolean(o.force))
@@ -216,7 +216,7 @@ export class KnowledgeLibrary {
       const changed = lastmod.get(title.toLowerCase())
       // The page's own file: a title whose plain name another title holds has a hashed name (Görev 29 Z07).
       const file = resolveDocFile(this.o.dir, 'wiki', title)
-      if (!o.force && prev && fs.existsSync(file) && changed && Date.parse(changed) <= Date.parse(prev.fetched)) { res.unchanged++; continue }
+      if (!o.force && prev && fs.existsSync(file) && changed && Date.parse(changed) <= Date.parse(prev.fetched)) { res.unchanged++; o.progress?.(i + 1, titles.length); continue }
       try {
         const got = await this.fetchPage(title, o.version)
         pack.pages[title] = { revision: got.revision, fetched: this.now().toISOString() }
@@ -230,6 +230,7 @@ export class KnowledgeLibrary {
         }
       }
       if ((i + 1) % 25 === 0) o.log?.(`${i + 1}/${titles.length} pages`)
+      o.progress?.(i + 1, titles.length)
     } }) } finally { this.packing = false }
     pack.packVersion = o.packVersion
     pack.updatedAt = this.now().toISOString()

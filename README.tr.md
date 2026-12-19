@@ -33,7 +33,39 @@ Gerekenler: Node.js 24+ (Discord sesi için 24.17+), kullanma iznin olan bir Min
 
 Kurduktan sonra `npx mcmate` yaz (`npm i -g` ile kurduysan `mcmate`): henüz ayar yoksa kurulumu başlatmayı önerir. Sonra istediğin zaman `mcmate setup` ile yeniden çalıştırabilirsin. mcmate sen Türkçeyi seçmedikçe İngilizce konuşur (kurulumdaki dil sorusu, `--lang tr` ya da `MCMATE_LANG=tr`).
 
-`mcmate setup` dil, rol başına model, sunucu, bot adı, sahip ve arkadaşları sorar. `mcmate --version` (ya da `-v`) kurulu sürümü yazar. `mcmate doctor` kurulumu denetler, `mcmate status` neyin çalıştığını gösterir, `mcmate stop` her şeyi durdurur, `mcmate update` mcmate'i günceller. Ayrıntılar: [docs/setup.tr.md](docs/setup.tr.md).
+`mcmate setup` 6 kısa adımlık bir sihirbazdır: dil, yapay zekâ sağlayıcısı ve anahtar, modeller, Minecraft sunucusu, sen ve bot, ekstralar (Discord, ses). Ok tuşlarını ve Enter'ı kullan; Enter işaretli seçimi korur; Ctrl+C çıkar ve hiçbir şey kaydetmez. Kısa bir kurulum şöyle görünür ("…" burada çıkarılan satırları gösterir):
+
+```text
+┌  mcmate setup
+│
+…
+◇  Adım 2/6: Yapay zekâ sağlayıcısı
+│  Bot bir yapay zekâ modeliyle düşünür. Modelin nereden geleceğini seç; en iyi sonucu Anthropic
+│  anahtarı verir.
+│
+◇  Bot hangi yapay zekâyı kullansın?
+│  Anthropic (Claude) API anahtarı
+│
+◇  Anthropic API anahtarını yapıştır (gizli; Enter = sonra kendim .env'e eklerim)
+│
+│
+…
+◇  Özet ─────────────────────────────────────────────────────────────────────────╮
+│  Yapay zekâ         Anthropic · sonra eklenecek (.env içinde ANTHROPIC_API_KEY) │
+│  Aylık sınır        Sınır yok                                                   │
+│  Sunucu             play.example.net:25565 · sürüm algılanır · Microsoft hesabı │
+├─────────────────────────────────────────────────────────────────────────────────╯
+◇  Bu ayarlar kaydedilsin mi?
+│  Evet
+│
+◆  Ayarlar <ayar klasörü>\config.json dosyasına kaydedildi.
+…
+└  Bitti. Sıradaki: npx mcmate start (önce npx mcmate doctor ile kontrol edebilirsin).
+```
+
+Anahtar yazarken gizlenir ve yalnız kurulumun `.env` dosyasına kaydedilir. Ayrıntılar ve yerel ses için `mcmate voice install`: [docs/setup.tr.md](docs/setup.tr.md).
+
+`mcmate --version` (ya da `-v`) kurulu sürümü yazar. `mcmate doctor` kurulumu denetler, `mcmate status` neyin çalıştığını gösterir, `mcmate stop` her şeyi durdurur, `mcmate update` mcmate'i günceller. Ayrıntılar: [docs/setup.tr.md](docs/setup.tr.md).
 
 npm paketi yaklaşık 17 MB'tır (açılınca yaklaşık 160 MB) ve yamalı Minecraft 26.3 protokol yığınını çalışmaya hazır taşır: bilgisayarında hiçbir şey derlenmez ve mcmate'in kendi kurulum betiği yoktur. Paket kendi klasörüne asla yazmaz. Ayarların ve verilerin kullanıcı veri klasörüne gider: Windows'ta `%APPDATA%\mcmate`, macOS'ta `~/Library/Application Support/mcmate`, Linux'ta `$XDG_DATA_HOME/mcmate` (yoksa `~/.local/share/mcmate`); `--root` ya da `MCMATE_ROOT` başka bir klasör seçer ([ayarlar nerede saklanır](docs/setup.tr.md#ayarlar-nerede-saklanır)). `mcmate start`, `status` ve `doctor` yeni bir sürüm olduğunda haber verir; günde en çok bir kez ve bot açılırken hiç beklemeden. `MCMATE_NO_UPDATE_CHECK=1` bunu kapatır ([güncelleme](docs/setup.tr.md#güncelleme)).
 

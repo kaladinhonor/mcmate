@@ -33,7 +33,38 @@ Three ways to install it:
 
 After installing, type `npx mcmate` (or `mcmate` after `npm i -g`): with no settings yet it offers to start the setup. Run `mcmate setup` again any time later. mcmate speaks English unless you choose Turkish (the setup's language question, `--lang tr` or `MCMATE_LANG=tr`).
 
-`mcmate setup` asks for the language, a model per role, the server, the bot name, the owner and friends. `mcmate --version` (or `-v`) prints the installed version. `mcmate doctor` checks the installation, `mcmate status` shows what runs, `mcmate stop` stops everything, `mcmate update` updates mcmate. Details: [docs/setup.md](docs/setup.md).
+`mcmate setup` is a wizard with 6 short steps: language, AI provider and key, models, the Minecraft server, you and the bot, extras (Discord, voice). Use the arrow keys and Enter; Enter keeps the marked choice; Ctrl+C quits and saves nothing. A short run looks like this ("…" marks lines left out here):
+
+```text
+┌  mcmate setup
+│
+…
+◇  Step 2/6: AI model provider
+│  The bot thinks with an AI model. Choose where it comes from; an Anthropic key works best.
+│
+◇  Which AI should the bot use?
+│  Anthropic (Claude) API key
+│
+◇  Paste your Anthropic API key (hidden; Enter = I will add it to .env later)
+│  ▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪
+│
+…
+◇  Summary ───────────────────────────────────────────────────────╮
+│  AI                 Anthropic · sk-ant-…ZZZZ                     │
+│  Monthly limit      $25                                          │
+│  Server             127.0.0.1:25565 · version detected · offline │
+├──────────────────────────────────────────────────────────────────╯
+◇  Save these settings?
+│  Yes
+│
+◆  Saved settings to <settings folder>\config.json.
+…
+└  Done. Next: npx mcmate start (check first with npx mcmate doctor).
+```
+
+The key is hidden while you type and saved only in the install's `.env` file. Details, including `mcmate voice install` for local voice: [docs/setup.md](docs/setup.md).
+
+`mcmate --version` (or `-v`) prints the installed version. `mcmate doctor` checks the installation, `mcmate status` shows what runs, `mcmate stop` stops everything, `mcmate update` updates mcmate. Details: [docs/setup.md](docs/setup.md).
 
 The npm package is about 17 MB (about 160 MB unpacked) and carries the patched Minecraft 26.3 protocol stack ready to run: nothing is built on your computer and mcmate itself has no install script. It never writes into its own folder. Your settings and data go to your user data folder: `%APPDATA%\mcmate` on Windows, `~/Library/Application Support/mcmate` on macOS, `$XDG_DATA_HOME/mcmate` (else `~/.local/share/mcmate`) on Linux; `--root` or `MCMATE_ROOT` picks another folder ([where settings are stored](docs/setup.md#where-settings-are-stored)). `mcmate start`, `status` and `doctor` tell you when a newer release exists, at most once a day and never while the bot starts; `MCMATE_NO_UPDATE_CHECK=1` turns that off ([update](docs/setup.md#update)).
 

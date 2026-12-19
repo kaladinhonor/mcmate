@@ -346,7 +346,7 @@ test('setup --skip-knowledge: prints the skipped line and never calls the runner
   assert.equal(r.code, 0, r.err)
   assert.equal(called, 0)
   assert.match(r.out, /Minecraft knowledge pack/)
-  assert.match(r.out, /knowledge pack skipped; later: mcmate knowledge update/)
+  assert.match(r.out, /knowledge pack skipped; later: (npx )?mcmate knowledge update/)
 })
 
 test('setup without the flag: runs the knowledge update once with the config version', async (t) => {

@@ -113,7 +113,7 @@ test('setup: Discord voice with Node older than 24.17 is said in the wizard, not
   const root = tmp()
   const config = { voice: { language: 'en' }, channels: { discord: DISCORD } }
   const old = await voiceSetupNotes({ t, config, root, check: allReady, nodeVersion: '24.15.0' })
-  assert.ok(old.some((l) => /Node 24\.15\.0 is too old for Discord voice/.test(l) && l.includes('24.17.0')), old.join('\n'))
+  assert.ok(old.some((l) => /Node\.js 24\.15\.0 is too old for Discord voice/.test(l) && l.includes('24.17.0')), old.join('\n'))
   assert.deepEqual(await voiceSetupNotes({ t, config, root, check: allReady, nodeVersion: '24.17.0' }), [])
   // No Discord voice channel: the older Node is fine, nothing is said.
   assert.deepEqual(await voiceSetupNotes({ t, config: { voice: { language: 'en' } }, root, check: allReady, nodeVersion: '24.15.0' }), [])

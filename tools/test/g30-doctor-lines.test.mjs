@@ -56,9 +56,9 @@ test('voice native line: OK when both load; missing is WARN with voice on, SKIP 
   const w = voiceNativeCheck({ cfg: VOICE_CFG, kind: 'npm', probe: probe(NO_OPUS) })
   assert.deepEqual([w.level, w.key, w.vars.missing, w.vars.hint], ['warn', 'doctor.voiceNative.missing.packaged', 'opusscript', 'npm i -g mcmate'])
   // Görev 38: no voice module needs an install script any more, so a plain reinstall is the hint.
-  assert.match(en(w.key, w.vars), /reinstall with `npm i -g mcmate`/)
+  assert.match(en(w.key, w.vars), /Reinstall with `npm i -g mcmate`/)
   assert.doesNotMatch(en(w.key, w.vars), /allow-scripts/)
-  assert.match(en(w.key, w.vars), /voice stays off \(the rest of mcmate works\)/)
+  assert.match(en(w.key, w.vars), /Voice does not work .*\(the rest of mcmate works\)/)
 
   const s = voiceNativeCheck({ cfg: { voice: { provider: 'local' } }, kind: 'git', codeRoot: '/src/mcmate', probe: probe(NONE) })
   assert.deepEqual([s.level, s.key, s.vars.hint], ['warn', 'doctor.voiceNative.missing.source', 'npm install'], 'a voice section counts as configured')

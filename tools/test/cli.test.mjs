@@ -15,6 +15,7 @@ import { pluginFiles } from '../mcmate/plugin.mjs'
 import { PROVIDER_PRESETS, RISK_PHRASE } from '../mcmate/providers.mjs'
 import { createI18n } from '../i18n.mjs'
 import { SUP_DIST, supBuilt } from './layout.mjs'
+import { ENTER, scriptedUi } from './wizard-ui.mjs'
 
 globalThis.fetch = () => { throw new Error('network is not allowed in tests') }
 
@@ -90,7 +91,7 @@ test('routing: every English flag of a delegated command is mapped by the bridge
 })
 
 test('commands: the English command set is fixed (no aliases)', () => {
-  assert.deepEqual(Object.keys(COMMANDS).sort(), ['colab', 'config', 'create', 'doctor', 'help', 'knowledge', 'login', 'logs', 'mcp', 'models', 'plugin', 'service', 'setup', 'start', 'status', 'stop', 'test', 'update', 'watch'])
+  assert.deepEqual(Object.keys(COMMANDS).sort(), ['colab', 'config', 'create', 'doctor', 'help', 'knowledge', 'login', 'logs', 'mcp', 'models', 'plugin', 'service', 'setup', 'start', 'status', 'stop', 'test', 'update', 'voice', 'watch'])
   for (const [c, spec] of Object.entries(COMMANDS)) {
     assert.match(c, /^[a-z]+$/)
     for (const f of Object.keys(spec.flags)) assert.match(f, /^--[a-z]+(-[a-z]+)*$/, `${c} ${f}`)
@@ -257,42 +258,37 @@ test('gate: `mcmate login --provider` asks for the phrase and saves consent only
 })
 
 test('setup (interactive, scripted): subscription warning gate, hidden key, defaults', async () => {
+  // Görev 39: lists instead of typed values; the key is asked directly (masked) under the standard name.
   const root = tmp()
   const replies = [
-    'en', // language
-    '1', // player mode: API key
-    'claude-subscription', 'no thanks', // gate refused -> no provider -> asked again
-    '1', '', // anthropic, default env name
-    '', 'auto', '', 'auto', // roles
-    '', '', // hourly budget: calls (default 400), USD (none)
-    '', '', '', '', 'MateBot', // host, port, version, auth, username
-    'n', // login plugin (AuthMe)? no; loopback host -> no permission question
-    '', // bot name (default = username)
-    'Owner', '', 'Alice', '', '', '', '', // owner (no Discord id), one friend (display, discord, role), done
-    'n', 'n', // discord, voice
-    '', // idle play (Görev 34): Enter = yes
+    ENTER, // language
+    'subscription', 'claude-subscription', 'no thanks', // gate refused -> back to the provider list
+    ENTER, 'sk-ant-example-hidden-value-0003', // Anthropic, key (the check cannot reach the network here: kept)
+    ENTER, ENTER, ENTER, // player model, advisor model, monthly limit
+    ENTER, ENTER, ENTER, ENTER, 'MateBot', ENTER, // this computer, port, version, offline, bot name, no password plugin
+    'Owner', true, 'Alice', ENTER, ENTER, // owner, friends: Alice (friend), done
+    ENTER, // idle play: Enter = on
+    ENTER, ENTER, // Discord, advanced
+    ENTER, // save
   ]
-  const shown = [], secrets = []
-  const prompter = {
-    async ask(q, def) { shown.push(q); const a = replies.shift(); assert.notEqual(a, undefined, `unexpected question: ${q}`); return a === '' && def !== undefined ? String(def) : a },
-    async secret(q) { shown.push(q); secrets.push(q); return 'example-hidden-value-0003' },
-    say(line) { shown.push(line) },
-    close() {},
-  }
-  const answers = await askAnswers({ prompter, makeT: (l) => createI18n(l), initialLanguage: 'en', root })
+  const ui = scriptedUi(replies)
+  const answers = await askAnswers({ ui, makeT: (l) => createI18n(l), initialLanguage: 'en', root, fetchImpl: () => { throw new TypeError('offline') } })
   assert.equal(replies.length, 0)
-  assert.ok(shown.some((l) => /may violate the provider's terms of service/.test(l)))
-  assert.ok(shown.some((l) => /Skipped claude-subscription/.test(l)))
-  assert.equal(secrets.length, 1)
-  assert.deepEqual(answers.providers, [{ preset: 'anthropic', apiKeyEnv: 'ANTHROPIC_API_KEY', apiKey: 'example-hidden-value-0003' }])
+  const shown = ui.shown()
+  assert.match(shown, /may violate the provider's terms of service/)
+  assert.match(shown, /Skipped claude-subscription/)
+  assert.equal(ui.log.filter((l) => l.kind === 'password').length, 1)
+  assert.deepEqual(answers.providers, [{ preset: 'anthropic', apiKey: 'sk-ant-example-hidden-value-0003' }])
   assert.equal(answers.botName, 'MateBot')
-  assert.deepEqual(answers.budget, { maxCallsPerHour: 400 })
-  assert.ok(shown.some((l) => /Hourly budget/.test(l)))
+  assert.equal(answers.budget, undefined, 'no hourly budget question any more')
+  assert.doesNotMatch(shown, /Hourly budget|calls per hour|USD per hour/i)
   const { config, secrets: s } = buildConfig(answers)
-  assert.deepEqual(config.budgets, { player: { maxCallsPerHour: 400 } })
+  assert.equal(config.budgets, undefined)
   assert.equal(config.roles.player.provider, 'anthropic')
+  assert.equal(config.roles.player.model, 'claude-haiku-5-5')
   assert.deepEqual(Object.keys(s), ['ANTHROPIC_API_KEY'])
-  assert.ok(shown.some((l) => /Play on its own when nobody/.test(l) && l.includes('(y/n)')), 'idle play is asked')
+  assert.deepEqual(config.people.map((p) => [p.minecraftName, p.role]), [['Owner', 'owner'], ['Alice', 'friend']])
+  assert.match(shown, /When nobody gives the bot a task:/)
   assert.deepEqual(config.autonomy, { enabled: true }, 'Enter = yes')
 })
 
@@ -432,7 +428,7 @@ test('locales: every key the CLI uses exists in en', () => {
     need.add(`provider.${p.id}`)
     if (p.loginHint) need.add(`setup.login.${p.loginHint}`)
   }
-  for (const f of ['cli.mjs', 'cli-args.mjs', 'cli-commands.mjs', 'mcmate/setup.mjs', 'mcmate/doctor.mjs', 'mcmate/status.mjs', 'mcmate/ms-login.mjs', 'mcmate/colab.mjs']) {
+  for (const f of ['cli.mjs', 'cli-args.mjs', 'cli-commands.mjs', 'mcmate/setup.mjs', 'mcmate/wizard.mjs', 'mcmate/first-run.mjs', 'mcmate/voice-install.mjs', 'mcmate/ui.mjs', 'mcmate/doctor.mjs', 'mcmate/status.mjs', 'mcmate/ms-login.mjs', 'mcmate/colab.mjs']) {
     const src = fs.readFileSync(path.join(ROOT, 'tools', f), 'utf8')
     for (const m of src.matchAll(/\bt\('([\w.-]+)'/g)) need.add(m[1])
     for (const m of src.matchAll(/new (?:UsageError|SetupError)\('([\w.-]+)'/g)) need.add(m[1].includes('.') ? m[1] : `setup.error.${m[1]}`)

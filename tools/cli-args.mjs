@@ -44,6 +44,8 @@ export const COMMANDS = Object.freeze({
     },
   },
   update: { flags: { '--yes': null, '--json': null } },
+  // Görev 39: local voice set-up (speech model download with progress, speech output environment).
+  voice: { subs: ['install'], flags: { '--yes': null } },
   help: { positional: true, flags: {} },
 })
 
