@@ -65,6 +65,7 @@ Press Enter to accept the value shown in `[brackets]`. Keys you paste are hidden
 7. **Owner and friends**: your Minecraft name (the bot never logs in with it) and your friends' names, with an optional display name and Discord user ID.
 8. **Discord** (optional): the variable name for the bot token, the token itself (hidden) and the server and channel IDs.
 9. **Voice** (optional): voice language, speech-to-text model and text-to-speech engine.
+10. **Idle play** (yes by default, Enter keeps it): `autonomy.enabled`, the bot plays on its own when nobody gives it anything to do. Without it the bot acts only on messages and game events, so alone on a server it waits. Idle play costs more model calls; the hourly budget still applies. To turn it off: `mcmate config set autonomy.enabled false`, or `"autonomy": false` in an answers file.
 
 At the end the wizard tells you the next steps: `mcmate doctor`, then `mcmate start`. With a Microsoft account, sign in the bot once with `mcmate login --microsoft` if you did not do it in the wizard.
 
@@ -96,6 +97,7 @@ For scripts and tests, put the answers in a JSON file:
   "owner": { "minecraftName": "Owner" },
   "friends": [{ "minecraftName": "Alice" }],
   "voice": { "enabled": false },
+  "autonomy": true,
   "budget": { "maxCallsPerHour": 400, "maxUsdPerHour": 2 }
 }
 ```

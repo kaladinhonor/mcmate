@@ -3,7 +3,10 @@
 // starts `node tools/mcmate/colab-remote-agent.mjs <command> ...` in the install folder on the VM). Every command
 // prints exactly one result line `@@MCMATE-REMOTE {json}` and exits; nothing here waits for the device.
 //
-//   init --state-dir D [--empty]      the acked list = the newest valid snapshot in D (the one the device uploaded)
+//   init --state-dir D [--empty] [--expect-seq N --expect-id ID]
+//                                     the acked list = snapshot N in D (the one the device uploaded; its file list must
+//                                     have id ID), else the newest valid one; --empty or no snapshot at all = first use;
+//                                     a snapshot that is there but unreadable fails (no delta until an init succeeds)
 //   delta --scope all|important       collect, compare with the acked list, write outbox/delta-<id>.tar.gz (or skip)
 //   ack --id ID                       the device stored delta ID: it becomes the acked list; the outbox file goes
 //   reset                             the device has no base for us: the next delta is a full transfer
@@ -141,21 +144,43 @@ export async function runAgent(argv, { root = DEFAULT_ROOT, env = process.env, n
       agent.stateDir = stateDir
       agent.acked = EMPTY_ACK
       agent.pending = null
-      if (stateDir && !flags['--empty']) {
-        const state = loadState(stateDir)
-        for (const c of candidates(state)) {
+      // Görev 35 E03: "first use" (nothing uploaded) and "a snapshot is there but unreadable" are different results.
+      // Until an init succeeds no delta is built (a baseless full transfer of a half-restored install).
+      agent.initialized = false
+      let firstUse = false
+      const expectSeq = flags['--expect-seq'] !== undefined ? Number(flags['--expect-seq']) : null
+      const expectId = flags['--expect-id'] !== undefined ? String(flags['--expect-id']) : null
+      if (flags['--empty']) firstUse = true
+      else {
+        const list = stateDir ? candidates(loadState(stateDir)) : []
+        if (expectSeq !== null) {
+          const c = list.find((x) => x.seq === expectSeq)
+          if (!c) { save(); return { ok: false, code: 'snapshot-missing', error: `snapshot ${expectSeq} is not in ${stateDir}` } }
           const r = ackFromSnapshot(stateDir, c)
-          if (r.ok) { agent.acked = r.ack; break }
+          if (!r.ok) { save(); return { ok: false, code: 'snapshot-unreadable', error: `snapshot ${expectSeq}: ${r.error}` } }
+          if (expectId !== null && r.ack.id !== expectId) { save(); return { ok: false, code: 'snapshot-mismatch', error: `snapshot ${expectSeq} has another file list than the one the device sent` } }
+          agent.acked = r.ack
+        } else if (!list.length) firstUse = true
+        else {
+          let last = null
+          for (const c of list) {
+            const r = ackFromSnapshot(stateDir, c)
+            if (r.ok) { agent.acked = r.ack; break }
+            last = r.error
+          }
+          if (!agent.acked.id) { save(); return { ok: false, code: 'snapshot-unreadable', error: `no readable snapshot in ${stateDir}: ${last}` } }
         }
       }
+      agent.initialized = true
       // The bot's `colab run` restores this snapshot a few seconds after it starts; until its restore marker names it,
       // the install is half restored and no delta may be taken from it (it would become the newest device snapshot).
       agent.expectRestore = Number.isInteger(agent.acked.seq) ? { seq: agent.acked.seq } : null
       agent.watchSig = importantSignature(root, env)
       save()
-      return { ok: true, ackedId: agent.acked.id, ackedFiles: agent.acked.files.length, ackedSeq: agent.acked.seq ?? null }
+      return { ok: true, ackedId: agent.acked.id, ackedFiles: agent.acked.files.length, ackedSeq: agent.acked.seq ?? null, ...(firstUse ? { firstUse: true } : {}) }
     }
     case 'delta': {
+      if (!agent.initialized) return { ok: false, code: 'not-initialized', error: 'init has not succeeded on this machine' }
       const lock = path.join(work, 'delta.lock')
       let fd
       try {
@@ -186,16 +211,18 @@ export async function runAgent(argv, { root = DEFAULT_ROOT, env = process.env, n
         const d = await buildDelta({ root, env, acked: agent.acked, scope, sessionId: String(agent.sessionId ?? ''), timezone: String(env.MCMATE_TIMEZONE ?? agent.timezone ?? ''), now, previousVersion: previousVersionFrom(agent.stateDir) })
         const health = await healthP
         const ms = Math.round(performance.now() - t0)
-        agent.watchSig = sig
         agent.lastDeltaAt = new Date(now()).toISOString()
         if (!d.ok) { save(); return { ok: false, code: d.code, error: d.error, warnings: d.warnings, ms } }
         const base = { ms, sqliteMs: Math.round(d.stats?.sqliteMs ?? 0), sqliteFiles: d.stats?.sqliteFiles ?? 0, healthMs: health.ms, healthOk: health.ok, warnings: d.warnings }
-        if (d.skipped) { save(); return { ok: true, skipped: true, scope, ...base } }
+        // Nothing to send: the acked list is the current one (its id lets the device check it holds that list).
+        if (d.skipped) { agent.watchSig = sig; save(); return { ok: true, skipped: true, scope, id: d.id, ...base } }
         for (const f of fs.readdirSync(path.join(work, 'outbox'))) fs.rmSync(path.join(work, 'outbox', f), { force: true })
         const file = path.join(work, 'outbox', `delta-${d.meta.id.slice(0, 16)}.tar.gz`)
         fs.writeFileSync(`${file}.part`, d.buf)
         fs.renameSync(`${file}.part`, file)
-        agent.pending = { id: d.meta.id, file, files: d.files, scope }
+        // Görev 35 E04: the change counts as handled only when the device acks this transfer (wait keeps answering
+        // changed:true until then, so a lost transfer is tried again).
+        agent.pending = { id: d.meta.id, file, files: d.files, scope, sig }
         save()
         return { ok: true, skipped: false, scope, id: d.meta.id, file, bytes: d.buf.length, changed: d.meta.changed.length, removed: d.meta.removed.length, changedBytes: d.changedBytes, files: d.files.length, full: !d.meta.baseId, ...base }
       } finally {
@@ -208,6 +235,7 @@ export async function runAgent(argv, { root = DEFAULT_ROOT, env = process.env, n
       if (!agent.pending && agent.acked?.id === id) return { ok: true, ackedId: id, again: true }
       if (!agent.pending || agent.pending.id !== id) return { ok: false, code: 'unknown-delta', error: `no pending delta ${id.slice(0, 16)}` }
       agent.acked = { id, files: agent.pending.files, at: new Date(now()).toISOString() }
+      if (typeof agent.pending.sig === 'string') agent.watchSig = agent.pending.sig
       try { fs.rmSync(agent.pending.file, { force: true }) } catch { /* gone */ }
       agent.pending = null
       save()
@@ -268,8 +296,13 @@ export async function runAgent(argv, { root = DEFAULT_ROOT, env = process.env, n
       try { process.kill(pid, 'SIGTERM') } catch { /* gone */ }
       while (alive(pid) && performance.now() - t0 < waitMs) await new Promise((r) => setTimeout(r, 250))
       const stopped = !alive(pid)
-      if (!stopped) { try { process.kill(-pid, 'SIGKILL') } catch { try { process.kill(pid, 'SIGKILL') } catch { /* gone */ } } }
-      return { ok: true, wasRunning: true, stopped, killed: !stopped, ms: Math.round(performance.now() - t0) }
+      if (!stopped) {
+        try { process.kill(-pid, 'SIGKILL') } catch { try { process.kill(pid, 'SIGKILL') } catch { /* gone */ } }
+        const t1 = performance.now()
+        while (alive(pid) && performance.now() - t1 < 5000) await new Promise((r) => setTimeout(r, 100))
+      }
+      // gone: the process is really over (the device closes the machine only then, Görev 35 E01).
+      return { ok: true, wasRunning: true, stopped, killed: !stopped, gone: !alive(pid), ms: Math.round(performance.now() - t0) }
     }
     default:
       return { ok: false, code: 'usage', error: `unknown command ${cmd ?? '(none)'}` }

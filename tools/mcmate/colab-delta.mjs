@@ -21,10 +21,12 @@
 // ('' = full transfer). Only the difference travels: the device rebuilds the list (base − removed + changed) and
 // refuses it unless count and id match.
 //
-// Device side (mergeDelta): finds the local snapshot whose file list has id === baseId (each candidate verified),
-// takes changed files from the delta and every other file from that base, checks every checksum against the list,
-// then writes the result with writeSnapshot(). No match → { ok: false, code: 'base-missing' }: the caller asks the
-// VM for a full transfer. Nothing is written on any failure.
+// Device side (mergeDelta): the base must be the NEWEST valid local snapshot (Görev 35 E02): its file list id must be
+// baseId. It takes changed files from the delta and every other file from that base, checks every checksum against
+// the list, then writes the result with writeSnapshot(). An older match → 'base-stale', no match → 'base-missing':
+// the caller asks the VM for a full transfer. Removal checks compare with the newest valid local snapshot, full
+// transfers included (E03); a list that lost more than half of its files and is less than half as long is refused at
+// any size (E09). Nothing is written on any failure.
 import crypto from 'node:crypto'
 import path from 'node:path'
 import zlib from 'node:zlib'
@@ -174,25 +176,34 @@ export function mergeDelta({ stateDir, buf, keep = DEFAULT_KEEP, reason = 'remot
   const { meta, changed } = d
   const state = loadState(stateDir)
   warnings.push(...state.warnings)
+  // The newest valid local snapshot: the only allowed base of a delta, and the reference of the removal checks below
+  // (also for a full transfer, which has no base of its own).
+  let newest = null
+  let older = null
+  for (const c of candidates(state)) {
+    const r = readVerified(stateDir, c)
+    if (!r.ok) {
+      warnings.push(`snapshotCorrupt: ${c.file} skipped while looking for the base (${r.error})`)
+      continue
+    }
+    if (!newest) newest = r
+    else if (meta.baseId && listId(r.meta.files) === meta.baseId) { older = r; break }
+    if (!meta.baseId || listId(r.meta.files) === meta.baseId) break
+  }
   let base = new Map()
   let baseList = []
   if (meta.baseId) {
-    let found = null
-    for (const c of candidates(state)) {
-      const r = readVerified(stateDir, c)
-      if (!r.ok) {
-        warnings.push(`snapshotCorrupt: ${c.file} skipped while looking for the base (${r.error})`)
-        continue
-      }
-      if (listId(r.meta.files) === meta.baseId) {
-        found = r
-        break
-      }
+    // Görev 35 E02: a delta on an older generation would turn its old content into the newest copy (a stored transfer
+    // whose ack never reached the VM). It is refused; the caller asks the VM for a full transfer.
+    if (!newest || listId(newest.meta.files) !== meta.baseId) {
+      return older
+        ? { ok: false, code: 'base-stale', error: `the base of this delta is snapshot ${older.meta.seq}, not the newest valid snapshot ${newest.meta.seq}; a full transfer is needed`, warnings }
+        : { ok: false, code: 'base-missing', error: 'no local snapshot matches the base of this delta; a full transfer is needed', warnings }
     }
-    if (!found) return { ok: false, code: 'base-missing', error: 'no local snapshot matches the base of this delta; a full transfer is needed', warnings }
-    base = new Map(found.entries.map((e) => [e.path, e]))
-    baseList = found.meta.files
+    base = new Map(newest.entries.map((e) => [e.path, e]))
+    baseList = newest.meta.files
   }
+  const refList = newest ? newest.meta.files : []
   // The resulting list: base − removed + changed; it must have exactly the id (and size) the VM computed.
   const list = new Map(baseList.map((f) => [f.path, { path: f.path, bytes: f.bytes, sha256: f.sha256 }]))
   for (const p of meta.removed) list.delete(p)
@@ -203,8 +214,12 @@ export function mergeDelta({ stateDir, buf, keep = DEFAULT_KEEP, reason = 'remot
   const had = (l, p) => l.some((f) => f.path === p)
   const ledgerRels = [SPEND_LEDGER_REL, `${SPEND_LEDGER_REL}.bak`]
   // A ledger that failed its check on the VM leaves with a hold file (Görev 29): that removal is the rule, not damage.
-  if (ledgerRels.some((p) => had(baseList, p)) && !ledgerRels.some((p) => list.has(p)) && !list.has(`${SPEND_LEDGER_REL}${HOLD_SUFFIX}`)) return { ok: false, code: 'suspicious-removal', error: `the delta removes ${SPEND_LEDGER_REL} and its .bak; not stored (the newest valid snapshot stays)`, warnings }
-  if (baseList.length >= 20 && meta.removed.length * 2 > baseList.length) return { ok: false, code: 'suspicious-removal', error: `the delta removes ${meta.removed.length} of ${baseList.length} files; not stored (the newest valid snapshot stays)`, warnings }
+  if (ledgerRels.some((p) => had(refList, p)) && !ledgerRels.some((p) => list.has(p)) && !list.has(`${SPEND_LEDGER_REL}${HOLD_SUFFIX}`)) return { ok: false, code: 'suspicious-removal', error: `the delta removes ${SPEND_LEDGER_REL} and its .bak; not stored (the newest valid snapshot stays)`, warnings }
+  // Görev 35 E03/E09: compared with the newest valid local snapshot (a full transfer too), for every size: more than
+  // half of its files gone, and the new list shorter than half of it, is refused. A folder that was renamed (as many
+  // files or more under new paths, e.g. an installer's staging folder) is not an emptied install (live run, L01).
+  const removedCount = refList.filter((f) => !list.has(f.path)).length
+  if (refList.length > 0 && removedCount * 2 > refList.length && files.length * 2 < refList.length) return { ok: false, code: 'suspicious-removal', error: `the transfer removes ${removedCount} of ${refList.length} files; not stored (the newest valid snapshot stays)`, warnings }
   const entries = []
   for (const f of files) {
     const e = changed.get(f.path) ?? base.get(f.path)

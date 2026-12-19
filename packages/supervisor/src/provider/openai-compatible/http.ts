@@ -145,6 +145,17 @@ function errorKindForStatus(status: number): ProviderErrorKind {
   return 'other'
 }
 
+/** A redirect answer (fetch with redirect: 'manual'): 3xx, or an opaque redirect in browser-like runtimes. */
+function isRedirect(res: Response): boolean {
+  return res.type === 'opaqueredirect' || (res.status >= 300 && res.status < 400)
+}
+
+/** Not retried: the request is refused, the credentials stay with the configured address. */
+function redirectError(res: Response): ProviderError {
+  void res.body?.cancel().catch(() => {})
+  return new ProviderError('other', `the provider answered with a redirect (HTTP ${res.status || 'opaque'}); redirects are not followed, check the base URL`)
+}
+
 function retryableStatus(status: number): boolean {
   return status === 429 || status === 408 || status === 409 || status >= 500
 }
@@ -286,7 +297,9 @@ export class ChatClient implements ChatTransport {
       let retryable: boolean
       const timeout = AbortSignal.timeout(this.o.requestTimeoutMs ?? 300_000)
       try {
-        const res = await doFetch(`${trimBase(cred.baseUrl)}${path}`, { method: 'POST', headers, body: payload, signal: AbortSignal.any([signal, timeout]) })
+        // Görev 35 E10: never follow a redirect (the key and the session header would travel to the new address).
+        const res = await doFetch(`${trimBase(cred.baseUrl)}${path}`, { method: 'POST', headers, body: payload, redirect: 'manual', signal: AbortSignal.any([signal, timeout]) })
+        if (isRedirect(res)) throw redirectError(res)
         if (res.ok) return await readOk(res, cred.secrets)
         const text = await res.text()
         if (res.status === 401 && this.o.auth?.onUnauthorized && !refreshedAfter401) {
@@ -327,11 +340,12 @@ export class ChatClient implements ChatTransport {
     let res: Response
     try {
       const url = /^https?:\/\//i.test(path) ? path : `${trimBase(cred.baseUrl)}${path}`
-      res = await (this.o.fetchImpl ?? fetch)(url, { headers, signal })
+      res = await (this.o.fetchImpl ?? fetch)(url, { headers, redirect: 'manual', ...(signal ? { signal } : {}) })
     } catch (e) {
       if (signal?.aborted) throw new ProviderError('aborted', 'aborted')
       throw new ProviderError('other', this.o.safeErrors ? 'network error' : scrubAll(`network error: ${(e as Error)?.message ?? String(e)}`, cred.secrets))
     }
+    if (isRedirect(res)) throw redirectError(res)
     const text = await res.text()
     if (!res.ok) {
       const kind = errorKindForStatus(res.status)

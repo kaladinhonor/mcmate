@@ -379,7 +379,7 @@ test('B: agent init --empty, delta, ack, unchanged skip, changed delta', async (
   const work = tmpDir(t, 'work')
   const stateDir = tmpDir(t, 'agent-state')
   const init = await run(vm, work, ['init', '--state-dir', stateDir, '--empty'])
-  assert.deepEqual(init, { ok: true, ackedId: '', ackedFiles: 0, ackedSeq: null })
+  assert.deepEqual(init, { ok: true, ackedId: '', ackedFiles: 0, ackedSeq: null, firstUse: true })
 
   const d1 = await run(vm, work, ['delta'])
   assert.equal(d1.ok, true, JSON.stringify(d1))
@@ -453,8 +453,9 @@ test('B: wait returns changed:true after a note is written and changed:false aft
   assert.equal(w1.ok, true)
   assert.equal(w1.changed, true)
   assert.ok(w1.waitedMs < 5000)
-  // a delta takes the new signature as its baseline: no change afterwards
-  await run(vm, work, ['delta'])
+  // the acked delta takes the new signature as its baseline (Görev 35 E04: only after the ack): no change afterwards
+  const dd = await run(vm, work, ['delta'])
+  await run(vm, work, ['ack', '--id', dd.id])
   const w2 = await run(vm, work, ['wait', '--max-sec', '1', '--poll-ms', '100'])
   assert.equal(w2.ok, true)
   assert.equal(w2.changed, false)
@@ -614,9 +615,10 @@ test('C: packInstall leaves out secrets, state, dependencies and build output', 
   put(root, 'secrets/subscriptions.json', '{}')
   put(root, 'tools/mcmate/colab-remote.mjs', '// code')
   put(root, 'tools/cli.mjs', '// cli')
-  const pkgFile = ['packages', 'demo', 'main.ts'].join('/') // built: the reference gate reads path-like literals
+  const pkgFile = ['packages', 'demo', 'src', 'main.ts'].join('/') // built: the reference gate reads path-like literals
   put(root, pkgFile, '// bot')
-  const pk = packInstall(root, {})
+  put(root, 'packages/demo/data/agent.sqlite', 'db')
+  const pk = packInstall(root, { kind: 'source' })
   const paths = unpackTar(zlib.gunzipSync(pk.buf)).map((e) => e.path).sort()
   assert.equal(pk.files, paths.length)
   assert.deepEqual(paths, ['package.json', pkgFile, 'tools/cli.mjs', 'tools/mcmate/colab-remote.mjs'])
@@ -652,7 +654,7 @@ function fakeColab({ sessions = '[colab] No active sessions found on server.\n',
         if (code.includes('NODE_V')) return bootstrap === 'ok' ? { code: 0, stdout: `${RESULT_PREFIX}{"ok":true,"timings":{"nodeSec":1}}\n`, stderr: '' } : { code: 0, stdout: 'Connection was lost\n', stderr: '' }
         if (code.includes('colab-remote-agent')) {
           if (code.includes('start-bot')) return { code: 0, stdout: `${RESULT_PREFIX}{"ok":true,"pid":77,"secretNames":["ANTHROPIC_API_KEY"]}\n`, stderr: '' }
-          if (code.includes('"init"')) return { code: 0, stdout: `${RESULT_PREFIX}{"ok":true,"ackedId":"","ackedFiles":0,"ackedSeq":null}\n`, stderr: '' }
+          if (code.includes('\\"init\\"')) return { code: 0, stdout: `${RESULT_PREFIX}{"ok":true,"ackedId":"","ackedFiles":0,"ackedSeq":null,"firstUse":true}\n`, stderr: '' }
           return { code: 0, stdout: `${RESULT_PREFIX}{"ok":true}\n`, stderr: '' }
         }
         return { code: 0, stdout: 'ok\n', stderr: '' }
@@ -671,11 +673,13 @@ function deviceCtx(t, { env = { ANTHROPIC_API_KEY: KEY }, colab = fakeColab(), c
   const err = []
   const spawned = []
   const tmp = tmpDir(t, 'devtmp')
+  // Görev 35 E07: the code comes from the CLI's code folder (here: a minimal source tree in the same temp root)
+  for (const f of ['package.json', 'package-lock.json', 'packages/supervisor/package.json', 'tools/cli.mjs', 'tools/mcmate/colab-remote-agent.mjs']) put(root, f, '{}')
   const ctx = {
     root, cwd: root, env, out: (l) => out.push(String(l)), err: (l) => err.push(String(l)), t: tt,
     spawn: (...a) => { spawned.push(a); return { pid: 4242, unref() {} } },
     now: () => new Date(), configFile: path.join(root, 'config.json'), platform: process.platform,
-    colabRunner: colab.runner, sleep: async () => {}, tmpDir: tmp,
+    colabRunner: colab.runner, sleep: async () => {}, tmpDir: tmp, codeRoot: root, installKind: 'source',
   }
   return { ctx, out, err, spawned, root, tmp, colab }
 }
@@ -900,7 +904,8 @@ test('E: syncOnce: no base on the device: base-missing and the VM is told to res
   const r = await syncOnce(ctx, o, remote, 'important')
   assert.equal(r.ok, false)
   assert.equal(r.code, 'base-missing')
-  assert.deepEqual(remote.agentCalls.map((a) => a[0]), ['delta', 'reset'])
+  // Görev 35: the VM is reset and one full transfer is tried at once (here the fake VM answers the same delta again)
+  assert.deepEqual(remote.agentCalls.map((a) => a[0]), ['delta', 'reset', 'delta'])
   assert.equal(newestValid(stateDir), null)
 })
 

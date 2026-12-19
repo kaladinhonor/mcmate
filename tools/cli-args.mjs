@@ -39,6 +39,8 @@ export const COMMANDS = Object.freeze({
       '--force-restore': null, '--no-build': null, '--real': null, '--stdin-guard': null, '--json': null,
       // Görev 32 (`colab remote`):
       '--session': 'NAME', '--high-mem': null, '--interval': 'TIME', '--source': 'KIND', '--repo': 'URL', '--ref': 'REF', '--foreground': null,
+      // Görev 35 (`colab remote stop --force`: close the machine even without a verified last save):
+      '--force': null,
     },
   },
   update: { flags: { '--yes': null, '--json': null } },

@@ -191,31 +191,37 @@ mcmate colab remote start --answers FILE --real --max-hours 8 --foreground --kee
 mcmate colab remote status
 mcmate colab remote save
 mcmate colab remote stop
+mcmate colab remote stop --force
 ```
 
 `start` tek bir standart CPU makinesi açar; yüksek RAM'li makine yalnız `--high-mem` ile (Colab Pro ister). Sonra:
 
-1. bu kurulumun kodunu yükler (varsayılan, `--source package`) ya da git deposunu klonlar (`--source git`);
-2. Node.js'i kurar (sağlama toplamı doğrulanır) ve derler; bu birkaç dakika sürer;
+1. bu kurulumun kodunu yükler (varsayılan, `--source package`) ya da git deposunu klonlar (`--source git`). Yükleme, açık bir kod dosyası listesidir ve veri klasöründen değil, çalışan mcmate'in klasöründen alınır. Kaynak deposu (source checkout) kaynaklarını gönderir, makine bunları derler. Bir npm kurulumu (`npm i -g mcmate`) kurulu, önceden derlenmiş paketini gönderir (paketlenmiş modüller dahil); makine diğer bağımlılıkları kurar ve derleme yapmaz. Ayarlar, answers dosyaları, notlar, `.env` dosyaları ve kullanıcı verisi hiçbir zaman içinde olmaz. Kod eksikse `start` makine açılmadan durur (çıkış kodu 2);
+2. Node.js'i kurar (sağlama toplamı doğrulanır) ve kaynak deposunda derler; bu birkaç dakika sürer;
 3. durum klasöründeki en yeni geçerli anlık görüntüyü yükler;
-4. botu makinede arka planda başlatır.
+4. botu makinede arka planda başlatır. Bundan önce makine, yüklenen anlık görüntüyü tam olarak kabul etmelidir: numarasını ve dosya listesini. Orada olan ama okunamayan bir anlık görüntü başlatmayı durdurur ve bot başlamaz. Bu, hiç anlık görüntünün olmadığı ilk başlatmadan farklıdır.
 
-Ardından cihazında arka planda bir eşitleme döngüsü çalışır. Günlüğü `<state>/remote/sync.log` dosyasıdır. `--foreground` ile döngü terminalinde kalır ve Ctrl+C güvenle durdurur. `--session` Colab oturumuna ad verir (varsayılan `mcmate`). `status` makineyi, botu, döngüyü ve en yeni anlık görüntüyü gösterir. `save` durumu şimdi cihazına kopyalar. `stop` botu güvenle durdurur, son kopyayı alır, makinedeki gizli değerleri siler ve makineyi kapatır.
+`--answers FILE` ile dosya yalnız kurulum alanlarıyla yeniden oluşturulur. İçine yazılmış anahtar değerleri (`providers[].apiKey`, `discord.token`) çıkarılır ve diğer anahtarlar gibi gider (RAM dosyası, bkz. [Anahtarlar ve gizlilik](#anahtarlar-ve-gizlilik)). Yeniden oluşturulan dosya `stop` sırasında makineden silinir.
+
+Ardından cihazında arka planda bir eşitleme döngüsü çalışır. Günlüğü `<state>/remote/sync.log` dosyasıdır. `--foreground` ile döngü terminalinde kalır ve Ctrl+C güvenle durdurur. `--session` Colab oturumuna ad verir (varsayılan `mcmate`). `status` makineyi, botu, döngüyü ve en yeni anlık görüntüyü gösterir. `save` durumu şimdi cihazına kopyalar. Makine meşgul kalırsa `save` hiçbir şeyin kaydedilmediğini bildirir ve 1 koduyla çıkar. `stop` botu güvenle durdurur, son kopyayı alır, makinedeki gizli değerleri siler ve makineyi kapatır.
+
+`stop` makineyi ancak bot durduğunda ve son kopya doğrulandığında kapatır. Bu, ya makinenin dosya listesiyle cihazda geri okunan yeni bir anlık görüntüdür, ya da dosya listesi cihazdaki en yeni anlık görüntüyle aynı olan bir "değişiklik yok" sonucudur. Makine meşgulken ya da hâlâ geri yüklerken `stop` yeniden dener. Aksi halde makine açık kalır, çıkış kodu 1 olur ve mcmate nasıl düzelteceğini söyler: `save` çalıştır, sonra `stop`'u yeniden çalıştır. `stop --force` makineyi yine de kapatır. Cihazın hangi anlık görüntüyü tuttuğunu ve makinedeki sonraki değişikliklerin kaybolacağını söyler; çıkış kodu yine 1'dir.
 
 ### Kayıt nasıl çalışır
 
 - Kayıt artımlıdır. mcmate her dosyanın sağlama toplamını karşılaştırır; yalnız değişen dosyalar gider.
 - Cihazın birleştirilmiş, tam bir kopya tutar. Her kopya kendi başına geri yüklenen ve doğrulanan normal bir anlık görüntüdür. Cihaz 3 nesil tutar (`--keep N` bunu değiştirir).
 - Hiçbir şey değişmediyse kopya alınmaz.
-- Harcama defteri ve notlar değiştikten hemen sonra kopyalanır: döngü bunları makinede bekler.
-- Aynı anda tek kopya çalışır. Bir kopya sürerken vadesi gelen periyot atlanır ve sayılır.
+- Cihaz bir kopyayı yalnız kendi en yeni anlık görüntüsünün üzerine kurulmuşsa kabul eder. Yolda bir onay kaybolduysa sonraki kopya tam kopya olur. Daha eski hiçbir şey en yeni anlık görüntü olmaz.
+- Harcama defteri ve notlar değiştikten hemen sonra kopyalanır: döngü bunları makinede bekler. Defter ya da not değişikliği ancak cihaz onayladıktan sonra kopyalanmış sayılır; o zamana kadar yeniden denenir.
+- Her durum klasörü için aynı anda tek kopya çalışır, terminaller arasında da. Başka bir terminalden gelen `save` ya da `stop` sırasını bekler ve her istek kendi yanıtını alır. Bir kopya sürerken vadesi gelen periyot atlanır ve sayılır.
 - Varsayılan periyot 5 dakikadır. `--interval` ile ayarla, örneğin `--interval 1m`; izin verilen aralık 30 saniyeden 60 dakikaya.
 
 Bir test çalıştırmasından, yalnız örnek olarak sayılar: birkaç dosyası değişen bir kopya yaklaşık 0,5 ile 1 KB idi ve baştan sona yaklaşık 10 sn sürdü; çoğu Colab CLI gidiş gelişleriydi. Değişiklik olmayan bir denetim yaklaşık 4 ile 7 sn sürdü. Tutarlı SQLite kopyası yaklaşık 0,3 ile 1,3 sn sürdü ve botu durdurmaz.
 
 ### Anahtarlar ve gizlilik
 
-- Yalnız ayarların istediği anahtar adları gönderilir. Makinenin RAM'ine (`/dev/shm`) yüklenen bir dosyayla gider. Makine, bot dosyayı okur okumaz onu siler. Anahtarlar hiçbir zaman bir komut satırında ya da günlükte yer almaz.
+- Yalnız ayarların istediği anahtar adları gönderilir: sağlayıcı API anahtarları, etkin bir `channels.discord`'un Discord token'ı ve giriş eklentisinin parolası. Makinenin RAM'ine (`/dev/shm`) yüklenen bir dosyayla gider. Makine, bot dosyayı okur okumaz onu siler. Anahtarlar hiçbir zaman bir komut satırında ya da günlükte yer almaz.
 - Microsoft giriş önbelleği durumun parçası olduğu için anlık görüntünün içinde taşınır.
 - `stop` ile makine gizli değerleri ve giriş önbelleğini siler, sonra makine silinir.
 - Cihazındaki durum klasörü token'ları düz dosyalarda tutar. Gizli tut.
@@ -224,9 +230,9 @@ Bir test çalıştırmasından, yalnız örnek olarak sayılar: birkaç dosyası
 
 - Colab CLI yok ya da giriş yapılmamış: mcmate bunu söyler ve ne çalıştıracağını yazar.
 - Hesabın aynı anda açık makine sınırına ulaştı: mcmate bunu söyler. Açmadığı bir makineyi asla durdurmaz ya da ona dokunmaz. Yalnız kendi oturumunun adını verir ve `--all` kullanmaz.
-- Bağlantı koptu: en yeni geçerli anlık görüntü cihazında kalır, çünkü başarısız bir kopya hiçbir şey yazmaz. Bağlantısını yitiren Colab CLI çağrıları yeniden denenir.
+- Bağlantı koptu: en yeni geçerli anlık görüntü cihazında kalır, çünkü başarısız bir kopya hiçbir şey yazmaz. Bağlantısını yitiren Colab CLI çağrıları yeniden denenir. Durdurulduktan sonra bile bitmeyen bir Colab CLI çağrısından, ek bir sınırdan sonra vazgeçilir ve belirsiz olarak bildirilir.
 - Bozuk bir anlık görüntü, notebook kipiyle aynı `.hold` ve geri dönüş kurallarına uyar (bkz. [Geri yükleme](#geri-yükleme)).
-- Makine yüklenen kaydı geri yüklemeyi bitirmeden kopya alınmaz. Harcama defterini (`.hold` dosyası olmadan) ya da dosyaların yarısından fazlasını düşürecek bir kopya reddedilir. İkisi de yarım geri yüklenmiş bir makineden korur.
+- Makine yüklenen kaydı geri yüklemeyi bitirmeden kopya alınmaz. Harcama defterini (`.hold` dosyası olmadan) düşürecek bir kopya reddedilir. Cihazdaki en yeni anlık görüntünün dosyalarının yarısından fazlasını yerine yenisini koymadan çıkaran bir kopya da reddedilir (yeni liste yarısından kısa kalır). Bu, tam kopya için de ve her boyutta geçerlidir: örneğin 8 dosyadan 6'sını çıkarmak reddedilir, 4'ünü çıkarmak olağan bir kopyadır, adı değişen bir klasör de olağan bir kopyadır. En yeni geçerli anlık görüntü kalır. İkisi de yarım geri yüklenmiş bir makineden korur.
 - Makine kaybolursa: döngü durur ve son geçerli anlık görüntü korunur.
 - Yarıda başarısız olan bir başlatma, açtığı makineyi kapatır.
 

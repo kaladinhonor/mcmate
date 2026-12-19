@@ -65,6 +65,7 @@ npx mcmate setup
 7. **Sahip ve arkadaşlar**: senin Minecraft adın (bot bu hesapla asla bağlanmaz) ve arkadaşlarının adları; isteğe bağlı görünen ad ve Discord kullanıcı kimliği.
 8. **Discord** (isteğe bağlı): bot token'ının değişken adı, token'ın kendisi (gizli) ve sunucu ile kanal kimlikleri.
 9. **Ses** (isteğe bağlı): ses dili, konuşmadan yazıya modeli ve yazıdan konuşmaya motoru.
+10. **Boşta oyun** (varsayılan evet, Enter ile geçilir): `autonomy.enabled`, kimse bir şey istemediğinde bot kendi başına oynar. Kapalıyken bot yalnız mesajlara ve oyun olaylarına tepki verir; sunucuda yalnızken bekler. Boşta oyun daha çok model çağrısı demektir; saatlik bütçe yine geçerlidir. Kapatmak için: `mcmate config set autonomy.enabled false` ya da cevap dosyasında `"autonomy": false`.
 
 Sonunda sihirbaz sıradaki adımları söyler: `mcmate doctor`, sonra `mcmate start`. Microsoft hesabıyla sihirbazda giriş yapmadıysan botu bir kez `mcmate login --microsoft` ile giriş yaptır.
 
@@ -96,6 +97,7 @@ Betikler ve testler için cevapları bir JSON dosyasına yaz:
   "owner": { "minecraftName": "Owner" },
   "friends": [{ "minecraftName": "Alice" }],
   "voice": { "enabled": false },
+  "autonomy": true,
   "budget": { "maxCallsPerHour": 400, "maxUsdPerHour": 2 }
 }
 ```

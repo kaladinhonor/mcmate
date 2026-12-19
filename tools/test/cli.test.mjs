@@ -270,6 +270,7 @@ test('setup (interactive, scripted): subscription warning gate, hidden key, defa
     '', // bot name (default = username)
     'Owner', '', 'Alice', '', '', '', '', // owner (no Discord id), one friend (display, discord, role), done
     'n', 'n', // discord, voice
+    '', // idle play (Görev 34): Enter = yes
   ]
   const shown = [], secrets = []
   const prompter = {
@@ -291,6 +292,18 @@ test('setup (interactive, scripted): subscription warning gate, hidden key, defa
   assert.deepEqual(config.budgets, { player: { maxCallsPerHour: 400 } })
   assert.equal(config.roles.player.provider, 'anthropic')
   assert.deepEqual(Object.keys(s), ['ANTHROPIC_API_KEY'])
+  assert.ok(shown.some((l) => /Play on its own when nobody/.test(l) && l.includes('(y/n)')), 'idle play is asked')
+  assert.deepEqual(config.autonomy, { enabled: true }, 'Enter = yes')
+})
+
+test('setup: idle play (autonomy.enabled), Görev 34: wizard default yes, answers file without the key = on; false kept; bad value refused', () => {
+  const base = { providers: ['anthropic'], server: { username: 'MateBot' }, owner: { minecraftName: 'Owner' } }
+  assert.deepEqual(buildConfig(base).config.autonomy, { enabled: true })
+  assert.deepEqual(buildConfig({ ...base, autonomy: false }).config.autonomy, { enabled: false })
+  assert.deepEqual(buildConfig({ ...base, autonomy: { enabled: false } }).config.autonomy, { enabled: false })
+  assert.deepEqual(buildConfig({ ...base, autonomy: { enabled: true } }).config.autonomy, { enabled: true })
+  assert.throws(() => buildConfig({ ...base, autonomy: 'yes' }), (e) => e instanceof SetupError && e.code === 'autonomy')
+  assert.throws(() => buildConfig({ ...base, autonomy: { enabled: 'no' } }), (e) => e instanceof SetupError && e.code === 'autonomy')
 })
 
 // ---------------------------------------------------------------- config, models, create plugin

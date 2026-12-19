@@ -432,6 +432,7 @@ test('setup (interactive): login plugin env name, owner permission typed, Micros
     'y', 'MY_PW', // login plugin + env name
     'mc.example.net', // permission confirmation
     'Mate', '', '', 'n', 'n', // bot name, owner, friend done, discord, voice
+    '', // idle play
   ]
   const shown = []
   const prompter = {

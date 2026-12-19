@@ -191,31 +191,37 @@ mcmate colab remote start --answers FILE --real --max-hours 8 --foreground --kee
 mcmate colab remote status
 mcmate colab remote save
 mcmate colab remote stop
+mcmate colab remote stop --force
 ```
 
 `start` opens one standard CPU machine; a high-RAM machine only with `--high-mem` (needs Colab Pro). It then:
 
-1. uploads the code of this install (default, `--source package`) or clones the git repository (`--source git`);
-2. installs Node.js (the checksum is verified) and builds, which takes a few minutes;
+1. uploads the code of this install (default, `--source package`) or clones the git repository (`--source git`). The upload is an explicit list of code files, taken from the folder of the running mcmate, not from the data folder. A source checkout sends its sources, and the machine builds them. An npm install (`npm i -g mcmate`) sends its installed, already built package (bundled modules included); the machine installs the other dependencies and does not build. Settings, answers files, notes, `.env` files and user data are never in it. When the code is incomplete, `start` stops before a machine is opened (exit code 2);
+2. installs Node.js (the checksum is verified) and, for a source checkout, builds, which takes a few minutes;
 3. uploads the newest valid snapshot from the state folder;
-4. starts the bot on the machine in the background.
+4. starts the bot on the machine in the background. Before that, the machine must accept exactly the uploaded snapshot: its number and its file list. A snapshot that is there but cannot be read stops the start, and the bot does not start. This is different from a first start, where there is no snapshot at all.
 
-After that a sync loop runs in the background on your device. Its log is `<state>/remote/sync.log`. With `--foreground` the loop stays in your terminal and Ctrl+C stops safely. `--session` names the Colab session (default `mcmate`). `status` shows the machine, the bot, the loop and the newest snapshot. `save` copies the state to your device now. `stop` stops the bot safely, makes the last copy, wipes the secrets on the machine and closes it.
+With `--answers FILE`, the file is rebuilt with the setup fields only. Key values written in it (`providers[].apiKey`, `discord.token`) are taken out and travel like the other keys (the RAM file, see [Keys and privacy](#keys-and-privacy)). The rebuilt file is deleted on the machine at `stop`.
+
+After that a sync loop runs in the background on your device. Its log is `<state>/remote/sync.log`. With `--foreground` the loop stays in your terminal and Ctrl+C stops safely. `--session` names the Colab session (default `mcmate`). `status` shows the machine, the bot, the loop and the newest snapshot. `save` copies the state to your device now. When the machine stays busy, `save` reports that nothing was saved and exits with 1. `stop` stops the bot safely, makes the last copy, wipes the secrets on the machine and closes it.
+
+`stop` closes the machine only when the bot has stopped and the last copy is verified. That is either a new snapshot that reads back on the device with the machine's file list, or "no change" whose file list is the newest snapshot on the device. While the machine is busy or still restoring, `stop` tries again. Otherwise the machine stays open, the exit code is 1 and mcmate says how to recover: run `save`, then `stop` again. `stop --force` closes the machine anyway. It says which snapshot the device keeps and that later changes on the machine are lost; the exit code is still 1.
 
 ### How saving works
 
 - Saving is incremental. mcmate compares a checksum of every file, and only changed files travel.
 - Your device keeps a merged, complete copy. Every copy is a normal snapshot that restores and verifies on its own. The device keeps 3 generations (`--keep N` changes this).
 - When nothing changed, no copy is made.
-- The spend ledger and the notes are copied right after they change: the loop waits for them on the machine.
-- One copy runs at a time. A period that falls due during a copy is skipped and counted.
+- The device accepts a copy only when it is built on its newest snapshot. If a confirmation got lost on the way, the next copy is a full one. Nothing older ever becomes the newest snapshot.
+- The spend ledger and the notes are copied right after they change: the loop waits for them on the machine. A ledger or note change counts as copied only after the device confirmed it; until then it is tried again.
+- One copy runs at a time per state folder, also across terminals. A `save` or `stop` from another terminal waits for its turn, and each request gets its own answer. A period that falls due during a copy is skipped and counted.
 - The default period is 5 minutes. Set it with `--interval`, for example `--interval 1m`; allowed are 30 seconds to 60 minutes.
 
 Numbers from one test run, as examples only: a copy with a few changed files was about 0.5 to 1 KB and took about 10 s from start to end, mostly Colab CLI round trips. A check with no change took about 4 to 7 s. The consistent SQLite copy took about 0.3 to 1.3 s and does not stop the bot.
 
 ### Keys and privacy
 
-- Only the key names that the settings need are sent. They go in a file that is uploaded to the machine's RAM (`/dev/shm`). The machine deletes the file as soon as the bot has read it. Keys are never on a command line or in a log.
+- Only the key names that the settings need are sent: the provider API keys, the Discord token of an enabled `channels.discord` and the login-plugin password. They go in a file that is uploaded to the machine's RAM (`/dev/shm`). The machine deletes the file as soon as the bot has read it. Keys are never on a command line or in a log.
 - The Microsoft sign-in cache travels inside the snapshot, because it is part of the state.
 - On `stop` the machine wipes the secrets and the sign-in cache, and then it is deleted.
 - The state folder on your device holds tokens in plain files. Keep it private.
@@ -224,9 +230,9 @@ Numbers from one test run, as examples only: a copy with a few changed files was
 
 - The Colab CLI is missing or not signed in: mcmate says so and tells you what to run.
 - Your account has reached its limit of machines open at once: mcmate says so. It never stops or touches a machine it did not open. It only names its own session and never uses `--all`.
-- The connection is lost: the newest valid snapshot stays on your device, because a failed copy writes nothing. Colab CLI calls that lose their connection are retried.
+- The connection is lost: the newest valid snapshot stays on your device, because a failed copy writes nothing. Colab CLI calls that lose their connection are retried. A Colab CLI call that does not end even after it was stopped is given up after a further limit and reported as unclear.
 - A damaged snapshot follows the same `.hold` and fall-back rules as the notebook mode (see [Restore](#restore)).
-- No copy is taken while the machine is still restoring the uploaded snapshot. A copy that would drop the spend ledger (without a `.hold` file), or more than half of the files, is refused. Both protect against a half-restored machine.
+- No copy is taken while the machine is still restoring the uploaded snapshot. A copy that would drop the spend ledger (without a `.hold` file) is refused. So is a copy that removes more than half of the files of the newest snapshot on the device without replacing them (the new list is less than half as long). This holds also for a full copy and at any size: for example, 6 of 8 files removed is refused, 4 of 8 is a normal copy, and a folder that was renamed is a normal copy too. The newest valid snapshot stays. Both protect against a half-restored machine.
 - The machine disappears: the loop stops and the last valid snapshot is kept.
 - A start that fails half way closes the machine it opened.
 

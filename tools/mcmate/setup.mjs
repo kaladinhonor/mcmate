@@ -174,6 +174,16 @@ export function buildConfig(answers, { now = () => new Date() } = {}) {
     }
   }
 
+  // Görev 34: idle play (autonomy.enabled). Without it the bot acts only on events (a message, a finished job), so
+  // alone on a server it waits. The wizard asks with yes as the default (Enter keeps it on);
+  // an answers file without the key means on. Turn it off later with `mcmate config set autonomy.enabled false`.
+  const au = answers.autonomy
+  let auOn = true
+  if (typeof au === 'boolean') auOn = au
+  else if (isObj(au) && typeof au.enabled === 'boolean') auOn = au.enabled
+  else if (au !== undefined && au !== null && !(isObj(au) && au.enabled === undefined)) throw new SetupError('autonomy', { value: JSON.stringify(au) })
+  config.autonomy = { enabled: auOn }
+
   // Bot name
   if (str(answers.botName)) config.botName = str(answers.botName)
 
@@ -609,6 +619,11 @@ export async function askAnswers({ prompter: p, makeT, initialLanguage = 'en', r
     // Görev 26 Y15: the voice choice is only a preference; say now which local parts are not installed yet.
     for (const line of await voiceSetupNotes({ t, config: { voice: {}, ...(answers.discord?.voiceChannelId ? { channels: { discord: { voiceChannelId: answers.discord.voiceChannelId } } } : {}) }, root, env: voiceEnv })) p.say(line)
   }
+
+  // 10. Idle play (Görev 34): shown as yes; Enter keeps it on.
+  p.say(`
+${t('setup.section.autonomy')}`)
+  answers.autonomy = { enabled: await yesNo(t('setup.ask.autonomy'), true) }
   return answers
 }
 

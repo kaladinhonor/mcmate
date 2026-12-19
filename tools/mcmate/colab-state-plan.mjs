@@ -28,6 +28,11 @@ export const MAX_UNZIPPED = 1024 * 1024 * 1024
 const EXCLUDED_NAME = /(?:\.lock|\.tmp|\.part|\.probe|-wal|-shm|-journal|\.env)$|\.corrupt-|^olay-anahtari$/i
 const EXCLUDED_DIR = new Set(['logs', 'loglar', 'node_modules', 'dist', 'modeller', 'models', '.git'])
 const EXCLUDED_DIR_UPPER = new Set([...EXCLUDED_DIR].map((s) => s.toUpperCase()))
+/**
+ * Work folders of an installer that are never state (Görev 35 live run: the knowledge pack downloads into
+ * game/.staging-<version>-<pid>/ and is renamed when complete; the MCP's TEMP_GAME_DIR names the same set).
+ */
+const WORK_DIR = /^\.staging-|\.(?:old|new|tmp|part)(?:[-._]\w*)?$/i
 const TRANSCRIPTS_REL = '.runtime/claude-config/projects'
 const SESSION_REL = '.runtime/player-session.json'
 export const SPEND_LEDGER_REL = 'data/spend-ledger.json'
@@ -290,7 +295,7 @@ export function statePlan({ root, env = process.env, exists = fs.existsSync } = 
       const rel = relInside(root, abs)
       if (rel === null) continue
       if (d.isDirectory()) {
-        if (EXCLUDED_DIR.has(d.name)) skipped.push({ rel, reason: 'excluded' })
+        if (EXCLUDED_DIR.has(d.name) || WORK_DIR.test(d.name)) skipped.push({ rel, reason: 'excluded' })
         else walk(abs, only)
       } else if (!only || d.name.endsWith(only) || d.isSymbolicLink()) {
         consider(abs, rel, d)
