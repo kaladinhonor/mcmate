@@ -1,0 +1,135 @@
+# Temporary workflow of Task 31: lives ONLY on the iyilestirme branch (as .github/workflows/iyilestirme-test.yml, with
+# its helper at .github/iyilestirme/annotate.mjs) and never goes to main. It runs the gates, tests (with the Linux
+# sandbox tests enabled), lint and coverage (ubuntu, Node 26), the npm package checks and CodeQL on the branch.
+# Every step runs through annotate.mjs: a failing step writes `::error` annotations (failing test names and first
+# lines) that the public API returns without signing in.
+name: iyilestirme test (temporary)
+on:
+  push: { branches: [iyilestirme] }
+  workflow_dispatch: {}
+permissions: { contents: read }
+concurrency:
+  group: iyilestirme-${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run: { shell: bash }
+jobs:
+  gates:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v7
+        with: { node-version: 26 }
+      - name: Leak gate (secrets, personal data, local paths)
+        run: node .github/iyilestirme/annotate.mjs "leak gate" "node tools/leak-gate.mjs --root ."
+      - name: Documentation translations (EN + TR)
+        if: ${{ !cancelled() }}
+        run: node .github/iyilestirme/annotate.mjs "docs-i18n-check" "node tools/docs-i18n-check.mjs --root ."
+      - name: References (imports, scripts, workflows and document links point at files that exist)
+        if: ${{ !cancelled() }}
+        run: node .github/iyilestirme/annotate.mjs "ref-gate" "node tools/ref-gate.mjs --root ."
+      - name: Code hygiene (no ts-ignore, TODO markers, eval, innerHTML in the sources)
+        if: ${{ !cancelled() }}
+        run: node .github/iyilestirme/annotate.mjs "hygiene-gate" "node tools/hygiene-gate.mjs --root ."
+  test:
+    needs: gates
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        node: [24, 26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - name: Vendor stack (pinned protocol stack from source commits)
+        run: node .github/iyilestirme/annotate.mjs "vendor:stack" "npm run vendor:stack"
+      - name: npm ci
+        run: node .github/iyilestirme/annotate.mjs "npm ci" "npm ci --include=dev"
+      - name: Build
+        id: build
+        run: node .github/iyilestirme/annotate.mjs "build" "npm run build"
+      - name: Allow unprivileged user namespaces (Linux sandbox tests of generated skills)
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        # A failure is logged, not fatal: the sandbox tests then skip as before.
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || echo "::warning::could not lift the user namespace restriction; the Linux sandbox tests will be skipped"
+      - name: Unit tests (no network, no server, no model keys)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: node .github/iyilestirme/annotate.mjs "npm test" "npm test"
+        env:
+          MCMATE_TEST_REQUIRE_BUILD: '1'   # a missing build fails the tool tests instead of skipping them
+      - name: CLI from the clone (npx mcmate --help)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && runner.os != 'Windows' }}
+        run: node .github/iyilestirme/annotate.mjs "CLI from the clone" 'test "$(git ls-files -s tools/cli.mjs | cut -d" " -f1)" = 100755 && npx --no-install mcmate --help'
+      - name: Python syntax (TTS helper)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && runner.os != 'Windows' }}
+        run: node .github/iyilestirme/annotate.mjs "Python syntax" "python3 -m py_compile packages/voice/tts/server.py"
+      - name: npm package (pack + content checks + leak gate)
+        id: pack
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: node .github/iyilestirme/annotate.mjs "npm-pack" "node scripts/npm-pack.mjs"
+      - name: npm package smoke test (global install into a temporary prefix)
+        if: ${{ !cancelled() && steps.pack.outcome == 'success' }}
+        run: |
+          V=$(node -p "require('./package.json').version")
+          node .github/iyilestirme/annotate.mjs "package-smoke" "node scripts/package-smoke.mjs .cache/npm-pack/mcmate-$V.tgz"
+  coverage:
+    needs: gates
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+      - name: Vendor stack (pinned protocol stack from source commits)
+        run: node .github/iyilestirme/annotate.mjs "vendor:stack" "npm run vendor:stack"
+      - name: npm ci
+        run: node .github/iyilestirme/annotate.mjs "npm ci" "npm ci --include=dev"
+      - name: Build
+        id: build
+        run: node .github/iyilestirme/annotate.mjs "build" "npm run build"
+      - name: Lint (ESLint, JavaScript only; needs the dev dependencies from npm ci, so it runs here and not in gates)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: node .github/iyilestirme/annotate.mjs "lint" "npm run lint"
+      - name: Allow unprivileged user namespaces (Linux sandbox tests of generated skills)
+        if: ${{ !cancelled() }}
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || echo "::warning::could not lift the user namespace restriction; the Linux sandbox tests will be skipped"
+      - name: Unit tests with coverage report (report only, no threshold)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: node .github/iyilestirme/annotate.mjs "test:coverage" "npm run test:coverage"
+        env:
+          MCMATE_TEST_REQUIRE_BUILD: '1'
+      - name: Coverage artifact
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage
+          path: .cache/coverage/
+          if-no-files-found: warn
+  codeql:
+    needs: gates
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [javascript-typescript, python]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+      - uses: github/codeql-action/analyze@v4
+        with:
+          category: /language:${{ matrix.language }}
