@@ -48,6 +48,17 @@ const str = (v) => (typeof v === 'string' ? v.trim() : v === undefined || v === 
  * secrets: { ENV_NAME: value | undefined } (undefined = add an empty line for the user to fill in).
  * logins: provider ids that still need `mcmate login --provider <id>`.
  */
+/**
+ * Görev 34 / Codex 6 B02: the idle-play answer. Missing (undefined) = on; otherwise only true, false or
+ * { "enabled": true|false } (no other key). Anything else (null, {}, { "enable": false }, "false", 0) is refused.
+ */
+export function autonomyFromAnswers(au) {
+  if (au === undefined) return true
+  if (typeof au === 'boolean') return au
+  if (isObj(au) && Object.keys(au).length === 1 && typeof au.enabled === 'boolean') return au.enabled
+  throw new SetupError('autonomy', { value: JSON.stringify(au) })
+}
+
 export function buildConfig(answers, { now = () => new Date() } = {}) {
   if (!isObj(answers)) throw new SetupError('answersObject')
   const language = str(answers.language) || 'en'
@@ -177,12 +188,7 @@ export function buildConfig(answers, { now = () => new Date() } = {}) {
   // Görev 34: idle play (autonomy.enabled). Without it the bot acts only on events (a message, a finished job), so
   // alone on a server it waits. The wizard asks with yes as the default (Enter keeps it on);
   // an answers file without the key means on. Turn it off later with `mcmate config set autonomy.enabled false`.
-  const au = answers.autonomy
-  let auOn = true
-  if (typeof au === 'boolean') auOn = au
-  else if (isObj(au) && typeof au.enabled === 'boolean') auOn = au.enabled
-  else if (au !== undefined && au !== null && !(isObj(au) && au.enabled === undefined)) throw new SetupError('autonomy', { value: JSON.stringify(au) })
-  config.autonomy = { enabled: auOn }
+  config.autonomy = { enabled: autonomyFromAnswers(answers.autonomy) }
 
   // Bot name
   if (str(answers.botName)) config.botName = str(answers.botName)

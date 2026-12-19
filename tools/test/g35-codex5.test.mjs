@@ -629,3 +629,50 @@ test('L01 (live): a knowledge pack staged during the first copy and then renamed
   assert.equal(m2.ok, true, `a renamed folder (more files than before) is stored: ${m2.error}`)
   assert.equal(newestValid(old).entries.length, o1.files.length + 1)
 })
+
+// ---------------------------------------------------------------- Codex 6 (6. inceleme): E01 rest, B01, B02
+
+for (const [label, list] of [['empty', ''], ['unrecognized', 'unrecognized output\n']]) {
+  test(`Codex 6 E01: last save never verified and the session list is ${label}: nothing wiped, no stop, exit 1, "unknown" said`, async (t) => {
+    const d = await runningDevice(t, { sessions: list, agentReply: (a) => (a[0] === 'stop-bot' ? BOT_STOPPED : a[0] === 'delta' ? { ok: true, busy: true } : null) })
+    assert.equal(await stop(d), 1)
+    assert.equal(d.colab.of('stop').length, 0, 'Codex 6: sessions → wipe → stop was sent')
+    assert.ok(!d.colab.calls.some((c) => c.code?.includes('wiped')), 'nothing wiped')
+    assert.ok(d.err.some((l) => l.startsWith('colabRemote.stopKeptOpen')), d.err.join('\n'))
+    assert.ok(d.err.some((l) => l.startsWith('colabRemote.stopSessionUnknown')), d.err.join('\n'))
+  })
+}
+
+test('Codex 6 E01: the bot is not confirmed gone and the list is empty: kept open without --force; --force still closes', async (t) => {
+  const reply = (a) => (a[0] === 'stop-bot' ? { ok: false, code: 'transport', error: 'lost' } : a[0] === 'delta' ? { ok: true, skipped: true, id: 'x' } : null)
+  const d = await runningDevice(t, { sessions: '', agentReply: reply })
+  assert.equal(await stop(d), 1)
+  assert.equal(d.colab.of('stop').length, 0)
+  const f = await runningDevice(t, { sessions: '', agentReply: reply })
+  assert.equal(await stop(f, { '--force': true }), 1)
+  assert.ok(f.colab.of('stop').length >= 1, 'forced stop is sent')
+  assert.ok(f.err.some((l) => l.startsWith('colabRemote.forcedLoss')), f.err.join('\n'))
+})
+
+test('Codex 6 B01: the idle-play choice reaches the VM: false and { enabled: false } stay off after answersForVm', () => {
+  const base = { language: 'en', providers: ['anthropic'], server: { host: '127.0.0.1', port: 25565, auth: 'offline', username: 'MateBot' }, owner: { minecraftName: 'Owner' } }
+  for (const v of [false, { enabled: false }]) {
+    const r = answersForVm({ ...base, autonomy: v })
+    assert.equal(r.answers.autonomy, false)
+    assert.deepEqual(buildConfig(r.answers).config.autonomy, { enabled: false }, JSON.stringify(v))
+  }
+  assert.equal(answersForVm({ ...base, autonomy: { enabled: true } }).answers.autonomy, true)
+  const missing = answersForVm(base)
+  assert.equal('autonomy' in missing.answers, false)
+  assert.deepEqual(buildConfig(missing.answers).config.autonomy, { enabled: true }, 'missing = on')
+  for (const bad of ['false', null, {}, { enable: false }]) assert.throws(() => answersForVm({ ...base, autonomy: bad }), (e) => e.code === 'autonomy', JSON.stringify(bad))
+})
+
+test('Codex 6 B01: remote start refuses a bad idle-play value before any machine opens (exit 2)', async (t) => {
+  const d = deviceCtx(t)
+  const ans = path.join(d.root, 'answers-bad.json')
+  fs.writeFileSync(ans, JSON.stringify({ language: 'en', providers: ['anthropic'], server: { host: '127.0.0.1', port: 25565, auth: 'offline' }, autonomy: { enable: false } }))
+  assert.equal(await start(d, { '--answers': ans }), 2)
+  assert.equal(d.colab.of('new').length, 0, 'no machine opened')
+  assert.ok(d.err.some((l) => l.startsWith('setup.error.autonomy')), d.err.join('\n'))
+})

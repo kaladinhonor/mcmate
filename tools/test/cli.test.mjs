@@ -304,6 +304,8 @@ test('setup: idle play (autonomy.enabled), Görev 34: wizard default yes, answer
   assert.deepEqual(buildConfig({ ...base, autonomy: { enabled: true } }).config.autonomy, { enabled: true })
   assert.throws(() => buildConfig({ ...base, autonomy: 'yes' }), (e) => e instanceof SetupError && e.code === 'autonomy')
   assert.throws(() => buildConfig({ ...base, autonomy: { enabled: 'no' } }), (e) => e instanceof SetupError && e.code === 'autonomy')
+  // Codex 6 B02: a value that is written must be valid; only a missing key means on
+  for (const bad of [null, {}, { enable: false }, { enabled: false, idleSec: 5 }]) assert.throws(() => buildConfig({ ...base, autonomy: bad }), (e) => e instanceof SetupError && e.code === 'autonomy', JSON.stringify(bad))
 })
 
 // ---------------------------------------------------------------- config, models, create plugin

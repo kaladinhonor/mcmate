@@ -46,7 +46,7 @@ import { UsageError } from '../cli-args.mjs'
 import { childEnv } from '../child-env.mjs'
 import { loadInstallEnv, readConfig } from './config-store.mjs'
 import { roleAuth, findPreset } from './providers.mjs'
-import { buildConfig } from './setup.mjs'
+import { buildConfig, autonomyFromAnswers, SetupError } from './setup.mjs'
 import { packTar } from './tar-lite.mjs'
 import { mergeDelta, listId } from './colab-delta.mjs'
 import { CODE_ROOT, installKind, isPackagedKind } from '../install-kind.mjs'
@@ -342,7 +342,7 @@ export function neededSecretNames(input) {
 }
 
 /** The setup fields of an answers file (Görev 35 E06): nothing else goes to the VM. */
-const ANSWER_FIELDS = Object.freeze(['language', 'playerMode', 'providers', 'roles', 'server', 'budget', 'botName', 'owner', 'friends', 'discord', 'voice', 'microsoftLoginNow'])
+const ANSWER_FIELDS = Object.freeze(['language', 'playerMode', 'providers', 'roles', 'server', 'budget', 'botName', 'owner', 'friends', 'discord', 'voice', 'microsoftLoginNow', 'autonomy'])
 
 /**
  * answersForVm(answers) → { answers, values }: a copy with the setup fields only and without key values
@@ -353,6 +353,8 @@ export function answersForVm(answers) {
   const values = {}
   if (!isObj(answers)) return { answers: out, values }
   for (const k of ANSWER_FIELDS) if (answers[k] !== undefined) out[k] = structuredClone(answers[k])
+  // Codex 6 B01: the idle-play choice goes to the VM, checked here (SetupError before any machine opens) and as a plain boolean.
+  if (answers.autonomy !== undefined) out.autonomy = autonomyFromAnswers(answers.autonomy)
   if (Array.isArray(out.providers)) {
     out.providers = out.providers.map((p) => {
       if (!isObj(p)) return p
@@ -546,7 +548,13 @@ async function remoteStart(ctx, o) {
     if (!fs.existsSync(o.answers)) { ctx.err(t('colabRemote.answersMissing', { file: o.answers })); return 2 }
     const raw = readJson(o.answers)
     if (!isObj(raw)) { ctx.err(t('colabRemote.answersInvalid', { file: o.answers })); return 2 }
-    answers = answersForVm(raw)
+    try {
+      answers = answersForVm(raw)
+    } catch (e) {
+      if (!(e instanceof SetupError)) throw e
+      ctx.err(t(`setup.error.${e.code}`, e.vars))
+      return 2
+    }
   }
   if (!snap && !answers) {
     if (fs.existsSync(ctx.configFile) && relInside(ctx.root, ctx.configFile)) configUpload = relInside(ctx.root, ctx.configFile)
@@ -789,15 +797,16 @@ async function stopSequence(ctx, o, remote, { keep, log, force = false }) {
   res.lastSync = await verifiedSave(ctx, o, remote, { keep, reason: 'shutdown', attempts: 8, log })
   res.saved = Boolean(res.lastSync.ok && res.lastSync.verified)
   if (!(res.botStopped && res.saved)) {
-    const s = await remote.sessions()
-    const present = !s.ok || s.list.some((x) => x.name === remote.session)
-    if (present && !force) {
-      // The machine stays open: the bot may still write, or the last state is only on the VM.
+    if (!force) {
+      // The machine stays open: the bot may still write, or the last state is only on the VM. Codex 6: whatever the
+      // session list says (empty, unreadable, unrecognized), nothing is wiped and no stop is sent without --force.
+      const s = await remote.sessions()
       res.keptOpen = true
-      log(`machine kept open (bot stopped: ${res.botStopped}, last save verified: ${res.saved})`)
+      if (!s.ok || !s.list.some((x) => x.name === remote.session)) res.sessionUnknown = true
+      log(`machine kept open (bot stopped: ${res.botStopped}, last save verified: ${res.saved}${res.sessionUnknown ? ', session not listed or list unreadable' : ''})`)
       return res
     }
-    if (present) res.forced = true
+    res.forced = true
   }
   const w = await remote.exec(`import os, shutil\nfor p in (${JSON.stringify(VM.secrets)}, ${JSON.stringify(VM.app + '/.env')}, ${JSON.stringify(VM.work + '/answers.json')}):\n    try: os.remove(p)\n    except FileNotFoundError: pass\nfor d in (${JSON.stringify(VM.app + '/data/ms-cache')}, ${JSON.stringify(VM.app + '/secrets')}):\n    shutil.rmtree(d, ignore_errors=True)\nprint("wiped")\n`, { timeoutSec: 60 })
   res.wiped = w.code === 0 && /wiped/.test(w.stdout)
@@ -995,6 +1004,7 @@ async function remoteStop(ctx, o) {
   const nl = newestLocal(o.stateDir)
   if (res?.keptOpen) {
     ctx.err(t('colabRemote.stopKeptOpen', { session: info.session, cause: res.botStopped ? 'last-save' : 'bot', error: res.lastSync?.error ?? res.bot?.error ?? '-', seq: nl?.seq ?? '-' }))
+    if (res.sessionUnknown) ctx.err(t('colabRemote.stopSessionUnknown', { session: info.session }))
     return 1
   }
   if (res?.machineGone && !res.forced) ctx.out(t('colabRemote.stopped', { session: info.session, seq: res.lastSync?.seq ?? nl?.seq ?? '-' }))

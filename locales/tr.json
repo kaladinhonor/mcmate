@@ -670,6 +670,7 @@
   "colabRemote.codeIncomplete": "{dir} klasöründen gönderilecek kod eksik ({files} dosya; eksik: {missing}). Makine açılmadı. Bunu derlenmiş ya da derlenebilir koda sahip bir kurulumdan çalıştır (git klonu ya da `npm i -g mcmate`).",
   "colabRemote.answersInvalid": "Cevap dosyası bir JSON nesnesi değil: {file}",
   "colabRemote.initMismatch": "Makine yüklenen durumu kabul etmedi (beklenen kayıt {seq}, bildirdiği {got}). Bot başlatılmadı.",
+  "colabRemote.stopSessionUnknown": "Colab oturum listesi {session} makinesini göstermiyor (ya da okunamadı): makinenin hâlâ çalışıp çalışmadığı bilinmiyor. `colab sessions` ile bak; hiçbir şey silinmedi, kapatılmadı.",
   "colabRemote.stopKeptOpen": "{session} makinesi AÇIK kaldı: {cause} doğrulanamadı ({error}). Bu cihazdaki en yeni geçerli kayıt {seq}. Önce `mcmate colab remote save`, sonra yeniden `mcmate colab remote stop` dene. Yine de kapatmak için: `mcmate colab remote stop --force` (kayıt {seq} sonrasındaki değişiklikler kaybolur).",
   "colabRemote.forcedLoss": "--force ile doğrulanmış son kayıt OLMADAN kapatıldı (bot: {bot}). Cihazda {seq} numaralı kayıt ({savedAt}) duruyor; makinede ondan sonraki her değişiklik kayboldu.",
   "colabRemote.saveBusy": "Kaydedilmedi: makine hâlâ meşgul ({reason}). Bir dakika sonra yeniden dene.",
