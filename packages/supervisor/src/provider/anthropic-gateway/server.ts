@@ -9,9 +9,9 @@
 // Interrupt: when the client disconnects (SDK interrupt / "dur"), the upstream fetch is aborted.
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { randomBytes, timingSafeEqual } from 'node:crypto'
+import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import type { ChatTransport } from '../openai-compatible/http.js'
-import { parseUsage } from '../openai-compatible/http.js'
+import { parseUsage, validSessionId } from '../openai-compatible/http.js'
 import type { SchemaProfile } from '../openai-compatible/schema.js'
 import { ProviderError, type CostSource, type Effort, type Pricing, type ProviderKind, type Usage } from '../types.js'
 import { UsageLedger, type LedgerEntry } from './ledger.js'
@@ -28,6 +28,8 @@ export interface GatewayUpstream {
   cost(usage: Usage, providerUsd: number | null, pricing: Pricing | null): { costUsd: number | null; costSource: CostSource }
   /** Görev 20 A22(3): reasoning model (catalog): temperature / top_p / stop are not sent upstream. */
   isReasoning?(model: string): boolean
+  /** Session header(s) for one conversation (Command Code Provider API); undefined when the provider needs none. */
+  sessionHeaders?(id?: string): Record<string, string> | undefined
 }
 
 /** Görev 20 C30: admission check before each upstream call (hourly budgets); a refusal becomes HTTP 429. */
@@ -130,6 +132,9 @@ class GatewayHttpError extends Error {
 
 export async function startAnthropicGateway(o: AnthropicGatewayOptions): Promise<AnthropicGateway> {
   const authToken = o.authToken ?? randomBytes(32).toString('hex')
+  // Command Code Provider API: one stable session id per conversation. Claude Code sends its own
+  // (X-Claude-Code-Session-Id); a client without one shares this gateway's id.
+  const gatewaySessionId = randomUUID()
   const tokenBuf = Buffer.from(authToken)
   const ledger = o.ledger ?? new UsageLedger()
   const names = new ToolNames()
@@ -264,7 +269,8 @@ export async function startAnthropicGateway(o: AnthropicGatewayOptions): Promise
     })
     const zero: Usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
     try {
-      const resp = await o.upstream.transport.post(body, ac.signal)
+      const sid = validSessionId(req.headers['x-claude-code-session-id']) ?? gatewaySessionId
+      const resp = await o.upstream.transport.post(body, ac.signal, undefined, o.upstream.sessionHeaders?.(sid))
       const { usage, costUsd } = parseUsage(resp.usage)
       const respModel = typeof resp.model === 'string' && resp.model ? resp.model : model
       const cost = o.upstream.cost(usage, costUsd, o.upstream.pricing(respModel) ?? o.upstream.pricing(model))
