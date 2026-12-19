@@ -157,6 +157,42 @@ export async function sayViaBridge(
   return out
 }
 
+/** `say` description when Discord is on (the text before Görev 37, unchanged). */
+export const SAY_DESCRIPTION_DISCORD =
+  "Discord ses kanalında kısa konuş (TTS) ya da yazılı kanala yaz; sohbet kanalından (telegram/web) gelen isteğin cevabı o kanala gider. 1-2 kısa Türkçe cümle. Aynı turda birden çok kişi/kanal cevap bekliyorsa 'to' alanına kişinin adını yaz. Köprü kapalıysa hata döner; o zaman oyun sohbetine geçme."
+
+type ChannelSettings = { channels?: { discord?: { enabled?: boolean }; web?: { enabled?: boolean }; telegram?: { enabled?: boolean } } }
+
+/**
+ * Görev 37 B2: which text channel a message with no request behind it reaches (the voice bridge's rule, ses/src/
+ * http-api.js): Discord when it is on; with Discord off the local web panel when it is on; otherwise none.
+ */
+export function textChannelsOf(s: ChannelSettings | undefined): { discord: boolean; web: boolean; telegram: boolean } {
+  const c = s?.channels
+  return { discord: c?.discord?.enabled !== false, web: c?.web?.enabled === true, telegram: c?.telegram?.enabled === true }
+}
+
+/** Görev 37 B2: the `say` description for this install (G36: with Discord off the model kept writing about Discord). */
+export function sayToolDescription(s: ChannelSettings | undefined): string {
+  const k = textChannelsOf(s)
+  if (k.discord) return SAY_DESCRIPTION_DISCORD
+  const ortak = "1-2 kısa Türkçe cümle. Aynı turda birden çok kişi/kanal cevap bekliyorsa 'to' alanına kişinin adını yaz. Köprü kapalıysa hata döner; o zaman oyun sohbetine geçme."
+  const sohbet = k.telegram ? 'Telegram ya da web panelinden gelen isteğin cevabı o kanala gider. ' : 'Sohbet kanalından gelen isteğin cevabı o kanala gider. '
+  if (k.web) return `Sahibe yaz. Bu kurulumda Discord yok ve sesli konuşma kanalı yok: her mesaj (channel ne olursa olsun) yazı olarak sahibin yerel web paneline gider. ${sohbet}${ortak}`
+  return `Bu kurulumda Discord yok ve web paneli kapalı: yalnız sohbet kanalından (${k.telegram ? 'Telegram' : 'telegram/web'}) gelen isteğin cevabı o kanala gider; istek dışı mesaj kimseye ulaşmaz. ${ortak}`
+}
+
+/** Görev 37 B2: system prompt note when Discord is off ('' when it is on: the prompt stays as before). */
+export function textChannelPromptNote(s: ChannelSettings | undefined): string {
+  const k = textChannelsOf(s)
+  if (k.discord) return ''
+  const hedef = k.web
+    ? '`say` ile yazdığın her şey sahibin yerel web paneline yazı olarak gider (ses kanalı yok)'
+    : 'yazı kanalı yok: `say` yalnız sohbet kanalından gelen isteğe cevap verir, istek dışı mesaj kimseye ulaşmaz'
+  const yer = k.web ? 'sahibin web paneli' : 'gelen isteğin sohbet kanalı'
+  return `## Kanallar (bu kurulum)\nBu kurulumda Discord yok; ${hedef}. Bu istemde ve araç cevaplarında Discord ya da ses kanalı diye geçen yer bu kurulumda ${yer} demektir: izin, eşya ya da istek için sahibe ${k.web ? '"panelden yaz"' : '"sohbetten yaz"'} de. Mesajlarında Discord'u hiç anma (köprüsü dahil).`
+}
+
 const ok = (data: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(data) }] })
 const fail = (msg: string) => ({ content: [{ type: 'text' as const, text: `HATA: ${msg}` }], isError: true })
 
@@ -176,6 +212,8 @@ export function createBotServer(o: {
   hedef?: (to?: string) => { istekId?: string; replyTo?: string } | { hata: string }
   /** Görev 7 B': ek araçlar (ör. ask_advisor; yalnız danışman açıkken verilir, A kolunda araç yok). */
   ekAraclar?: SdkMcpToolDefinition<any>[]
+  /** Görev 37 B2: `say` description for this install's channels (sayToolDescription); default: the Discord text. */
+  sayDescription?: string
 }) {
   const wrap =
     <A,>(fn: (a: A) => unknown | Promise<unknown>) =>
@@ -194,7 +232,7 @@ export function createBotServer(o: {
     tools: [
       tool(
         'say',
-        "Discord ses kanalında kısa konuş (TTS) ya da yazılı kanala yaz; sohbet kanalından (telegram/web) gelen isteğin cevabı o kanala gider. 1-2 kısa Türkçe cümle. Aynı turda birden çok kişi/kanal cevap bekliyorsa 'to' alanına kişinin adını yaz. Köprü kapalıysa hata döner; o zaman oyun sohbetine geçme.",
+        o.sayDescription ?? SAY_DESCRIPTION_DISCORD,
         { text: z.string().min(1).max(400), channel: z.enum(['voice', 'text', 'both']).default('voice'), to: z.string().min(1).max(80).optional() },
         wrap(async ({ text, channel, to }: { text: string; channel: Channel; to?: string }) => {
           const h = o.hedef ? o.hedef(to) : { istekId: o.istekId?.(), replyTo: o.replyTo?.() }

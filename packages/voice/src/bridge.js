@@ -774,15 +774,17 @@ const sunucu = apiSunucusu({
   anahtarZorunlu: () => true,
   // Task 26 (Y10): `dmUserId` in the /say body -> private Discord message to that user only.
   ozelMesaj: DISCORD_AKTIF ? ozelMesajGonder : null,
+  // Görev 37 B2: Discord off → a /say that answers no chat request goes to the web panel (when it runs), not dropped.
+  discordAcik: () => DISCORD_AKTIF,
 });
 sunucu.listen(ayarlar.apiPort, '127.0.0.1', () => log(`API: http://127.0.0.1:${ayarlar.apiPort} (pid ${process.pid})`));
 
 if (DISCORD_AKTIF) {
   discordKanal.start().catch((e) => { uyar(e.message); process.exit(3); });
 } else if (DISCORDSUZ) {
-  log('--discordsuz: Discord bağlantısı yok; /say yalnız kuyruğa alınır, ses/yazı gönderilemez.');
+  log('--discordsuz: Discord bağlantısı yok; /say web paneline (açıksa) gider, yoksa yalnız kuyruğa alınır, ses/yazı gönderilemez.');
 } else {
-  log('channels.discord.enabled = false: Discord is off; chat channels only.');
+  log('channels.discord.enabled = false: Discord is off; chat channels only (messages that answer no request go to the web panel when it runs).');
 }
 if (sohbetKanallari.length) {
   kanallar.startAll().then((r) => {

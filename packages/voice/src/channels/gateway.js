@@ -125,6 +125,18 @@ export class ChannelGateway {
     return false;
   }
 
+  /**
+   * Görev 37 B2: where a message that answers no chat request goes when Discord is off: the owner target of the first
+   * running adapter that has one (the web panel: "web:panel"). Telegram has none (it answers only a request's chat).
+   */
+  ownerTextTarget() {
+    for (const c of this.channels.values()) {
+      const t = c.adapter.ownerTarget;
+      if (c.running && typeof t === 'string' && this.routes(t)) return t;
+    }
+    return undefined;
+  }
+
   /** Is this replyTo handled by a running chat adapter (not Discord)? */
   routes(replyTo) {
     const p = parseReplyTo(replyTo);

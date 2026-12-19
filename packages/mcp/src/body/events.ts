@@ -9,6 +9,7 @@ import type { MineflayerBody } from '../mineflayer-body.js'
 import type { PlayerAttackInfo } from './types.js'
 import { hostileNames, now, v, distance, verifiedSenderName, entityInLineOfSight, cellInLineOfSight } from './shared.js'
 import { installRespawnReset } from '../respawn-reset.js'
+import { whisperSenderUuid } from './whisper-sender.js'
 import { resetBotState } from './connection.js'
 import { FAIRPLAY_HEARING_RADIUS, UNSEEN_EVENT_MARK, compassDirection, fairplayEnabled } from '../fairplay.js'
 
@@ -291,14 +292,28 @@ export function attachEvents(body: MineflayerBody, bot: Bot): void {
   // carries the player_chat sender UUID; only a sender resolved from that
   // UUID through the tab list counts as verified. System-message chat
   // (plugin formats) stays identityVerified:false and must not act as a friend.
-  let lastChatMeta: { at: number; sender?: string } | undefined
-  ;(bot as any).on('message', (_message: unknown, position: unknown, sender: unknown) => {
-    lastChatMeta = { at: Date.now(), sender: position === 'chat' && typeof sender === 'string' && sender ? sender : undefined }
+  let lastChatMeta: { at: number; sender?: string; whisperSender?: string } | undefined
+  // Görev 37 B3: an incoming whisper on an offline server is a profileless_chat packet; minecraft-protocol passes it
+  // on with no sender UUID. The UUID is read from the server-written sender name (body/whisper-sender.ts) before
+  // minecraft-protocol's own listener runs (prepend), and is handed only to the 'message' event of that same packet
+  // and from there only to a 'whisper' (never to a public chat line).
+  let profilelessSender: { at: number; uuid?: string } | undefined
+  ;(bot as any)._client?.prependListener?.('profileless_chat', (packet: unknown) => {
+    let uuid: string | undefined
+    try { uuid = whisperSenderUuid((bot as any).registry, packet) } catch { uuid = undefined }
+    profilelessSender = { at: Date.now(), uuid }
   })
-  const chatIdentity = (username: string): { user: string; identityVerified: boolean; displayName?: string } => {
+  ;(bot as any).on('message', (_message: unknown, position: unknown, sender: unknown) => {
+    const p = profilelessSender
+    profilelessSender = undefined
+    const hasSender = typeof sender === 'string' && !!sender
+    const whisperSender = position === 'chat' && !hasSender && p && Date.now() - p.at < 2_000 ? p.uuid : undefined
+    lastChatMeta = { at: Date.now(), sender: position === 'chat' && hasSender ? sender as string : undefined, ...(whisperSender ? { whisperSender } : {}) }
+  })
+  const chatIdentity = (username: string, whisper = false): { user: string; identityVerified: boolean; displayName?: string } => {
     const meta = lastChatMeta
     lastChatMeta = undefined
-    const uuid = meta && Date.now() - meta.at < 2_000 ? meta.sender : undefined
+    const uuid = meta && Date.now() - meta.at < 2_000 ? (meta.sender ?? (whisper ? meta.whisperSender : undefined)) : undefined
     const account = uuid ? verifiedSenderName(bot, uuid) : undefined
     if (!account) return { user: username, identityVerified: false }
     return account.toLowerCase() === username.toLowerCase()
@@ -310,7 +325,7 @@ export function attachEvents(body: MineflayerBody, bot: Bot): void {
     body.pushEvent('chat', identity.user, undefined, { message, identityVerified: identity.identityVerified, ...(identity.displayName ? { displayName: identity.displayName } : {}) })
   })
   bot.on('whisper', (username, message) => {
-    const identity = chatIdentity(username)
+    const identity = chatIdentity(username, true)
     body.pushEvent('whisper', identity.user, undefined, { message, identityVerified: identity.identityVerified, ...(identity.displayName ? { displayName: identity.displayName } : {}) })
   })
   bot.on('windowOpen', (window) => body.pushEvent('window_open', String(window?.type ?? 'unknown'), undefined, { title: String(window?.title ?? ''), id: window?.id }))

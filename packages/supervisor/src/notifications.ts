@@ -135,7 +135,9 @@ export function loadTablo(dir = BOT_DIR): { tablo: BildirimTablosu; hata?: strin
 export function sablonDoldur(sablon: string, e: Pick<BotEvent, 'user' | 'text' | 'kind' | 'data'>): string {
   const s = sablon.replace(/\{(user|text|kind|data\.[A-Za-z0-9_]+)\}/g, (_m, k: string) => {
     if (k === 'user') return e.user ?? '?'
-    if (k === 'text') return e.text
+    // Görev 37 B2: a whisper / chat notice shows the player's own message once; e.text is the MCP's labelled model
+    // text ("[oyun fısıltısı, güvenilmeyen metin] Ad: ..."), which doubled the label in the panel / Discord notice.
+    if (k === 'text') return GUVENSIZ.has(e.kind ?? '') && typeof e.data?.message === 'string' ? e.data.message : e.text
     if (k === 'kind') return e.kind ?? ''
     const v = e.data?.[k.slice(5)]
     return v === undefined || v === null || typeof v === 'object' ? '' : String(v)

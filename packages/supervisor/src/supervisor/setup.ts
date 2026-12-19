@@ -15,6 +15,7 @@ import { type IndirSonucu } from '../download.js'
 import { claudeAgentAuthFor, claudeChildExtraEnv, playerClaudeConfigDir } from '../provider/claude-agent.js'
 import type { Tempo } from '../provider/pace.js'
 import { grantLimits } from '../access.js'
+import { textChannelPromptNote } from '../bot-tools.js'
 import { policyTimeZone } from '../play-hours.js'
 
 export interface SupervisorConfig {
@@ -150,9 +151,11 @@ export function fillBotName(text: string, botAdi: string): string {
  * hedefler: ayarlar.otonom.hedefler. Dürtü metninden çıkarıldı (A02-1: 600 karakter sınırında kesiliyordu);
  * sistem isteminin statik kısmına (önbellek sınırının önüne) bir kez konur.
  */
-export function buildSystemPrompt(botDir = BOT_DIR, now = new Date(), botAdi = readBotName(), hedefler: string[] = []): string[] {
+export function buildSystemPrompt(botDir = BOT_DIR, now = new Date(), botAdi = readBotName(), hedefler: string[] = [], kanalNotu = ''): string[] {
   const dyn = `Oturum başlangıcı: ${now.toLocaleString('tr-TR', { timeZone: policyTimeZone() })}`
   let statik = fillBotName(readBotInstructions(botDir), botAdi)
+  // Görev 37 B2: Discord'suz kurulumda kanal notu (bot-tools.ts textChannelPromptNote; Discord açıkken boş, istem aynen)
+  if (kanalNotu) statik += `\n\n${kanalNotu}\n`
   if (hedefler.length)
     statik += `\n\n## Otonom hedefler (boşta dürtüsünde sıradaki eksik olanı seç)\n${hedefler.map((h, i) => `${i + 1}. ${h}`).join('\n')}\n`
   return [statik, SYSTEM_PROMPT_DYNAMIC_BOUNDARY, dyn]
@@ -353,7 +356,7 @@ export function buildOptions(
     settingSources: [],
     systemPrompt: {
       type: 'custom',
-      prompt: buildSystemPrompt(botDir, new Date(), cfg.botAdi ?? readBotName(), a.otonom?.acik ? a.otonom.hedefler : []),
+      prompt: buildSystemPrompt(botDir, new Date(), cfg.botAdi ?? readBotName(), a.otonom?.acik ? a.otonom.hedefler : [], textChannelPromptNote(installSettings().settings)),
       snapshot: true,
     },
     tools: BUILTIN_TOOLS,

@@ -4,7 +4,7 @@ import path from 'node:path'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { CODE_ROOT, PACKAGED, installSettings } from './config.js'
 import { eventStream } from './event-queue.js'
-import { createBotServer } from './bot-tools.js'
+import { createBotServer, sayToolDescription } from './bot-tools.js'
 import { playerQuery } from './provider/harness/index.js'
 import { guvenliCikis } from './safe-exit.js'
 import { SupervisorJobs } from './supervisor/jobs.js'
@@ -39,6 +39,8 @@ export class Supervisor extends SupervisorJobs {
       hedef: (to) => this.sayHedefi(to),
       // Görev 7 B': ask_advisor yalnız danışman açıkken (A kolunda araç yok, istem eski haliyle).
       ekAraclar: this.ekBotAraclari(),
+      // Görev 37 B2: Discord'suz kurulumda say açıklaması kanalları doğru anlatır (Discord açıkken eski metin).
+      sayDescription: sayToolDescription(installSettings().settings),
     })
     const aralik = this.cfg.yerlerAraligiMs ?? 3600_000
     if (aralik > 0) {

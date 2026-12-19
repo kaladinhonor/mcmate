@@ -75,7 +75,7 @@ Güvenlik:
 
 ## Cevaplar yolunu nasıl bulur
 
-Her sohbet mesajı bir istek kimliği alır. Süpervizör bu kimliği zaten `/say` ile geri verir; köprü de cevabı mesajın geldiği kanala ve sohbete gönderir. Bir `/say` açık bir `replyTo` da taşıyabilir (örneğin `telegram:123456789` ya da `web:panel`). İkisi de yoksa cevap eskisi gibi Discord'a gider.
+Her sohbet mesajı bir istek kimliği alır. Süpervizör bu kimliği zaten `/say` ile geri verir; köprü de cevabı mesajın geldiği kanala ve sohbete gönderir. Bir `/say` açık bir `replyTo` da taşıyabilir (örneğin `telegram:123456789` ya da `web:panel`). İkisi de yoksa cevap eskisi gibi Discord'a gider; Discord kapalıysa (`channels.discord.enabled: false`) web paneli çalışıyorsa panele gider, hiçbir yazı kanalı çalışmıyorsa düşürülür ve günlüğe yazılır.
 
 Köprü `POST /say` isteğini yalnız kurulumun yerel olay anahtarı `x-mcmate-event-key` başlığındaysa kabul eder; süpervizör ve eklenti modundaki olay merkezi bunu gönderir. Bu anahtar istekle birlikte gittiği için `voice.bridge.url` bir `https` adresi ya da loopback adresinde düz `http` olmalıdır; köprü başka bir makinedeyse `https` kullan (`MCMATE_BRIDGE_URL_ALLOW_HTTP=1` her `http` adresini kabul eder, eski davranış). `dmUserId` taşıyan bir `/say` yalnız o Discord kullanıcısına özel mesaj olarak gider; cevap `ozel` (gönderildi) ya da `ozel_basarisiz` (gönderilemedi; örneğin kullanıcı özel mesaj kabul etmiyor) durumunu bildirir.
 

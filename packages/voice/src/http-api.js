@@ -65,7 +65,7 @@ export function yerelIstekDenetle(req) {
  * Only a request that carries the key may name a recipient (403 otherwise). A body that has the field with any other
  * value (null included) is answered 400 and is not delivered anywhere.
  */
-export function apiSunucusu({ kuyruk, saglik, log = () => {}, zaman = () => {}, channels = null, anahtar = () => null, anahtarZorunlu = () => true, ozelMesaj = null }) {
+export function apiSunucusu({ kuyruk, saglik, log = () => {}, zaman = () => {}, channels = null, anahtar = () => null, anahtarZorunlu = () => true, ozelMesaj = null, discordAcik = () => true }) {
   let eskiBaslikUyarildi = false;
   return http.createServer((req, res) => {
     const [yol, sorgu = ''] = (req.url || '').split('?');
@@ -135,7 +135,16 @@ export function apiSunucusu({ kuyruk, saglik, log = () => {}, zaman = () => {}, 
           return;
         }
         const acikHedef = typeof g?.replyTo === 'string';
-        const replyTo = channels ? (acikHedef ? g.replyTo : channels.replyTargetFor(istekId)) : undefined;
+        let replyTo = channels ? (acikHedef ? g.replyTo : channels.replyTargetFor(istekId)) : undefined;
+        // Görev 37 B2: Discord off → a message that answers no chat request (modelless "Durdum.", notices, the model's
+        // say) goes to the owner's text channel (the web panel) instead of the Discord queue, where it was dropped
+        // ("Discord yok"). Discord on, or no such channel: unchanged (Discord queue; with no Discord it is dropped
+        // and logged there). An expired chat request keeps its C14 answer below.
+        let sahibeYonlendi = false;
+        if (!replyTo && !acikHedef && channels && !discordAcik() && !channels.isExpiredRequest?.(istekId)) {
+          const hedef = channels.ownerTextTarget?.();
+          if (hedef) { replyTo = hedef; sahibeYonlendi = true; }
+        }
         // Task 20 C14: an answer to a chat channel that is not running, or to an expired chat request, must not fall to
         // Discord. Old behaviour (Discord fallback): MCMATE_REPLY_FALLBACK_DISCORD=1 (same name as in the supervisor).
         if (channels && process.env.MCMATE_REPLY_FALLBACK_DISCORD !== '1') {
@@ -155,7 +164,7 @@ export function apiSunucusu({ kuyruk, saglik, log = () => {}, zaman = () => {}, 
           }
           const text = typeof g?.text === 'string' ? g.text.trim().slice(0, 4000) : '';
           if (!text) return json(400, { ok: false, error: 'text boş' });
-          log(`/say -> ${replyTo.split(':')[0]} (${text.length} karakter)`);
+          log(`/say -> ${replyTo.split(':')[0]} (${text.length} karakter${sahibeYonlendi ? ', Discord kapalı: sahibin yazı kanalı' : ''})`);
           const p = channels.deliver(replyTo, { kind: 'text', text });
           if (q.get('bekle') !== '1') { p.catch(() => {}); return json(200, { ok: true }); }
           p.then((s) => { if (!res.writableEnded) json(s.ok ? 200 : 502, { ok: s.ok, durum: s.durum, ...(s.hata ? { hata: s.hata } : {}) }); },
