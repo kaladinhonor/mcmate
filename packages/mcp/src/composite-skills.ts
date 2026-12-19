@@ -18,7 +18,7 @@ import { resolveServerProfile } from './server-profile.js'
 //     MCMATE_GUI_LOCK=1; MCMATE_GUI_LOCK=0 turns it off, as for direct calls)
 //   - request-locked skills: `give_item` always, `discard_junk` when the step can set `force` (the supervisor
 //     allows these only for the verified friend who asked, on every profile)
-// Old behaviour (no check): MCMATE_COMPOSITE_LOCKED_STEPS=1.
+// Görev 31: the rollback switch MCMATE_COMPOSITE_LOCKED_STEPS was removed; set or not, the check applies.
 
 /** Last part of the skill ids the supervisor allows only for the verified friend who asked. */
 export const REQUEST_LOCKED_SKILL_TAILS: ReadonlySet<string> = new Set(['give_item', 'discard_junk'])
@@ -31,7 +31,6 @@ export interface CompositeLockPolicy {
 }
 
 export function compositeLockPolicyFromEnv (env: NodeJS.ProcessEnv = process.env): CompositeLockPolicy {
-  if (env.MCMATE_COMPOSITE_LOCKED_STEPS === '1') return { gui: false, request: false }
   if (pluginModeFromEnv(env).enabled) return { gui: false, request: false }
   return { gui: pluginGuiLockActive(env, resolveServerProfile(env).strict), request: true }
 }
@@ -234,7 +233,7 @@ export class CompositeSkillManager {
     for (const step of spec.steps) this.registry.get(step.skillId)
     const locked = lockedCompositeStep(spec, this.lockPolicy)
     if (locked) {
-      throw new Error(`Composite skill ${spec.id} contains the locked step ${locked}: under the supervisor a composite skill cannot wrap a GUI or give/force-discard skill, because the lock for that step is decided on the run_skill call that names it. Call ${locked} directly instead (MCMATE_COMPOSITE_LOCKED_STEPS=1 restores the old behaviour)`)
+      throw new Error(`Composite skill ${spec.id} contains the locked step ${locked}: under the supervisor a composite skill cannot wrap a GUI or give/force-discard skill, because the lock for that step is decided on the run_skill call that names it. Call ${locked} directly instead`)
     }
   }
 

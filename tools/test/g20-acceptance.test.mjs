@@ -12,7 +12,6 @@ import os from 'node:os'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { pathToFileURL } from 'node:url'
 import { main } from '../cli.mjs'
 import { SUP_DIST, supBuilt, importVoice } from './layout.mjs'
 

@@ -13,6 +13,7 @@ import { COMMANDS, suggest, UsageError, parseArgs, parseCommandArgs, helpText } 
 import { loadDelegates, runDelegate, cmdDoctor, cmdLogs, cmdSetup, cmdConfig, cmdModels, cmdLogin, cmdService, cmdCreate, cmdMcp, cmdPlugin } from './cli-commands.mjs'
 import { cmdColab } from './mcmate/colab.mjs'
 import { cmdKnowledge } from './cli-commands.mjs'
+import { cmdUpdate } from './mcmate/update.mjs'
 
 export { GLOBAL_FLAGS, COMMANDS, levenshtein, suggest, parseArgs, parseCommandArgs, helpText, SUPERVISOR_FLAGS, supervisorArgs } from './cli-args.mjs'
 
@@ -35,7 +36,9 @@ export async function main(argv, io = {}) {
   const { global, command, rest } = parsed
   const cwd = io.cwd ?? process.cwd()
   const root = resolveRoot(global['--root'] ? path.resolve(cwd, global['--root']) : undefined, env)
-  migrateLegacyEnv(root, env, errLines)
+  // The names warned here go to the supervisor that `start` runs in this terminal (ENV_WARNED_MARKER): one line each.
+  const warnedEnv = new Set()
+  migrateLegacyEnv(root, env, errLines, warnedEnv)
   const configExplicit = global['--config'] ? path.resolve(cwd, global['--config']) : undefined
   // Config path and the language read from it. Görev 29 Z03: `colab run` restores files (config.local.json among them)
   // after this point, so it calls ctx.refreshSettings() to resolve both again with the same priority
@@ -51,7 +54,7 @@ export async function main(argv, io = {}) {
   t = settings.t
 
   const ctx = {
-    t, env, cwd, root, configFile, configExplicit,
+    t, env, cwd, root, configFile, configExplicit, warnedEnv,
     refreshSettings: () => Object.assign(ctx, resolveSettings()),
     out: outLines, err: errLines,
     platform: io.platform ?? process.platform,
@@ -89,6 +92,9 @@ export async function main(argv, io = {}) {
     // Görev 28: knowledge CLI runner (tests inject a fake; default spawns the MCP package's dist/knowledge/cli.js).
     knowledgeRun: io.knowledgeRun,
     timers: io.timers,
+    // Görev 30: update notice and `mcmate update` overrides for tests ({ version, kind, codeRoot, hostEnv, fetch,
+    // timeoutMs, voiceNative }); tools/mcmate/update.mjs updateContext.
+    update: io.update,
   }
 
   if (!command) { outLines(helpText(t)); return global['--help'] ? 0 : 2 }
@@ -129,6 +135,7 @@ export async function main(argv, io = {}) {
       case 'plugin': return await cmdPlugin(ctx, args)
       case 'colab': return await cmdColab(ctx, args)
       case 'knowledge': return await cmdKnowledge(ctx, args)
+      case 'update': return await cmdUpdate(ctx, args)
     }
     return 2
   } catch (e) {

@@ -1,5 +1,5 @@
 // Görev 11 md. 2: plandan inşada eksik malzeme seçenekleri. Her eksik için (a) üretim yolu (bot becerileriyle
-// üretilebilir mi) ve (b) eşdeğer blokla değiştirme önerisi. sema_insa'nın `degistir` parametresi yalnız bu
+// üretilebilir mi) ve (b) eşdeğer blokla değiştirme önerisi. schematic_build aracının `substitute` parametresi yalnız bu
 // tablodaki eşdeğerlere ya da envanterde olan, değerli olmayan bloklara izin verir (rastgele değerli blok yok).
 import type { Malzeme } from './schematic.js'
 
@@ -130,7 +130,7 @@ export function eksikSecenekleri(eks: Malzeme[], envanter: { name: string; count
   let m = `Eksikler için seçenek: ${satir.join(' | ')}${eks.length > enCok ? ` (+${eks.length - enCok} tür)` : ''}.`
   const ilk = Object.entries(ornek)[0]
   m += ilk
-    ? ` Arkadaşa sor: "eksikleri üreteyim mi, yoksa ${ilk[0]} yerine ${ilk[1]} mi koyayım?"; ikame seçilirse sema_insa'ya degistir ${JSON.stringify(ornek)} ver.`
+    ? ` Arkadaşa sor: "eksikleri üreteyim mi, yoksa ${ilk[0]} yerine ${ilk[1]} mi koyayım?"; ikame seçilirse schematic_build aracına substitute ${JSON.stringify(ornek)} ver.`
     : ' Üretilemeyeni arkadaşa sor (getirsin mi, atlansın mı).'
   return m.length > enCokKarakter ? m.slice(0, enCokKarakter - 1) + '…' : m
 }

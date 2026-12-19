@@ -10,15 +10,15 @@ import { runMcpServer } from './mcp-server.js'
 import { installGameData } from './knowledge/game-data.js'
 import { tmpDir, writeFakeGameTree } from './knowledge-fixtures.js'
 
-const KEYS = ['MCMATE_KNOWLEDGE_DIR', 'MCMATE_KNOWLEDGE_OFFLINE', 'MCMATE_MCP_NO_CONNECT', 'MCMATE_PLUGIN_MODE', 'MCAI_STATE_FILE', 'MCAI_GERCEK_IZIN', 'FORBIDDEN_ACCOUNTS']
+const KEYS = ['MCMATE_KNOWLEDGE_DIR', 'MCMATE_KNOWLEDGE_OFFLINE', 'MCMATE_MCP_NO_CONNECT', 'MCMATE_PLUGIN_MODE', 'MCMATE_STATE_FILE', 'MCAI_STATE_FILE', 'MCMATE_REAL_SERVER_PERMIT', 'MCAI_GERCEK_IZIN', 'FORBIDDEN_ACCOUNTS']
 
 async function start (knowledgeDir: string) {
   const dir = tmpDir('kmcp')
   for (const k of KEYS) delete process.env[k]
   Object.assign(process.env, {
     MINECRAFT_HOST: '127.0.0.1', MINECRAFT_PORT: '1', MINECRAFT_AUTH: 'offline', MINECRAFT_USERNAME: 'KnowledgeProbe', MINECRAFT_VERSION: '26.3',
-    SERVER_PROFILE: 'local', AGENT_DB: path.join(dir, 'agent.sqlite'), STATUS_PORT: '0', MCAI_LOG_DIR: 'off',
-    MCP_TOOL_CONNECT_WAIT_MS: '0', MCP_REFLEX_SUPERVISOR: '0', EVENT_PUSH_URL: '', MCAI_GUVENLI_CIKIS: '0',
+    SERVER_PROFILE: 'local', AGENT_DB: path.join(dir, 'agent.sqlite'), STATUS_PORT: '0', MCMATE_LOG_DIR: 'off',
+    MCP_TOOL_CONNECT_WAIT_MS: '0', MCP_REFLEX_SUPERVISOR: '0', EVENT_PUSH_URL: '', MCMATE_SAFE_QUIT: '0',
     MCMATE_MCP_NO_CONNECT: '1', MCMATE_KNOWLEDGE_DIR: knowledgeDir, MCMATE_KNOWLEDGE_OFFLINE: '1'
   })
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()

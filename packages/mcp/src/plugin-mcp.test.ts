@@ -15,11 +15,11 @@ const PLUGIN_KEYS = ['MCMATE_PLUGIN_MODE', 'MCMATE_NOTES_DIR', 'MCMATE_PLUGIN_CH
 
 async function start (env: Record<string, string>) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mcmate-plugin-'))
-  for (const key of [...PLUGIN_KEYS, 'MCAI_STATE_FILE', 'MCAI_GERCEK_IZIN', 'FORBIDDEN_ACCOUNTS']) delete process.env[key]
+  for (const key of [...PLUGIN_KEYS, 'MCMATE_STATE_FILE', 'MCAI_STATE_FILE', 'MCMATE_REAL_SERVER_PERMIT', 'MCAI_GERCEK_IZIN', 'FORBIDDEN_ACCOUNTS']) delete process.env[key]
   Object.assign(process.env, {
     MINECRAFT_HOST: '127.0.0.1', MINECRAFT_PORT: '1', MINECRAFT_AUTH: 'offline', MINECRAFT_USERNAME: 'PluginProbe', MINECRAFT_VERSION: '26.3',
-    SERVER_PROFILE: 'local', AGENT_DB: path.join(dir, 'agent.sqlite'), STATUS_PORT: '0', MCAI_LOG_DIR: 'off',
-    MCP_TOOL_CONNECT_WAIT_MS: '0', MCP_REFLEX_SUPERVISOR: '0', EVENT_PUSH_URL: '', MCAI_GUVENLI_CIKIS: '0',
+    SERVER_PROFILE: 'local', AGENT_DB: path.join(dir, 'agent.sqlite'), STATUS_PORT: '0', MCMATE_LOG_DIR: 'off',
+    MCP_TOOL_CONNECT_WAIT_MS: '0', MCP_REFLEX_SUPERVISOR: '0', EVENT_PUSH_URL: '', MCMATE_SAFE_QUIT: '0',
     MCMATE_MCP_NO_CONNECT: '1'
   }, env)
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
@@ -111,7 +111,7 @@ test('plugin mode: hub events reach wait_for_events and the Claude channel; a ve
   let badKey = 0
   const forwarded: any[] = []
   const hub = http.createServer((req, res) => {
-    if (req.headers['x-mcai-olay'] !== key) { badKey++; res.writeHead(401).end(); return }
+    if (req.headers['x-mcmate-event-key'] !== key) { badKey++; res.writeHead(401).end(); return }
     if (req.method === 'POST') {
       let b = ''
       req.on('data', (c) => { b += c })

@@ -212,7 +212,7 @@ test('profil: gerçek bot/mcp-profiles.json yerel seçer ve gercek için GERCEK-
 
 // ---- İzin kilidi ----
 test('izin: yalnız minecraft MCP ve bot araçları (Agent yok, Görev 7 B\')', () => {
-  for (const t of ['mcp__minecraft__quick_status', 'mcp__minecraft__run_skill', 'mcp__bot__say', 'mcp__bot__notes_read', 'mcp__bot__danisman_iste'])
+  for (const t of ['mcp__minecraft__quick_status', 'mcp__minecraft__run_skill', 'mcp__bot__say', 'mcp__bot__notes_read', 'mcp__bot__ask_advisor'])
     assert.equal(isToolAllowed(t, {}), true, t)
   for (const t of ['Agent', 'Task']) assert.equal(isToolAllowed(t, {}), false, t)
   for (const t of ['Bash', 'Read', 'Write', 'Edit', 'WebFetch', 'WebSearch', 'Glob', 'Grep', 'PowerShell', 'NotebookEdit',

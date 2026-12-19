@@ -108,7 +108,9 @@ test('E2: sağlığa dönünce ardışık sayaç sıfırlanır; MCMATE_MCP_WATCH
 test('E2: baglanti.json yolu ve kalıcı durdurma okuma', () => {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'mcai-e2-'))
   assert.equal(baglantiDosyasi({ AGENT_DB: 'veri/a.sqlite' }, d), path.join(d, 'veri', 'a.sqlite.baglanti.json'))
-  assert.equal(baglantiDosyasi({ MCAI_STATE_FILE: 'x.json', AGENT_DB: 'a' }, d), path.join(d, 'x.json'))
+  assert.equal(baglantiDosyasi({ MCMATE_STATE_FILE: 'x.json', AGENT_DB: 'a' }, d), path.join(d, 'x.json'))
+  assert.equal(baglantiDosyasi({ MCAI_STATE_FILE: 'x.json', AGENT_DB: 'a' }, d), path.join(d, 'x.json'), 'G31: the old name still works')
+  assert.equal(baglantiDosyasi({ MCAI_STATE_FILE: 'eski.json', MCMATE_STATE_FILE: 'yeni.json', AGENT_DB: 'a' }, d), path.join(d, 'yeni.json'), 'G31: the new name wins')
   const f = path.join(d, 'b.json')
   assert.equal(kaliciDurdurmaOku(f), null)
   fs.writeFileSync(f, JSON.stringify({ state: 'online', permanent: false }))

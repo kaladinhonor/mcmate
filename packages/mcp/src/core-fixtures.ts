@@ -2,9 +2,20 @@
 import type { Observation, Body, PrimitiveAction, WorldEvent, SkillResult } from './contracts.js'
 import { generatedSkillsSupport } from './generated-sandbox.js'
 
-// Generated skills run only inside a Linux user/network namespace (unshare -Urn);
+// Generated skills run only inside Linux user/network/pid namespaces (SANDBOX_UNSHARE_ARGS);
 // on Windows the feature is disabled with GENERATED_SKILLS_UNSUPPORTED instead.
 export const generatedSkip = generatedSkillsSupport().supported ? false : `needs Linux unshare sandbox: ${generatedSkillsSupport().reason}`
+
+/**
+ * Task 31 (F2): MCMATE_TEST_REQUIRE_SANDBOX=1 (test setup only, set by the Linux CI legs; same idea as
+ * MCMATE_TEST_REQUIRE_BUILD) makes a missing sandbox on Linux an error instead of a skip. Returns the failure text, or
+ * undefined when the sandbox works, the value is not '1' or the platform is not Linux (the tests skip as before there).
+ */
+export function sandboxRequiredProblem (platform: NodeJS.Platform, env: NodeJS.ProcessEnv, support: () => { supported: boolean; reason?: string } = generatedSkillsSupport): string | undefined {
+  if (platform !== 'linux' || env.MCMATE_TEST_REQUIRE_SANDBOX !== '1') return undefined
+  const s = support()
+  return s.supported ? undefined : `MCMATE_TEST_REQUIRE_SANDBOX=1 but the Linux sandbox does not work here, so the sandbox tests would skip: ${s.reason ?? 'unknown reason'}`
+}
 
 export const baseObservation = (): Observation => ({
   observedAt: Date.now(), dimension: 'overworld', position: { x: 0, y: 64, z: 0 }, velocity: { x: 0, y: 0, z: 0 },

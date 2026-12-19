@@ -7,8 +7,9 @@ import { WorldModel } from './world-model.js'
 import { AgentMemory } from './memory.js'
 import { type ReflexDecision } from './reflexes.js'
 import { PolicyBody, defaultAgentPolicy } from './policy.js'
-import { generatedSkillsSupport } from './generated-sandbox.js'
-import { DEFAULT_MINECRAFT_VERSION, parseProtectedCenters, resolveAuthSettings, resolveMinecraftVersion, resolveServerProfile } from './server-profile.js'
+import { annotateGeneratedSkillsCapability, generatedSkillsSupport } from './generated-sandbox.js'
+import { capabilityStatus } from './capabilities.js'
+import { DEFAULT_MINECRAFT_VERSION, offlineIdentityWarning, parseProtectedCenters, resolveAuthSettings, resolveMinecraftVersion, resolveServerProfile } from './server-profile.js'
 import { installConsoleMasking } from './secrets.js'
 import { type PatchStatus } from './patch-integrity.js'
 import { installFileLog, startLoopMonitor } from './mcp-log.js'
@@ -56,7 +57,7 @@ export interface McpServerRunOptions {
   compactStatus?: boolean
   metricsEnabled?: boolean
   installSignalHandlers?: boolean
-  /** Mirror stderr into the MCP jsonl log (default on; MCAI_LOG_DIR=off disables). */
+  /** Mirror stderr into the MCP jsonl log (default on; MCMATE_LOG_DIR=off disables). */
   fileLog?: boolean
 }
 
@@ -302,6 +303,9 @@ export async function runMcpServer(options: McpServerRunOptions = {}): Promise<{
     selfDefense
   })
   console.error(`[mcp] profile=${serverProfile.name} auth=${authSettings.auth} version=${minecraftVersion ?? 'auto'} protection=${protection.enabled ? 'on' : 'off'}`)
+  // Görev 31 (F2-7): offline login = names in game are not verified by the server; said once at start (both modes).
+  const offlineWarning = offlineIdentityWarning(authSettings.auth)
+  if (offlineWarning) console.error(offlineWarning)
   // A05-1: the MCP handshake and the status endpoint no longer wait for the
   // Minecraft login (a slow login used to fail the CLI's 30 s MCP start and
   // left the whole session without tools; a failed first login exited the
@@ -414,6 +418,7 @@ export async function runMcpServer(options: McpServerRunOptions = {}): Promise<{
   }
 
   const generatedSupport = generatedSkillsSupport()
+  annotateGeneratedSkillsCapability(capabilityStatus, generatedSupport)
   if (!generatedSupport.supported) {
     for (const name of ['learning_propose_generated', 'learning_validate_generated', 'learning_promote_generated', 'learning_create_generated_skill']) registeredTools.get(name)?.disable()
     console.error(`[mcp] ${generatedSupport.reason}`)

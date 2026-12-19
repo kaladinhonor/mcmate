@@ -243,6 +243,8 @@ export function createWebAdapter(config = {}, deps = {}) {
   return {
     id: 'web',
     capabilities: { ...WEB_MANIFEST.capabilities },
+    // Görev 37 B2: the panel is the owner's own page; with Discord off a message that answers no request comes here.
+    ownerTarget: 'web:panel',
     async start(c) {
       if (running) return;
       ctx = c;

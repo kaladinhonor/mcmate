@@ -43,9 +43,9 @@ const isOlayi = (jobId: string, ok: boolean, code: string, extra: Record<string,
   })
 
 function postToolUse(s: Supervisor) {
-  const h = s.hooks()!.PostToolUse![0].hooks[0]
+  const h = s.hooks()!.PostToolUse![0]!.hooks[0]
   return (girdi: Record<string, unknown>, yanit: unknown, name = 'mcp__minecraft__run_skill') =>
-    h(
+    h!(
       { hook_event_name: 'PostToolUse', tool_name: name, tool_input: girdi, tool_response: yanit, tool_use_id: 'toolu_x', session_id: 's', transcript_path: '', cwd: '' } as any,
       'toolu_x',
       { signal: new AbortController().signal },

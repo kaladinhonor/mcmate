@@ -2,9 +2,8 @@
 // bot/notifications.json tablosuna göre: modelsiz bildirim (ses köprüsü /say), modele iletim, ya da yok say.
 // Aynı tür + aynı kişi için bastırma (varsayılan 30 sn).
 import fs from 'node:fs'
-import path from 'node:path'
-import { BOT_DIR } from './config.js'
-import type { BotEvent, Priority } from './event-queue.js'
+import { BOT_DIR, botDosyasi } from './config.js'
+import { EVENT_LABELS, eventLabels, type BotEvent, type Priority } from './event-queue.js'
 import type { Channel } from './bot-tools.js'
 
 /** Modele iletim: öncelik, 'baglam' (model turu açmadan bağlama ekle) ya da null (iletme). */
@@ -53,9 +52,33 @@ export const VARSAYILAN_TABLO: BildirimTablosu = {
     // A02-3: MCP arka plan işi bitti/başarısız olayı itince modele kısa uyandırma (süpervizör yoklaması yedek).
     job_done: { bildirim: null, model: 'next' },
     job_failed: { bildirim: null, model: 'next' },
-    // Görev 7 (M1 devri): MCP setback fırtınası (MCAI_SETBACK_OLAY=1, mcpEnv verir); yalnız bağlam, model turu açmaz.
+    // Görev 7 (M1 devri): MCP setback fırtınası (MCMATE_SETBACK_EVENT=1, mcpEnv verir); yalnız bağlam, model turu açmaz.
     setback_storm: { bildirim: null, model: 'baglam' },
   },
+}
+
+/**
+ * G31 M3: the table keys and the shipped templates (bot/notifications.json) are Turkish. With language 'en' the
+ * model-free notice uses the English text below; only a template that is exactly one of the shipped Turkish ones is
+ * replaced, so an owner's own wording is never rewritten. 'tr' (the owner's setting) shows the template as written.
+ */
+export const SABLON_EN: Readonly<Record<string, string>> = Object.freeze({
+  'Öldüm: {text}': 'I died: {text}',
+  'Dikkat, {user} bana saldırıyor!': 'Watch out, {user} is attacking me!',
+  'Canım azaldı: {text}': 'Health is low: {text}',
+  'Yakında yabancı: {text}': 'Stranger nearby: {text}',
+  'Oyundan atıldım: {text}': 'I was kicked: {text}',
+  'Oyun bağlantım koptu: {text}': 'My game connection dropped: {text}',
+  '[oyun fısıltı] {user}: {text}': '[game whisper] {user}: {text}',
+  '[oyun sohbeti] {user}: {text}': '[game chat] {user}: {text}',
+  'İzin kaydedildi ({user} adına): {text}': 'Permission recorded (for {user}): {text}',
+})
+
+export type BildirimDili = 'en' | 'tr'
+
+/** Default language: the install `language` setting, which index.ts hands to setEventLabelLanguage at start. */
+export function varsayilanDil(): BildirimDili {
+  return eventLabels() === EVENT_LABELS.tr ? 'tr' : 'en'
 }
 
 const KANALLAR: Channel[] = ['voice', 'text', 'both']
@@ -100,7 +123,7 @@ export function parseTablo(v: unknown): BildirimTablosu {
 
 /** Dosya yoksa ya da bozuksa varsayılan tablo (hata log için döner). */
 export function loadTablo(dir = BOT_DIR): { tablo: BildirimTablosu; hata?: string } {
-  const f = path.join(dir, 'notifications.json')
+  const f = botDosyasi('notifications.json', dir)
   try {
     return { tablo: parseTablo(JSON.parse(fs.readFileSync(f, 'utf8').replace(/^﻿/, ''))) }
   } catch (e: any) {
@@ -112,7 +135,9 @@ export function loadTablo(dir = BOT_DIR): { tablo: BildirimTablosu; hata?: strin
 export function sablonDoldur(sablon: string, e: Pick<BotEvent, 'user' | 'text' | 'kind' | 'data'>): string {
   const s = sablon.replace(/\{(user|text|kind|data\.[A-Za-z0-9_]+)\}/g, (_m, k: string) => {
     if (k === 'user') return e.user ?? '?'
-    if (k === 'text') return e.text
+    // Görev 37 B2: a whisper / chat notice shows the player's own message once; e.text is the MCP's labelled model
+    // text ("[oyun fısıltısı, güvenilmeyen metin] Ad: ..."), which doubled the label in the panel / Discord notice.
+    if (k === 'text') return GUVENSIZ.has(e.kind ?? '') && typeof e.data?.message === 'string' ? e.data.message : e.text
     if (k === 'kind') return e.kind ?? ''
     const v = e.data?.[k.slice(5)]
     return v === undefined || v === null || typeof v === 'object' ? '' : String(v)
@@ -178,6 +203,7 @@ export class BildirimYonlendirici {
     public tablo: BildirimTablosu,
     public arkadaslar: Set<string>,
     private readonly now: () => number = Date.now,
+    private readonly dil: () => BildirimDili = varsayilanDil,
   ) {}
 
   kural(kind: string): TurKurali {
@@ -200,7 +226,7 @@ export class BildirimYonlendirici {
     const isId = typeof e.data?.jobId === 'string' ? `|${e.data.jobId}` : ''
     // §10-6: sohbet (fısıltı/anma) bastırması yalnız AYNI metin için; arkadaşın 30 sn içindeki farklı ikinci mesajı
     // kaybolmaz. Bastırma kararı tek katmanda (burada); MCP event-push yalnız aynı metni ve taşkını keser.
-    const metin = GUVENSIZ.has(kind) && process.env.MCAI_SOHBET_BASTIRMA_ESKI !== '1' ? `|${sohbetAnahtari(e.text)}` : ''
+    const metin = GUVENSIZ.has(kind) && (process.env.MCMATE_CHAT_SUPPRESS_LEGACY ?? process.env.MCAI_SOHBET_BASTIRMA_ESKI) !== '1' ? `|${sohbetAnahtari(e.text)}` : ''
     const anahtar = `${kind}|${kisi}${isId}${metin}`
     const sure = (k.bastirmaSn ?? this.tablo.bastirmaSn) * 1000
     const onceki = this.son.get(anahtar)
@@ -208,7 +234,10 @@ export class BildirimYonlendirici {
     this.son.set(anahtar, t)
     if (this.son.size > 500) for (const [a, z] of this.son) if (t - z > 10 * 60_000) this.son.delete(a)
     const out: YonlendirmeSonucu = { karar: 'yonlendir' }
-    if (k.bildirim) out.say = { text: sablonDoldur(k.bildirim.sablon, e), channel: k.bildirim.kanal }
+    if (k.bildirim) {
+      const sablon = this.dil() === 'en' ? (SABLON_EN[k.bildirim.sablon] ?? k.bildirim.sablon) : k.bildirim.sablon
+      out.say = { text: sablonDoldur(sablon, e), channel: k.bildirim.kanal }
+    }
     if (k.model) {
       const baglam = k.model === 'baglam'
       // Uçtan uca testte bot, süpervizörün zaten bildirdiği olayı (ör. arkadaş vuruşu) tekrar say ile söyledi.

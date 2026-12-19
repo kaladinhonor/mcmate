@@ -1,3 +1,4 @@
+// @ts-check
 // Ayarlar: ses/ayarlar.json (gizli değil), sürümlü İngilizce ayarlar (settings.js: botName, voice.*, people[],
 // owner, channels.discord; yalnız okunur), Discord token'ı: ortam (channels.discord.tokenEnv, yoksa DISCORD_TOKEN),
 // yoksa <kök>/gizli/discord.env (yalnız DISCORD_TOKEN okunur). Kök: settings.js rootDir (MCMATE_ROOT > MCAI_KOK >
@@ -5,11 +6,16 @@
 import { readFileSync, existsSync, statSync, appendFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { settingsOf, settingsSource, forbiddenNames, personByDiscordId, botName, wakeWords, secondaryWakeWords, discordChannelIds, rootDir } from './settings.js';
+import { settingsOf, settingsSource, forbiddenNames, personByDiscordId, botName, wakeWords, secondaryWakeWords, discordChannelIds, rootDir, voiceDataDir } from './settings.js';
 
 export const SES_KOK = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 /** Kurulum kökü (A1: ortam ve depo kökü arama; eskiden yalnız ses/ klasörünün bir üstü). */
 export const MCAI_KOK = rootDir();
+/**
+ * Görev 30: written / user-installed voice data (sesler/, kayitlar/, modeller/, tts/.venv, tts/tts.log). Same as SES_KOK
+ * in a checkout; `<install root>/data/voice` in a packaged install, whose package folder is never written to.
+ */
+export const SES_VERI = voiceDataDir({ root: MCAI_KOK });
 
 /**
  * Task 26: files that can hold the bot's Minecraft name, in reading order. The open-source `mcmate login` writes
@@ -265,8 +271,8 @@ const SAGLAYICI_ADI = { 'cloud-free': 'Google (Gemini + Cloud TTS)', 'cloud-paid
  * Task 26 (Y18 + B17a): the "what the owner still has to provide" text, generated for THIS install: real paths from
  * the resolved install root (no fixed developer path), the token variable that is actually read, and a consent line
  * that matches the selected voice provider (local processing vs. audio sent to a cloud provider).
- * @param {object} o
- * @param {string} o.kok             install root
+ * @param {object} [o]
+ * @param {string} [o.kok]            install root
  * @param {string} [o.sesKok]        voice package directory
  * @param {string} [o.tokenEnv]      token variable name (channels.discord.tokenEnv, default DISCORD_TOKEN)
  * @param {string} [o.tokenYolu]     legacy token file (private layout)

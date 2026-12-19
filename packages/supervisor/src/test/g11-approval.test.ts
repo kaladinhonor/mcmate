@@ -1,5 +1,5 @@
 // Görev 11 md. 1-2: onay mesajının bekleyen plana bağlanması (yeni danışma yok), sema onayı, eksik malzeme
-// seçenekleri ve ikame (degistir), inşa sürerken alan sınırı / kökene dönüş / sema_iptal. Demo senaryosunun
+// seçenekleri ve ikame (degistir), inşa sürerken alan sınırı / kökene dönüş / schematic_cancel. Demo senaryosunun
 // (supervisor-2026-12-16.jsonl 04:51-04:58Z) sahte tekrarı. Gerçek model/sunucu YOK.
 import './fixtures/settings-fixture.js'
 import { test } from 'node:test'
@@ -9,7 +9,7 @@ import os from 'node:os'
 import path from 'node:path'
 import zlib from 'node:zlib'
 import nbt from 'prismarine-nbt'
-import { DANISMAN_VARSAYILAN, Danisman, onayMesajiMi, planaBagliEki, type CagriSonucu, type DanismanAyar, type Plan } from '../advisor.js'
+import { DANISMAN_VARSAYILAN, Danisman, danismanAyari, onayMesajiMi, planaBagliEki, type CagriSonucu, type DanismanAyar, type Plan } from '../advisor.js'
 import { SemaInsa } from '../schematic-build.js'
 import { esdegerMi, eksikSecenekleri, ikameDenetle, uretimYolu } from '../schematic-substitute.js'
 import { loadAyarlar, type Ayarlar } from '../config.js'
@@ -25,9 +25,9 @@ const PLAN = JSON.stringify({
   hedef: 'Küçük ev planını (7x7x7) indirip inşa etmek',
   gerekce: 'Arkadaş küçük ev planı istedi.',
   adimlar: [
-    { beceri: 'sema_bilgi', parametre: { dosya: DOSYA }, basari: 'malzeme listesi' },
+    { beceri: 'schematic_info', parametre: { file: DOSYA }, basari: 'malzeme listesi' },
     { beceri: 'crafting.craft', parametre: { item: 'oak_stairs' }, basari: 'merdiven' },
-    { beceri: 'sema_insa', parametre: { dosya: DOSYA, parca: 1 }, basari: '1. parça' },
+    { beceri: 'schematic_build', parametre: { file: DOSYA, part: 1 }, basari: '1. parça' },
   ],
   birakma: ['gece'],
   arkadasa: 'Planı buldum, onay verirsen kurarım.',
@@ -160,20 +160,21 @@ test('Danisman: plan gelince onay mesajı yeni danışma açmaz → plana_bagli;
   assert.equal(k.d.insanIstegi(istek('evet'))?.karar, 'plana_bagli')
 })
 
-test('Danisman: plan yoksa eski davranış; MCMATE_APPROVAL_PLAN_BIND=0 (ayar) onay da yeni danışma açar', async () => {
+// Görev 31: MCMATE_APPROVAL_PLAN_BIND was removed; set to 0 or not, an approval binds to the plan (no second advisor call).
+test('Danisman: plan yoksa eski davranış; MCMATE_APPROVAL_PLAN_BIND=0 tanımlı olsa da onay plana bağlanır (kaldırıldı)', async () => {
   const k = kur()
   assert.equal(k.d.insanIstegi(istek('evet')), null)
   const r = k.d.insanIstegi(istek('danışmanın planıyla yap, onay veriyorum'))
   assert.equal(r?.karar, 'cagrildi')
   await r!.is
 
-  const eski = kur({ ayar: { onayPlanaBagla: false } })
+  assert.equal('onayPlanaBagla' in danismanAyari(undefined, { MCMATE_APPROVAL_PLAN_BIND: '0' }), false, 'the setting is gone')
+  const eski = kur({ ayar: danismanAyari(undefined, { MCMATE_APPROVAL_PLAN_BIND: '0' }) })
   await eski.d.insanIstegi(istek('Botley küçük bir ev planı bul ve yap'))!.is
   const r2 = eski.d.insanIstegi(istek('danışmanın planıyla yap, onay veriyorum'))
-  assert.equal(r2?.karar, 'cagrildi')
-  await r2!.is
-  assert.equal(eski.cagri(), 2)
-  assert.equal(eski.loglar.filter((x) => x.t === 'danisma_plana_bagli').length, 0)
+  assert.equal(r2?.karar, 'plana_bagli')
+  assert.equal(eski.cagri(), 1)
+  assert.equal(eski.loglar.filter((x) => x.t === 'danisma_plana_bagli').length, 1)
 })
 
 test('Danisman: danışma sürerken gelen onay yeni danışma açmaz (bekliyor); plan gelince onaylı iletilir', async () => {
@@ -190,22 +191,22 @@ test('Danisman: danışma sürerken gelen onay yeni danışma açmaz (bekliyor);
   await r1!.is
   assert.equal(k.iletilen.length, 1)
   assert.match(k.iletilen[0]!, /bu planı önceden onayladı/)
-  assert.match(k.iletilen[0]!, new RegExp(`sema_insa \\{"dosya":"${DOSYA.replace(/\./g, '\\.')}","parca":1\\}`))
+  assert.match(k.iletilen[0]!, new RegExp(`schematic_build \\{"file":"${DOSYA.replace(/\./g, '\\.')}","part":1\\}`))
   assert.equal(k.loglar.find((x) => x.t === 'danisma_plan')!.onayli, true)
   assert.equal(k.onaylar.length, 1)
 })
 
-test('planaBagliEki: dosyalı plan sema_insa yönergesi; dosyasız plan sıradaki adım; koordinat yok', () => {
+test('planaBagliEki: dosyalı plan schematic_build yönergesi; dosyasız plan sıradaki adım; koordinat yok', () => {
   const p: Plan = { hedef: 'Ev kur 100 64 200', gerekce: '', adimlar: [{ beceri: 'crafting.craft', basari: 'x' }, { beceri: 'building.build_house', basari: 'ev' }], birakma: [], dosyalar: [DOSYA] }
   const e = planaBagliEki({ plan: p, adim: 0 })
   assert.match(e, /bekleyen danışman planına onay/)
   assert.match(e, /Dosya: plains_small_house_1-4\.nbt/)
   assert.match(e, /building\.build_house kullanma/)
-  assert.ok(e.includes(`sema_insa {"dosya":"${DOSYA}","parca":1}`), e)
+  assert.ok(e.includes(`schematic_build {"file":"${DOSYA}","part":1}`), e)
   assert.doesNotMatch(e, /100 64 200/)
   const e2 = planaBagliEki({ plan: { ...p, dosyalar: undefined }, adim: 1 })
   assert.match(e2, /sıradaki adım 2\/2: building\.build_house/)
-  assert.doesNotMatch(e2, /sema_insa/)
+  assert.doesNotMatch(e2, /schematic_build/)
 })
 
 // ---- SemaInsa: onay, eksik seçenekleri, ikame ----
@@ -231,18 +232,18 @@ function semaKur(o: { buyukEsik?: number; env?: NodeJS.ProcessEnv } = {}) {
   return { si, durum, satirlar, bilgi: bilgi!, insa: insa!, iptal: iptal!, metin }
 }
 
-test('SemaInsa: onayVer → sema_bilgi "arkadaş onayladı"; eksikler için üretim/eşdeğer seçenekleri ve arkadaşa sor', async () => {
+test('SemaInsa: onayVer → schematic_info "arkadaş onayladı"; eksikler için üretim/eşdeğer seçenekleri ve arkadaşa sor', async () => {
   const k = semaKur({ buyukEsik: 2 })
-  const m0 = k.metin(await k.bilgi.handler({ dosya: 'ev.nbt' }, {}))
-  assert.match(m0, /onay gelmeden sema_insa çağırma/)
+  const m0 = k.metin(await k.bilgi.handler({ file: 'ev.nbt' }, {}))
+  assert.match(m0, /onay gelmeden schematic_build çağırma/)
   assert.match(m0, /Eksikler için seçenek: 4 stripped_oak_log: üretilemez \(oak_log balta ile soyulur ama botta soyma becerisi yok\); yerine oak_log \(envanterde 10\)/)
   assert.match(m0, /2 glass: üret: sand eritilir/)
   assert.match(m0, /yerine glass_pane/)
   assert.match(m0, /Arkadaşa sor: "eksikleri üreteyim mi, yoksa stripped_oak_log yerine oak_log mi koyayım\?"/)
-  assert.match(m0, /degistir \{"stripped_oak_log":"oak_log"/)
+  assert.match(m0, /substitute \{"stripped_oak_log":"oak_log"/)
   k.si.onayVer('EV.nbt', 'Alice')
   assert.equal(k.si.onayliMi('ev.nbt'), true)
-  const m1 = k.metin(await k.bilgi.handler({ dosya: 'ev.nbt' }, {}))
+  const m1 = k.metin(await k.bilgi.handler({ file: 'ev.nbt' }, {}))
   assert.match(m1, /BÜYÜK YAPI: arkadaş onayladı/)
   assert.doesNotMatch(m1, /onay gelmeden/)
   assert.deepEqual(k.satirlar.find((s) => s.t === 'sema_onay'), { t: 'sema_onay', dosya: 'EV.nbt', kisi: 'Alice' })
@@ -270,7 +271,7 @@ test('sema-ikame: eşdeğer tablosu, üretim yolu, ikame denetimi (değerli/blok
 
 test('SemaInsa: degistir parca 1 yerleşimlere uygulanır (genislet çıktısı); reddedilen yazılır; sema_ikame log', async () => {
   const k = semaKur()
-  const r = k.metin(await k.insa.handler({ dosya: 'ev.nbt', parca: 1, degistir: { stripped_oak_log: 'oak_log', glass: 'diamond_block' } }, {}))
+  const r = k.metin(await k.insa.handler({ file: 'ev.nbt', part: 1, substitute: { stripped_oak_log: 'oak_log', glass: 'diamond_block' } }, {}))
   assert.match(r, /İkame: stripped_oak_log→oak_log \(4 blok/)
   assert.match(r, /Reddedilen ikame: glass→diamond_block \(değerli blok\)/)
   assert.match(r, /Parça 1\/3: 4 blok \(4 oak_log\)/)
@@ -284,7 +285,7 @@ test('SemaInsa: degistir parca 1 yerleşimlere uygulanır (genislet çıktısı)
   assert.equal(l.adet, 4)
   assert.equal(l.reddedilen[0].neden, 'degerli')
   // parca 2'de glass → glass_pane (eşdeğer değil ama envanterde de yok → ret); glass → red_stained_glass eşdeğer → kabul
-  const r2 = k.metin(await k.insa.handler({ dosya: 'ev.nbt', parca: 2, degistir: { glass: 'red_stained_glass' } }, {}))
+  const r2 = k.metin(await k.insa.handler({ file: 'ev.nbt', part: 2, substitute: { glass: 'red_stained_glass' } }, {}))
   assert.match(r2, /glass→red_stained_glass/)
   const g2 = k.si.genislet('building.place_blueprint_resilient', { sema: 'ev.nbt', parca: 2 })
   assert.ok(g2 && g2.ok && (g2.params.placements as { item: string }[]).some((p) => p.item === 'red_stained_glass'))
@@ -292,14 +293,14 @@ test('SemaInsa: degistir parca 1 yerleşimlere uygulanır (genislet çıktısı)
 
 // ---- SemaInsa: alan sınırı, dönüş, bitiş, iptal ----
 
-test('SemaInsa: inşa sürerken uzaklaştıran beceri reddedilir; yakın hedef serbest; son parça job_done ya da sema_iptal sınırı kaldırır', async () => {
+test('SemaInsa: inşa sürerken uzaklaştıran beceri reddedilir; yakın hedef serbest; son parça job_done ya da schematic_cancel sınırı kaldırır', async () => {
   const k = semaKur()
   assert.equal(k.si.alanDenetimi('exploration.explore', {}), null, 'inşa yokken serbest')
-  await k.insa.handler({ dosya: 'ev.nbt', parca: 1 }, {})
+  await k.insa.handler({ file: 'ev.nbt', part: 1 }, {})
   assert.equal(k.si.insaSuruyor(), true)
   const red = k.si.alanDenetimi('exploration.explore', { blocks: ['water'] })
   assert.match(red!, /İnşa sürüyor \(ev\.nbt/)
-  assert.match(red!, /sema_iptal/)
+  assert.match(red!, /schematic_cancel/)
   assert.match(k.si.alanDenetimi('resource.search_animals', {})!, /uzaklaştırır/)
   assert.match(k.si.alanDenetimi('navigation.travel', { x: 200, z: 200 })!, /blok uzakta \(sınır 32\)/)
   assert.equal(k.si.alanDenetimi('navigation.travel', { x: 110, z: 205 }), null)
@@ -309,7 +310,7 @@ test('SemaInsa: inşa sürerken uzaklaştıran beceri reddedilir; yakın hedef s
   assert.ok(k.satirlar.some((s) => s.t === 'sema_alan_red' && s.beceri === 'exploration.explore'))
   // Bayrak kapalı: serbest
   const kapali = semaKur({ env: { MCMATE_BLUEPRINT_AREA: '0' } })
-  await kapali.insa.handler({ dosya: 'ev.nbt', parca: 1 }, {})
+  await kapali.insa.handler({ file: 'ev.nbt', part: 1 }, {})
   assert.equal(kapali.si.alanDenetimi('exploration.explore', {}), null)
   // Son parça bitmeden job_done: sürer; son parça job_done: biter
   k.si.genislet('building.place_blueprint_resilient', { sema: 'ev.nbt', parca: 2 })
@@ -322,33 +323,33 @@ test('SemaInsa: inşa sürerken uzaklaştıran beceri reddedilir; yakın hedef s
   assert.equal(k.si.insaSuruyor(), false)
   assert.ok(k.satirlar.some((s) => s.t === 'sema_bitti'))
   assert.equal(k.si.alanDenetimi('exploration.explore', {}), null)
-  // sema_iptal
+  // schematic_cancel
   const k2 = semaKur()
-  await k2.insa.handler({ dosya: 'ev.nbt', parca: 1 }, {})
+  await k2.insa.handler({ file: 'ev.nbt', part: 1 }, {})
   assert.ok(k2.si.alanDenetimi('exploration.explore', {}))
-  assert.match(k2.metin(await k2.iptal.handler({ neden: 'arkadaş vazgeçti' }, {})), /bırakıldı/)
+  assert.match(k2.metin(await k2.iptal.handler({ reason: 'arkadaş vazgeçti' }, {})), /bırakıldı/)
   assert.equal(k2.si.alanDenetimi('exploration.explore', {}), null)
   assert.equal(k2.satirlar.at(-1)!.t, 'sema_iptal')
-  assert.match(k2.metin(await k2.iptal.handler({ neden: 'x' }, {})), /Süren plan inşası yok/)
+  assert.match(k2.metin(await k2.iptal.handler({ reason: 'x' }, {})), /Süren plan inşası yok/)
 })
 
 test('SemaInsa: parca>1 isteğinde bot uzaksa önce kökene dönüş yönergesi (yakın: goto, uzak: travel)', async () => {
   const k = semaKur()
-  await k.insa.handler({ dosya: 'ev.nbt', parca: 1 }, {}) // köken x=102, merkez x=106.5, z=200
-  assert.doesNotMatch(k.metin(await k.insa.handler({ dosya: 'ev.nbt', parca: 2 }, {})), /inşa alanına dön/)
+  await k.insa.handler({ file: 'ev.nbt', part: 1 }, {}) // köken x=102, merkez x=106.5, z=200
+  assert.doesNotMatch(k.metin(await k.insa.handler({ file: 'ev.nbt', part: 2 }, {})), /inşa alanına dön/)
   k.durum.position = { x: 126, y: 64, z: 200 }
-  const m1 = k.metin(await k.insa.handler({ dosya: 'ev.nbt', parca: 2 }, {}))
+  const m1 = k.metin(await k.insa.handler({ file: 'ev.nbt', part: 2 }, {}))
   assert.ok(m1.includes('ÖNCE inşa alanına dön (20 blok uzaktasın): run_skill {"skillId":"movement.goto","params":{"x":100,"y":64,"z":200,"tolerance":2}}'), m1)
   assert.ok(m1.indexOf('ÖNCE') < m1.indexOf('TAM OLARAK'))
   k.durum.position = { x: 160, y: 70, z: 200 }
-  const m2 = k.metin(await k.insa.handler({ dosya: 'ev.nbt', parca: 3 }, {}))
+  const m2 = k.metin(await k.insa.handler({ file: 'ev.nbt', part: 3 }, {}))
   assert.match(m2, /run_skill \{"skillId":"navigation\.travel","params":\{"x":100,"z":200,"y":64,"arriveRadius":3\},"background":true\}/)
   assert.equal(k.satirlar.filter((s) => s.t === 'sema_donus').length, 2)
   // Bayrak kapalı: yönerge yok
   const kapali = semaKur({ env: { MCMATE_BLUEPRINT_AREA: '0' } })
-  await kapali.insa.handler({ dosya: 'ev.nbt', parca: 1 }, {})
+  await kapali.insa.handler({ file: 'ev.nbt', part: 1 }, {})
   kapali.durum.position = { x: 160, y: 70, z: 200 }
-  assert.doesNotMatch(kapali.metin(await kapali.insa.handler({ dosya: 'ev.nbt', parca: 2 }, {})), /inşa alanına dön/)
+  assert.doesNotMatch(kapali.metin(await kapali.insa.handler({ file: 'ev.nbt', part: 2 }, {})), /inşa alanına dön/)
 })
 
 // ---- Süpervizör: demo senaryosunun sahte tekrarı ----
@@ -363,7 +364,7 @@ const satirlar = (dir: string) =>
 const kancaGirdisi = (tool_input: unknown) =>
   ({ hook_event_name: 'PreToolUse', tool_name: 'mcp__minecraft__run_skill', tool_input, tool_use_id: 't1', session_id: 's', transcript_path: '', cwd: '' }) as any
 
-test('Demo tekrarı: plan gelir → "danışmanın planıyla yap, onay veriyorum" → yeni danışma YOK, ek sema_insa yönergesi, aktif plan aynı, sema onayı', async () => {
+test('Demo tekrarı: plan gelir → "danışmanın planıyla yap, onay veriyorum" → yeni danışma YOK, ek schematic_build yönergesi, aktif plan aynı, sema onayı', async () => {
   const kok = tmp('mcai-g11k-')
   fs.writeFileSync(path.join(kok, DOSYA), evNbt())
   const cagrilar: any[] = []
@@ -371,7 +372,7 @@ test('Demo tekrarı: plan gelir → "danışmanın planıyla yap, onay veriyorum
     cagrilar.push(g)
     return sonuc()
   })
-  assert.equal(isToolAllowed('mcp__bot__sema_iptal'), true)
+  assert.equal(isToolAllowed('mcp__bot__schematic_cancel'), true)
   // Görev 20 A2(1)/C20: web araştırması 'research' izni ister (owner/trusted); friend rolü araştırmasız hızlı plan alır.
   const id = loadKisiler().find((x) => x.mc === 'OwnerMc')!.discordId!
   s.pushEvent(parseEvent({ source: 'discord_text', discordId: id, text: 'Botley küçük bir ev planı bul ve yap' }))
@@ -386,15 +387,15 @@ test('Demo tekrarı: plan gelir → "danışmanın planıyla yap, onay veriyorum
   assert.equal(cagrilar.length, 1, 'ikinci danışma açılmadı')
   assert.equal(onay.source, 'discord_text')
   assert.ok(onay.ek?.includes('[bu mesaj bekleyen danışman planına onay: Küçük ev planını (7x7x7) indirip inşa etmek; Dosya: plains_small_house_1-4.nbt.'), onay.ek)
-  assert.ok(onay.ek?.includes(`sema_insa {"dosya":"${DOSYA}","parca":1}`), onay.ek)
-  assert.match(onay.ek!, /danisman_iste ve building\.build_house kullanma/)
+  assert.ok(onay.ek?.includes(`schematic_build {"file":"${DOSYA}","part":1}`), onay.ek)
+  assert.match(onay.ek!, /ask_advisor ve building\.build_house kullanma/)
   assert.doesNotMatch(onay.ek!, /plan hazırlıyor|araştırıyor/)
   assert.equal(s.danisman.planOzeti(), once, 'aktif plan aynı')
   assert.equal(s.semaInsa.onayliMi(DOSYA), true)
-  // sema_insa → inşa sürer → keşif reddedilir (kanca), son parça bitince serbest
+  // schematic_build → inşa sürer → keşif reddedilir (kanca), son parça bitince serbest
   s.sonMcpDurum = { ts: Date.now(), d: { connected: true, activity: 'idle', position: { x: 0.5, y: 64, z: 0.5 }, inventorySummary: [] } as any }
-  const arac = s.ekBotAraclari().find((t) => t.name === 'sema_insa')!
-  await (arac as any).handler({ dosya: DOSYA, parca: 1 }, {})
+  const arac = s.ekBotAraclari().find((t) => t.name === 'schematic_build')!
+  await (arac as any).handler({ file: DOSYA, part: 1 }, {})
   const sinyal = { signal: new AbortController().signal }
   const red: any = await s.semaGenisletKancasi(kancaGirdisi({ skillId: 'exploration.explore', params: { blocks: ['water'] }, background: true }), 't1', sinyal)
   assert.equal(red.hookSpecificOutput.permissionDecision, 'deny')
@@ -416,7 +417,7 @@ test('Demo tekrarı: plan gelir → "danışmanın planıyla yap, onay veriyorum
   assert.ok(l.some((x) => x.t === 'sema_bitti'))
 })
 
-test('Demo tekrarı, MCMATE_APPROVAL_PLAN_BIND=0: onay mesajı eski gibi ikinci danışmayı açar', async () => {
+test('Demo tekrarı, MCMATE_APPROVAL_PLAN_BIND=0 tanımlı olsa da (Görev 31: kaldırıldı) onay mesajı plana bağlanır, ikinci danışma yok', async () => {
   const eski = process.env.MCMATE_APPROVAL_PLAN_BIND
   process.env.MCMATE_APPROVAL_PLAN_BIND = '0'
   let s: Supervisor
@@ -434,9 +435,9 @@ test('Demo tekrarı, MCMATE_APPROVAL_PLAN_BIND=0: onay mesajı eski gibi ikinci 
   s.pushEvent(parseEvent({ source: 'discord_text', discordId: id, text: 'Botley küçük bir ev planı bul ve yap' }))
   await bekleKadar(() => s.queue.snapshot().find((e) => e.source === 'system' && e.text.startsWith('[danışman planı')), 'danışman planı olayı')
   s.pushEvent(parseEvent({ source: 'discord_text', discordId: id, text: 'danışmanın planıyla yap, onay veriyorum' }))
-  await bekleKadar(() => cagrilar.length >= 2, 'ikinci danışma çağrısı')
-  assert.equal(cagrilar.length, 2)
-  assert.doesNotMatch(s.queue.snapshot().filter((e) => e.source === 'discord_text').at(-1)!.ek ?? '', /bekleyen danışman planına onay/)
+  await new Promise((r) => setTimeout(r, 100))
+  assert.equal(cagrilar.length, 1)
+  assert.match(s.queue.snapshot().filter((e) => e.source === 'discord_text').at(-1)!.ek ?? '', /bekleyen danışman planına onay/)
   await s.stop()
 })
 
@@ -483,7 +484,7 @@ test('Danisman (G11 demo 3): arkadaş isteği için plan hazırlanırken arkadas
   assert.equal(k.d.arkadasPlaniHazirlaniyor(), false, 'plan geldi; artık bekleme yok')
 })
 
-test('SemaInsa (G11 demo 5): aktif köken varken parca 1 yeniden çağrılınca köken taşınmaz; sema_iptal sonrası yeniden sabitlenir', async () => {
+test('SemaInsa (G11 demo 5): aktif köken varken parca 1 yeniden çağrılınca köken taşınmaz; schematic_cancel sonrası yeniden sabitlenir', async () => {
   const k = semaKur()
   await k.si.insa('ev.nbt', 1)
   const ilk = k.satirlar.find((s) => s.t === 'sema_koken')!.koken
@@ -501,7 +502,7 @@ test('SemaInsa (G11 demo 5): aktif köken varken parca 1 yeniden çağrılınca 
 
 test('SemaInsa (EK 8 md. 2): inşa sürerken açlık eşiğinde av serbest; tok iken ya da MCMATE_BLUEPRINT_HUNT=0 ile reddedilir', async () => {
   const k = semaKur()
-  await k.insa.handler({ dosya: 'ev.nbt', parca: 1 }, {})
+  await k.insa.handler({ file: 'ev.nbt', part: 1 }, {})
   k.durum.food = 18
   assert.match(k.si.alanDenetimi('resource.hunt_food', {})!, /uzaklaştırır/)
   k.durum.food = 8
@@ -510,7 +511,7 @@ test('SemaInsa (EK 8 md. 2): inşa sürerken açlık eşiğinde av serbest; tok 
   assert.match(k.si.alanDenetimi('exploration.explore', {})!, /uzaklaştırır/, 'yalnız av istisna')
   assert.ok(k.satirlar.some((s) => s.t === 'sema_alan_istisna' && s.beceri === 'resource.hunt_food'))
   const kapali = semaKur({ env: { MCMATE_BLUEPRINT_HUNT: '0' } })
-  await kapali.insa.handler({ dosya: 'ev.nbt', parca: 1 }, {})
+  await kapali.insa.handler({ file: 'ev.nbt', part: 1 }, {})
   kapali.durum.food = 4
   assert.match(kapali.si.alanDenetimi('resource.hunt_food', {})!, /uzaklaştırır/)
 })

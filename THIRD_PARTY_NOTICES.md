@@ -2,8 +2,9 @@
 
 mcmate itself is licensed under the MIT License (see LICENSE).
 This project depends on, includes or adapts the third-party software listed below.
-Items marked **included** have files in this repository; all others are installed by the user through
-npm, pip or download scripts and are not redistributed by this project.
+Items marked **included** have files in this repository; the patched npm builds (section C) and the runtime
+dependencies of the MCP server are redistributed inside the npm package mcmate (not in this repository);
+all others are installed by the user through npm, pip or download scripts and are not redistributed by this project.
 The complete list of npm dependencies with their licenses is generated from `package-lock.json`
 at release time (section G) and attached to each GitHub release as `npm-licenses.md`.
 
@@ -107,7 +108,9 @@ SOFTWARE.
 - **mindcraft** (github.com/mindcraft-bots/mindcraft) — MIT — Copyright (c) 2024 Kolby Nottingham. Ideas adapted (no code copied): hollow-block avoidance (patches/mineflayer-pathfinder+2.4.5.patch), death-place memory (src/agent/library/skills.js rememberDeaths).
   Files: `packages/mcp/src/hazards.ts` (hollow blocks), `packages/mcp/src/death-zones.ts` (death-place memory).
 
-## C. Patched npm builds (built from source by `scripts/vendor-stack.mjs`, not redistributed)
+## C. Patched npm builds (built from source by `scripts/vendor-stack.mjs`; redistributed inside the npm package mcmate, not in this repository)
+
+The npm package also ships the MCP server's runtime dependencies in node_modules; their licence texts are in THIRD_PARTY_LICENSES.md inside the package.
 
 - **minecraft-data** 3.120.0 + PRs #1345 #1348 #1353 #1354 — MIT — PrismarineJS.
 - **minecraft-protocol** 1.68.0 + PR #1553 — BSD-3-Clause — Copyright (c) 2020, PrismarineJS.
@@ -115,10 +118,10 @@ SOFTWARE.
 - **prismarine-chunk** 1.41.0 + PRs #347 #349 — MIT — Copyright (c) 2021 PrismarineJS.
 - **prismarine-physics** 1.11.1 + PR #145 — MIT.
 
-## D. Notable runtime dependencies (not redistributed)
+## D. Notable runtime dependencies (installed by npm; those the MCP server needs are bundled in the npm package, see the note under section C)
 
 - **@anthropic-ai/claude-agent-sdk** — proprietary, (c) Anthropic PBC, all rights reserved; use is subject to
-  https://code.claude.com/docs/en/legal-and-compliance. Installed by npm, not redistributed. Required by the
+  https://code.claude.com/docs/en/legal-and-compliance. Installed by npm, not redistributed (the npm package mcmate does not bundle it). Required by the
   standalone supervisor for every provider: the player loop, the tool permission hooks and the in-process MCP
   servers run in it, also when another provider's model answers through the translation gateway. In plugin mode
   the MCP server (`mcmate mcp`) does not load it; the background service loads it together with the advisor code

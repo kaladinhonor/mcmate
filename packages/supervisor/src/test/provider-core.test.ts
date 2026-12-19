@@ -9,7 +9,6 @@ import { PLUGIN_API_VERSION, Registry, RegistryError, checkApiVersion, definePro
 import { FakeProvider, fakeKind, fakeProviderPlugin } from '../provider/fake.js'
 import { ProviderError, ROLES, estimateCost, resolveCost, type CompleteRequest, type Usage } from '../provider/types.js'
 import { RolesError, createRoleProviders, resolveProvider, resolveRoles } from '../provider/roles.js'
-import { DANISMAN_VARSAYILAN } from '../advisor.js'
 import {
   ANTHROPIC_MODELS_URL,
   ClaudeAgentProvider,
@@ -506,18 +505,18 @@ test('claude-agent: complete() child env follows auth (fake query, no SDK proces
   assert.equal(r.text, 'final')
   assert.equal(r.end.apiCalls, 1, 'same assistant message id counts once')
   assert.equal(r.end.costSource, 'provider')
-  assert.equal(seen[0].options.env.ANTHROPIC_API_KEY, undefined)
-  assert.equal(seen[0].options.env.CLAUDE_CONFIG_DIR, undefined, 'subscription login: no isolated config folder')
+  assert.equal(seen[0]!.options.env.ANTHROPIC_API_KEY, undefined)
+  assert.equal(seen[0]!.options.env.CLAUDE_CONFIG_DIR, undefined, 'subscription login: no isolated config folder')
   const apiKey = new ClaudeAgentProvider({ auth: 'api-key', apiKeyEnv: 'MY_KEY', env, queryImpl: fakeQuery(ok, seen) })
   await apiKey.complete(req())
-  assert.equal(seen[1].options.env.ANTHROPIC_API_KEY, DUMMY_KEY2)
-  assert.equal(seen[1].options.env.CLAUDE_CONFIG_DIR, CFG_DIR)
+  assert.equal(seen[1]!.options.env.ANTHROPIC_API_KEY, DUMMY_KEY2)
+  assert.equal(seen[1]!.options.env.CLAUDE_CONFIG_DIR, CFG_DIR)
   const gw = new ClaudeAgentProvider({ baseUrl: 'http://127.0.0.1:9/api', env, queryImpl: fakeQuery(ok, seen) })
   assert.equal((await gw.complete(req())).end.costSource, 'estimated')
-  assert.equal(seen[2].options.env.ANTHROPIC_BASE_URL, 'http://127.0.0.1:9/api')
-  assert.equal(seen[2].options.env.ANTHROPIC_AUTH_TOKEN, undefined)
-  assert.equal(seen[2].options.env.ANTHROPIC_API_KEY, undefined)
-  assert.equal(seen[2].options.env.CLAUDE_CONFIG_DIR, CFG_DIR)
+  assert.equal(seen[2]!.options.env.ANTHROPIC_BASE_URL, 'http://127.0.0.1:9/api')
+  assert.equal(seen[2]!.options.env.ANTHROPIC_AUTH_TOKEN, undefined)
+  assert.equal(seen[2]!.options.env.ANTHROPIC_API_KEY, undefined)
+  assert.equal(seen[2]!.options.env.CLAUDE_CONFIG_DIR, CFG_DIR)
   // Capabilities: subscription quota only for claude-login without a gateway.
   assert.equal(login.capabilities.subscriptionQuota, true)
   assert.equal(apiKey.capabilities.subscriptionQuota, false)
@@ -555,7 +554,7 @@ test('claude-agent: anthropicModelList parses /v1/models and skips invalid rows'
   assert.deepEqual(anthropicModelList(null), [])
   assert.deepEqual(anthropicModelList({}), [])
   assert.deepEqual(anthropicModelList({ data: 'x' }), [])
-  assert.equal(anthropicModelList({ data: [{ id: 'm' }] }, 'gateway')[0].provider, 'gateway')
+  assert.equal(anthropicModelList({ data: [{ id: 'm' }] }, 'gateway')[0]!.provider, 'gateway')
 })
 
 function fakeFetch(status: number, body: unknown, headers: Record<string, string> = {}, seen: { url: string; init: any }[] = []) {
@@ -577,9 +576,9 @@ test('claude-agent: listModels uses the key only in the request header (fake fet
   const p = new ClaudeAgentProvider({ auth: 'api-key', apiKeyEnv: 'MY_KEY', env, fetchImpl: fakeFetch(200, { data: [{ id: 'claude-a' }] }, {}, seen) })
   const models = await p.listModels()
   assert.equal(models.length, 1)
-  assert.equal(models[0].provider, 'anthropic')
-  assert.equal(seen[0].url, ANTHROPIC_MODELS_URL)
-  assert.equal(seen[0].init.headers['x-api-key'], DUMMY_KEY)
+  assert.equal(models[0]!.provider, 'anthropic')
+  assert.equal(seen[0]!.url, ANTHROPIC_MODELS_URL)
+  assert.equal(seen[0]!.init.headers['x-api-key'], DUMMY_KEY)
   const noKey = (e: unknown) => e instanceof ProviderError && !e.message.includes(DUMMY_KEY)
   await assert.rejects(new ClaudeAgentProvider({ auth: 'api-key', apiKeyEnv: 'MISSING', env, fetchImpl: never }).listModels(), (e: unknown) => noKey(e) && (e as ProviderError).kind === 'auth')
   await assert.rejects(new ClaudeAgentProvider({ auth: 'api-key', apiKeyEnv: 'MY_KEY', env, fetchImpl: fakeFetch(401, {}) }).listModels(), (e: unknown) => noKey(e) && (e as ProviderError).kind === 'auth')

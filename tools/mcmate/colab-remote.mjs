@@ -1,0 +1,1015 @@
+// Görev 32: `mcmate colab remote start|status|stop|save` — drive a Colab machine from the user's own device.
+//
+// The bot runs on a Colab VM (opened with the Colab CLI, `google-colab-cli`); its state lives on THIS device, in a
+// state folder of the usual colab-state format (default <install>/data/colab-remote). No Google Drive.
+//
+//   start  checks the Colab CLI and its sign-in, opens ONE named machine (`colab new -s <session>`, standard CPU,
+//          --high-mem optional), uploads the installed code (a package of this install, or --source git), installs
+//          Node and builds there, uploads the newest valid local snapshot (the VM's `colab run` restores it with the
+//          Görev 27/29 rules), sends the needed API keys as a file that the VM deletes at once, starts the bot in the
+//          background, then starts the sync loop (a detached local process; --foreground keeps it in this terminal).
+//   status machine, bot, sync loop and the newest local snapshot.
+//   save   a manual transfer now (through the running sync loop, or directly when none runs).
+//   stop   SIGTERM to the bot (safe exit), last transfer to the device, wipe of secrets on the VM, `colab stop -s
+//          <session>`, and a check that the machine is gone. Görev 35 E01: the machine is closed only when the bot is
+//          gone AND the last transfer is verified (a new local snapshot that reads back with the VM's file list, or a
+//          "no change" whose list id is the newest local snapshot's). Busy / restore pending is tried again. Otherwise
+//          the machine stays open (exit 1, recovery hint); `stop --force` closes it anyway, states the loss, exit 1.
+//
+// Sync loop: every --interval (default 5m) a FULL check (only changed files cross the network, see colab-delta.mjs);
+// in between the loop waits on the VM for an important file (spend/voice ledger, notes) to change and then sends just
+// those at once. No change = no transfer. One transfer at a time: a period that falls due while a transfer still runs
+// is skipped and counted. Every transfer is measured (remote/metrics.jsonl).
+//
+// Never touches a Colab session that this command did not open: every CLI call names our session; `colab stop --all`
+// is never used. A failed transfer writes nothing locally: the last valid snapshot stays the newest.
+//
+// One owner per session on this device (Görev 35 E05): a transfer (delta, download, merge, ack) holds
+// remote/transfer.lock; another process meanwhile gets { skipped: 'busy' }. Requests to the loop are one file per
+// command id (remote/control/<id>.json) with a result file of the same id (remote/results/<id>.json).
+//
+// Code upload (Görev 35 E06/E07): an explicit allowlist of the code that must run on the VM, taken from the folder
+// of the running CLI (not from the data root): a source tree sends its sources (the VM builds them), an npm install
+// sends its installed, built package (bundled modules included; the VM installs the other dependencies). Settings,
+// answers, notes, user data and .env never go into it; the start stops before a machine is opened when the code is
+// incomplete. An --answers file is rebuilt with the setup fields only; key values in it travel in the secrets file.
+//
+// Injectable for tests (ctx): ctx.colabRunner (args, opts) → Promise<{ code, stdout, stderr, error? }> instead of the
+// real CLI, ctx.timers ({ setTimeout, clearTimeout }), ctx.sleep(ms).
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import crypto from 'node:crypto'
+import zlib from 'node:zlib'
+import { performance } from 'node:perf_hooks'
+import { UsageError } from '../cli-args.mjs'
+import { childEnv } from '../child-env.mjs'
+import { loadInstallEnv, readConfig } from './config-store.mjs'
+import { roleAuth, findPreset } from './providers.mjs'
+import { buildConfig, autonomyFromAnswers, SetupError } from './setup.mjs'
+import { packTar } from './tar-lite.mjs'
+import { mergeDelta, listId } from './colab-delta.mjs'
+import { CODE_ROOT, installKind, isPackagedKind } from '../install-kind.mjs'
+import { loadState, candidates, readVerified } from './colab-state-storage.mjs'
+import { relInside, stripBom, DEFAULT_KEEP } from './colab-state-plan.mjs'
+import { RESULT_PREFIX } from './colab-remote-agent.mjs'
+
+export const REMOTE_SUBS = Object.freeze(['start', 'status', 'stop', 'save'])
+/** Paths on the VM. */
+export const VM = Object.freeze({
+  app: '/content/mcmate',
+  node: '/content/node',
+  state: '/content/mcmate-state',
+  work: '/content/mcmate-remote',
+  secrets: '/dev/shm/mcmate-secrets.env',
+})
+export const NODE_VERSION = '24.24.0'
+export const DEFAULTS = Object.freeze({ session: 'mcmate', intervalMs: 5 * 60_000, maxHours: 11.5, waitSliceSec: 25, stopWaitSec: 300 })
+export const REMOTE_FLAGS = Object.freeze({
+  start: ['--state-dir', '--session', '--high-mem', '--interval', '--source', '--repo', '--ref', '--answers', '--real', '--max-hours', '--foreground', '--keep', '--json'],
+  status: ['--state-dir', '--json'],
+  stop: ['--state-dir', '--force', '--json'],
+  save: ['--state-dir', '--json'],
+  sync: ['--state-dir'],
+})
+/**
+ * Code upload allowlist of a source tree (Görev 35 E06): what `npm run vendor:stack`, `npm ci` and `npm run build`
+ * need on the VM, and nothing else.
+ */
+const SOURCE_ALLOW = Object.freeze([
+  /^package(-lock)?\.json$/, /^npm-shrinkwrap\.json$/,
+  /^tools\/[^/]+\.(mjs|cjs)$/, /^tools\/mcmate\//, /^tools\/plugin-harness\//,
+  /^scripts\//, /^locales\//, /^plugin\//, /^config\/mcp-clients\//, /^vendor-patches\//,
+  /^packages\/[^/]+\/(package\.json|tsconfig[^/]*\.json|vendor-patches\.json)$/,
+  /^packages\/[^/]+\/(src|scripts|presets|tts|fixtures)\//,
+  /^packages\/bot\/[^/]+\.(json|md)$/,
+])
+/** Never in the code upload, whatever the allowlist says: state, secrets, answers, logs, dependencies, build output. */
+const CODE_DENY_DIRS = new Set(['node_modules', '.git', 'dist', 'data', '.runtime', 'secrets', 'logs', 'loglar', 'models', '.cache', 'coverage', '.colab-remote', '__pycache__'])
+const CODE_DENY_FILE = (name) => name === '.env' || name.startsWith('.env.') || /answers[^/]*\.json$/i.test(name) || /\.(log|tmp|part)$/.test(name)
+
+/** '5m' | '90s' | '1h' | '2' (minutes) → ms; 30 s .. 60 min. */
+export function parseInterval(v) {
+  const m = /^(\d+(?:\.\d+)?)(s|m|h)?$/.exec(String(v ?? '').trim())
+  if (!m) throw new UsageError('colabRemote.badInterval', { value: String(v) })
+  const ms = Number(m[1]) * ({ s: 1000, m: 60_000, h: 3_600_000 }[m[2] ?? 'm'])
+  if (!(ms >= 30_000 && ms <= 3_600_000)) throw new UsageError('colabRemote.badInterval', { value: String(v) })
+  return Math.round(ms)
+}
+
+export function remoteOptions(sub, flags, env, cwd, root) {
+  for (const f of Object.keys(flags)) if (!REMOTE_FLAGS[sub].includes(f)) throw new UsageError('colab.flagNotForSub', { flag: f, sub: `remote ${sub}` })
+  const dirRaw = flags['--state-dir'] ?? env.MCMATE_COLAB_STATE_DIR
+  const stateDir = dirRaw && String(dirRaw).trim() ? path.resolve(cwd, String(dirRaw).trim()) : path.join(root, 'data', 'colab-remote')
+  const o = { stateDir, remoteDir: path.join(stateDir, 'remote'), json: Boolean(flags['--json']) }
+  if (sub === 'stop') o.force = Boolean(flags['--force'])
+  if (sub === 'start') {
+    o.session = String(flags['--session'] ?? DEFAULTS.session)
+    if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/.test(o.session)) throw new UsageError('colabRemote.badSession', { value: o.session })
+    o.highMem = Boolean(flags['--high-mem'])
+    o.intervalMs = flags['--interval'] !== undefined ? parseInterval(flags['--interval']) : DEFAULTS.intervalMs
+    o.source = String(flags['--source'] ?? 'package')
+    if (!['package', 'git'].includes(o.source)) throw new UsageError('colabRemote.badSource', { value: o.source })
+    o.repo = flags['--repo'] ? String(flags['--repo']) : 'https://github.com/kaladinhonor/mcmate.git'
+    o.ref = flags['--ref'] ? String(flags['--ref']) : 'main'
+    o.answers = flags['--answers'] ? path.resolve(cwd, String(flags['--answers'])) : null
+    o.real = Boolean(flags['--real'])
+    o.maxHours = flags['--max-hours'] !== undefined ? Number(flags['--max-hours']) : DEFAULTS.maxHours
+    if (!(o.maxHours >= 0 && o.maxHours <= 24)) throw new UsageError('colab.invalidNumber', { name: '--max-hours', value: String(flags['--max-hours']), min: 0, max: 24 })
+    o.foreground = Boolean(flags['--foreground'])
+    o.keep = flags['--keep'] !== undefined ? Number(flags['--keep']) : DEFAULT_KEEP
+    if (!Number.isInteger(o.keep) || o.keep < 2 || o.keep > 10) throw new UsageError('colab.invalidInteger', { name: '--keep', value: String(flags['--keep']), min: 2, max: 10 })
+  }
+  return o
+}
+
+// ---------------------------------------------------------------- Colab CLI
+
+/**
+ * Runs the Colab CLI: { code, stdout, stderr, error? }. code null + error 'ENOENT' when it is not installed.
+ * After timeoutMs the process is killed (error 'timeout'); when it does not close within killGraceMs after that the
+ * call ends anyway with { error: 'timeout', unclear: true } (Görev 35 E05): its outcome is unknown to the caller.
+ */
+export function makeColabRunner(ctx) {
+  if (ctx.colabRunner) return ctx.colabRunner
+  const bin = ctx.env.MCMATE_COLAB_CLI || 'colab'
+  const env = { ...childEnv('helper', ctx.env, { platform: ctx.platform }), PYTHONIOENCODING: 'utf-8', NO_COLOR: '1', COLUMNS: '200', TERM: 'dumb' }
+  return (args, { timeoutMs = 600_000, killGraceMs = 15_000 } = {}) => new Promise((resolve) => {
+    let child
+    try {
+      child = ctx.spawn(bin, args, { env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
+    } catch (e) {
+      resolve({ code: null, stdout: '', stderr: '', error: e?.code ?? String(e?.message ?? e) })
+      return
+    }
+    let stdout = ''
+    let stderr = ''
+    let done = false
+    let timedOut = false
+    let hard = null
+    const finish = (r) => { if (done) return; done = true; clearTimeout(timer); clearTimeout(hard); resolve(r) }
+    child.stdout?.on('data', (d) => { stdout += d })
+    child.stderr?.on('data', (d) => { stderr += d })
+    const timer = setTimeout(() => {
+      timedOut = true
+      try { child.kill() } catch { /* gone */ }
+      hard = setTimeout(() => finish({ code: null, stdout, stderr, error: 'timeout', unclear: true }), killGraceMs)
+    }, timeoutMs)
+    child.on('error', (e) => finish({ code: null, stdout, stderr, error: e?.code ?? String(e?.message ?? e) }))
+    child.on('close', (code) => finish(timedOut ? { code, stdout, stderr, error: 'timeout' } : { code, stdout, stderr }))
+  })
+}
+
+/** What a failed CLI call means: 'cli-missing' | 'not-signed-in' | 'machine-limit' | 'failed'. */
+export function classifyCliFailure(r) {
+  if (r.error === 'ENOENT') return 'cli-missing'
+  const text = `${r.stdout ?? ''}\n${r.stderr ?? ''}`
+  if (/not (?:logged|signed) in|log ?in first|sign ?in|credentials|oauth|unauthori[sz]ed|invalid_grant|token (?:has )?expired|reauth/i.test(text)) return 'not-signed-in'
+  if (/too many|limit|quota|maximum number|concurrent|already have .* (?:session|runtime)s?|no (?:backend|machine)s? available|resource.?exhausted/i.test(text)) return 'machine-limit'
+  return 'failed'
+}
+
+/** Names of the active sessions from `colab sessions` (lines like "[name] endpoint"). */
+export function parseSessions(stdout) {
+  const out = []
+  for (const line of String(stdout ?? '').split(/\r?\n/)) {
+    const m = /^\s*\[([^\]]+)\]\s+(\S+)/.exec(line)
+    if (m && m[1] !== 'colab') out.push({ name: m[1], endpoint: m[2] })
+  }
+  return out
+}
+
+const shortText = (r) => `${r.stderr || ''}${r.stdout || ''}`.trim().split(/\r?\n/).slice(-4).join(' | ').slice(0, 400)
+
+function cliError(ctx, r, step) {
+  const kind = classifyCliFailure(r)
+  const key = { 'cli-missing': 'colabRemote.cliMissing', 'not-signed-in': 'colabRemote.notSignedIn', 'machine-limit': 'colabRemote.machineLimit' }[kind] ?? 'colabRemote.cliFailed'
+  ctx.err(ctx.t(key, { step, code: r.code ?? '-', detail: shortText(r) || r.error || '-' }))
+  return kind
+}
+
+/** Python run by `colab exec -f`: one agent command, its one result line printed. No secret in it. */
+export function agentScript(args, { app = VM.app, node = VM.node } = {}) {
+  return [
+    'import json, subprocess',
+    `_r = subprocess.run([${JSON.stringify(`${node}/bin/node`)}, "tools/mcmate/colab-remote-agent.mjs", *json.loads(${JSON.stringify(JSON.stringify(args))})], cwd=${JSON.stringify(app)}, capture_output=True, text=True)`,
+    `_l = [x for x in _r.stdout.splitlines() if x.startswith(${JSON.stringify(RESULT_PREFIX)})]`,
+    `print(_l[-1] if _l else ${JSON.stringify(RESULT_PREFIX)} + json.dumps({"ok": False, "code": "agent-failed", "error": (_r.stderr or _r.stdout or "")[-1500:]}), flush=True)`,
+    '',
+  ].join('\n')
+}
+
+/** Result object of an agent call from the exec output, or null. */
+export function parseAgentResult(stdout) {
+  const lines = String(stdout ?? '').split(/\r?\n/).filter((l) => l.includes(RESULT_PREFIX))
+  if (!lines.length) return null
+  try { return JSON.parse(lines[lines.length - 1].slice(lines[lines.length - 1].indexOf(RESULT_PREFIX) + RESULT_PREFIX.length)) } catch { return null }
+}
+
+function tmpFile(ctx, name, data, mode = 0o600) {
+  const dir = fs.mkdtempSync(path.join(ctx.tmpDir ?? os.tmpdir(), 'mcmate-remote-'))
+  const f = path.join(dir, name)
+  fs.writeFileSync(f, data, { mode })
+  return { file: f, cleanup: () => { try { fs.rmSync(dir, { recursive: true, force: true }) } catch { /* best effort */ } } }
+}
+
+export class Remote {
+  constructor(ctx, session) {
+    this.ctx = ctx
+    this.session = session
+    this.run = makeColabRunner(ctx)
+  }
+  cli(args, opts) { return this.run(args, opts) }
+  async exec(code, { timeoutSec = 120, name = 'mcmate-exec.py' } = {}) {
+    const t = tmpFile(this.ctx, name, code, 0o600)
+    try {
+      return await this.run(['exec', '-s', this.session, '-f', t.file, '--timeout', String(timeoutSec)], { timeoutMs: (timeoutSec + 60) * 1000 })
+    } finally { t.cleanup() }
+  }
+  /**
+   * One agent command → its result ({ ok, ... }); a transport failure → { ok: false, code: 'transport', error }.
+   * The Colab CLI sometimes loses its connection or never reaches the kernel ("Connection was lost"); every agent
+   * command is safe to repeat, so a call without a result line is tried again (`retries` times, 5 s apart).
+   */
+  async agent(args, { timeoutSec = 60, retries = 2, script } = {}) {
+    let last
+    for (let i = 0; i <= retries; i++) {
+      if (i) await (this.ctx.sleep ?? sleep)(5000)
+      const r = await this.exec(script ?? agentScript(args), { timeoutSec })
+      const res = parseAgentResult(r.stdout)
+      if (res) return i ? { ...res, retried: i } : res
+      last = { ok: false, code: 'transport', error: shortText(r) || r.error || `exit ${r.code}`, kind: classifyCliFailure(r) }
+      if (last.kind === 'cli-missing' || last.kind === 'not-signed-in') break
+    }
+    return last
+  }
+  /** A CLI call repeated after a failure that is not a missing CLI or sign-in (uploads and downloads are safe to repeat). */
+  async again(args, timeoutMs, retries = 2) {
+    let r
+    for (let i = 0; i <= retries; i++) {
+      if (i) await (this.ctx.sleep ?? sleep)(5000)
+      r = await this.run(args, { timeoutMs })
+      if (r.code === 0) return r
+      if (['cli-missing', 'not-signed-in'].includes(classifyCliFailure(r))) return r
+    }
+    return r
+  }
+  upload(local, remote) { return this.again(['upload', '-s', this.session, local, remote], 900_000) }
+  download(remote, local) { return this.again(['download', '-s', this.session, remote, local], 900_000) }
+  async sessions() {
+    const r = await this.run(['sessions'], { timeoutMs: 120_000 })
+    return { ok: r.code === 0, list: r.code === 0 ? parseSessions(r.stdout) : [], r }
+  }
+}
+
+// ---------------------------------------------------------------- local files
+
+const readJson = (f, def = null) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')) } catch { return def } }
+function writeJson(f, v) {
+  fs.mkdirSync(path.dirname(f), { recursive: true })
+  const tmp = `${f}.${process.pid}.tmp`
+  fs.writeFileSync(tmp, `${JSON.stringify(v, null, 2)}\n`)
+  fs.renameSync(tmp, f)
+}
+const files = (o) => ({ remote: path.join(o.remoteDir, 'remote.json'), status: path.join(o.remoteDir, 'status.json'), control: path.join(o.remoteDir, 'control'), results: path.join(o.remoteDir, 'results'), metrics: path.join(o.remoteDir, 'metrics.jsonl'), log: path.join(o.remoteDir, 'sync.log'), inbox: path.join(o.remoteDir, 'inbox') })
+/** Requests older than this are left over from a client that gave up; the loop drops them. */
+const REQUEST_MAX_AGE_MS = 30 * 60_000
+
+/** Pending loop requests (one file per command id), oldest first; each file is removed as it is taken. */
+function takeRequests(F, now) {
+  let names
+  try { names = fs.readdirSync(F.control).filter((n) => n.endsWith('.json')) } catch { return [] }
+  const reqs = []
+  for (const n of names) {
+    const f = path.join(F.control, n)
+    const r = readJson(f)
+    try { fs.rmSync(f, { force: true }) } catch { /* taken by another reader */ }
+    if (r?.id && typeof r.op === 'string' && !(Date.parse(r.at) < now - REQUEST_MAX_AGE_MS)) reqs.push(r)
+  }
+  return reqs.sort((a, b) => String(a.at).localeCompare(String(b.at)))
+}
+const answerRequest = (F, id, result) => writeJson(path.join(F.results, `${id}.json`), { id, result })
+const pidAlive = (pid) => { if (!Number.isInteger(pid) || pid <= 0) return false; try { process.kill(pid, 0); return true } catch (e) { return e.code === 'EPERM' } }
+
+/** Newest valid local snapshot: { stateDir, cand, meta, entries } or null. */
+export function newestValid(stateDir) {
+  const state = loadState(stateDir)
+  for (const c of candidates(state)) {
+    const r = readVerified(stateDir, c)
+    if (r.ok) return { cand: c, meta: r.meta, entries: r.entries, savedAt: r.meta.savedAt }
+  }
+  return null
+}
+
+/** Config object used for the key list: the one inside the snapshot, else the local config file. */
+function configFor(ctx, snap) {
+  const localRel = relInside(ctx.root, ctx.configFile)
+  if (snap) {
+    const e = snap.entries.find((x) => x.path === localRel) ?? snap.entries.find((x) => /^config(\.local)?\.json$/.test(x.path))
+    if (e) { try { return JSON.parse(stripBom(e.data.toString('utf8'))) } catch { /* below */ } }
+  }
+  try { return readConfig(ctx.configFile) } catch { return null }
+}
+
+const ENV_NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/
+const isObj = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v)
+
+/**
+ * Names of the secret environment values the bot needs: API keys of the configured providers, the Discord token of
+ * an enabled channels.discord (the layout the setup wizard writes; Görev 35 E08), the login-plugin password. An answers
+ * file (its providers are a list) is first turned into the config it builds, so both give the same list.
+ */
+export function neededSecretNames(input) {
+  const names = new Set()
+  const add = (n) => { if (typeof n === 'string' && ENV_NAME_RE.test(n)) names.add(n) }
+  let cfg = input
+  if (isObj(cfg) && Array.isArray(cfg.providers)) { try { cfg = buildConfig(cfg).config } catch { /* an incomplete answers file: read what is there */ } }
+  if (isObj(cfg)) {
+    try { for (const r of roleAuth(cfg)) if (r.mode === 'api-key') add(r.keyEnv) } catch { /* no roles */ }
+    if (Array.isArray(cfg.providers)) {
+      for (const p of cfg.providers) {
+        const id = typeof p === 'string' ? p : isObj(p) ? (p.preset ?? p.id) : null
+        const preset = typeof id === 'string' ? findPreset(id) : null
+        if (preset?.apiKeyEnv) add(isObj(p) && typeof p.apiKeyEnv === 'string' ? p.apiKeyEnv : preset.apiKeyEnv)
+      }
+    }
+    // channels.discord (config), discord (answers that did not build, older configs); switched off = no token
+    for (const d of [cfg.channels?.discord, cfg.discord]) if (isObj(d) && d.enabled !== false) add(typeof d.tokenEnv === 'string' && d.tokenEnv.trim() ? d.tokenEnv.trim() : 'DISCORD_TOKEN')
+    const lp = cfg.server?.loginPlugin
+    if (isObj(lp) && lp.enabled !== false) add(lp.passwordEnv)
+  }
+  return [...names].sort()
+}
+
+/** The setup fields of an answers file (Görev 35 E06): nothing else goes to the VM. */
+const ANSWER_FIELDS = Object.freeze(['language', 'playerMode', 'providers', 'roles', 'server', 'budget', 'botName', 'owner', 'friends', 'discord', 'voice', 'microsoftLoginNow', 'autonomy'])
+
+/**
+ * answersForVm(answers) → { answers, values }: a copy with the setup fields only and without key values
+ * (providers[].apiKey, discord.token); `values` maps each removed value to its variable name, for the secrets file.
+ */
+export function answersForVm(answers) {
+  const out = {}
+  const values = {}
+  if (!isObj(answers)) return { answers: out, values }
+  for (const k of ANSWER_FIELDS) if (answers[k] !== undefined) out[k] = structuredClone(answers[k])
+  // Codex 6 B01: the idle-play choice goes to the VM, checked here (SetupError before any machine opens) and as a plain boolean.
+  if (answers.autonomy !== undefined) out.autonomy = autonomyFromAnswers(answers.autonomy)
+  if (Array.isArray(out.providers)) {
+    out.providers = out.providers.map((p) => {
+      if (!isObj(p)) return p
+      const { apiKey, ...rest } = p
+      if (typeof apiKey === 'string' && apiKey.trim()) {
+        const preset = findPreset(String(p.preset ?? p.id ?? ''))
+        const env = typeof p.apiKeyEnv === 'string' && p.apiKeyEnv.trim() ? p.apiKeyEnv.trim() : preset?.apiKeyEnv
+        if (env && ENV_NAME_RE.test(env)) values[env] = apiKey.trim()
+      }
+      return rest
+    })
+  }
+  if (isObj(out.discord)) {
+    const { token, ...rest } = out.discord
+    const env = typeof rest.tokenEnv === 'string' && rest.tokenEnv.trim() ? rest.tokenEnv.trim() : 'DISCORD_TOKEN'
+    if (typeof token === 'string' && token.trim() && ENV_NAME_RE.test(env)) values[env] = token.trim()
+    out.discord = rest
+  }
+  return { answers: out, values }
+}
+
+/**
+ * gzip'd ustar of the code that runs on the VM, from an explicit allowlist (Görev 35 E06/E07):
+ *   kind 'source' (git checkout, unpacked tree): SOURCE_ALLOW (sources, lock file, build scripts); the VM builds.
+ *   kind 'npm' | 'npx' (installed package): the package folder as installed, built output included, node_modules only
+ *   for the bundled modules (package.json bundleDependencies); the VM installs the other dependencies.
+ * Never: .env files, answers, settings, data, notes, logs. → { buf, files, paths }
+ */
+export function packInstall(codeRoot, { kind = 'source' } = {}) {
+  const packaged = isPackagedKind(kind)
+  let bundled = new Set()
+  if (packaged) {
+    try { bundled = new Set(JSON.parse(stripBom(fs.readFileSync(path.join(codeRoot, 'package.json'), 'utf8'))).bundleDependencies ?? []) } catch { /* none */ }
+  }
+  const ownDeny = packaged ? new Set([...CODE_DENY_DIRS].filter((d) => d !== 'dist' && d !== 'node_modules')) : CODE_DENY_DIRS
+  const allowed = (rel) => {
+    const parts = rel.split('/')
+    if (CODE_DENY_FILE(parts[parts.length - 1])) return false
+    if (!packaged) return SOURCE_ALLOW.some((re) => re.test(rel)) && !parts.slice(0, -1).some((p) => CODE_DENY_DIRS.has(p))
+    if (parts[0] === 'node_modules') return parts.length >= 3 // inside a bundled module (the walk enters only those)
+    return !parts.slice(0, -1).some((p) => ownDeny.has(p) || p === 'node_modules')
+  }
+  const enterDir = (rel) => {
+    const parts = rel.split('/')
+    const name = parts[parts.length - 1]
+    if (packaged && parts[0] === 'node_modules') {
+      if (parts.length === 1) return true
+      const top = parts[1].startsWith('@') ? (parts.length === 2 ? null : `${parts[1]}/${parts[2]}`) : parts[1]
+      return top === null ? [...bundled].some((b) => b.startsWith(`${parts[1]}/`)) : bundled.has(top)
+    }
+    return !(name === 'node_modules' || ownDeny.has(name) || name === '.git' || name.startsWith('.tmp'))
+  }
+  const entries = []
+  const walk = (dir, rel) => {
+    for (const d of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) {
+      const abs = path.join(dir, d.name)
+      const r = rel ? `${rel}/${d.name}` : d.name
+      if (d.isDirectory()) { if (enterDir(r)) walk(abs, r) } else if (d.isFile() && allowed(r)) {
+        const st = fs.statSync(abs)
+        entries.push({ path: r, data: fs.readFileSync(abs), mode: st.mode & 0o777 || 0o644, mtimeMs: st.mtimeMs })
+      }
+    }
+  }
+  walk(codeRoot, '')
+  return { buf: zlib.gzipSync(packTar(entries)), files: entries.length, paths: entries.map((e) => e.path) }
+}
+
+/** What a code upload lacks to run on the VM ([] = complete). Checked before a machine is opened (Görev 35 E07). */
+export function codePackProblems(kind, paths) {
+  const have = new Set(paths)
+  const missing = ['package.json', 'tools/cli.mjs', 'tools/mcmate/colab-remote-agent.mjs'].filter((p) => !have.has(p))
+  if (isPackagedKind(kind)) {
+    for (const pre of ['packages/supervisor/dist/', 'packages/mcp/dist/']) if (!paths.some((p) => p.startsWith(pre))) missing.push(`${pre}*`)
+  } else {
+    if (!have.has('package-lock.json') && !have.has('npm-shrinkwrap.json')) missing.push('package-lock.json')
+    if (!paths.some((p) => /^packages\/[^/]+\/package\.json$/.test(p))) missing.push('packages/*/package.json')
+  }
+  return missing
+}
+
+/** Bootstrap Python for the VM: Node (sha256 checked), code, build. Prints progress and one result line. */
+export function bootstrapScript({ source, repo, ref, nodeVersion = NODE_VERSION }) {
+  return `import hashlib, json, os, platform, shutil, subprocess, sys, time, urllib.request
+NODE_V = ${JSON.stringify(nodeVersion)}; NODE_DIR = ${JSON.stringify(VM.node)}; APP = ${JSON.stringify(VM.app)}
+SOURCE = ${JSON.stringify(source)}; REPO = ${JSON.stringify(repo)}; REF = ${JSON.stringify(ref)}
+T = {}
+def say(m): print("[mcmate-remote] " + m, flush=True)
+def run(cmd, **kw):
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, **kw)
+    for line in p.stdout: print(line.rstrip()[-300:], flush=True)
+    if p.wait() != 0: raise SystemExit(f"step failed ({p.returncode}): {' '.join(cmd)}")
+def done(ok, **kw):
+    print(${JSON.stringify(RESULT_PREFIX)} + json.dumps(dict(ok=ok, timings=T, **kw)), flush=True)
+try:
+    t = time.time()
+    for d in (${JSON.stringify(VM.state + '/snapshots')}, ${JSON.stringify(VM.work)}): os.makedirs(d, exist_ok=True)
+    node = os.path.join(NODE_DIR, "bin", "node")
+    if not (os.path.exists(node) and subprocess.run([node, "--version"], capture_output=True, text=True).stdout.strip() == "v" + NODE_V):
+        arch = {"x86_64": "x64", "aarch64": "arm64"}[platform.machine()]
+        name = f"node-v{NODE_V}-linux-{arch}.tar.xz"; base = f"https://nodejs.org/dist/v{NODE_V}/"
+        sums = urllib.request.urlopen(base + "SHASUMS256.txt", timeout=60).read().decode()
+        want = next(l.split()[0] for l in sums.splitlines() if l.split()[1:] == [name])
+        urllib.request.urlretrieve(base + name, "/content/" + name)
+        h = hashlib.sha256(open("/content/" + name, "rb").read()).hexdigest()
+        if h != want: raise SystemExit(f"Node.js checksum mismatch: {h}")
+        shutil.rmtree(NODE_DIR, ignore_errors=True); os.makedirs(NODE_DIR)
+        run(["tar", "-xJf", "/content/" + name, "-C", NODE_DIR, "--strip-components=1"]); os.remove("/content/" + name)
+    os.environ["PATH"] = os.path.join(NODE_DIR, "bin") + os.pathsep + os.environ.get("PATH", "")
+    T["nodeSec"] = round(time.time() - t, 1); t = time.time()
+    if SOURCE == "git":
+        if not os.path.isdir(os.path.join(APP, ".git")):
+            run(["git", "clone", "--filter=blob:none", REPO, APP]); run(["git", "-C", APP, "checkout", "--quiet", REF])
+    else:
+        os.makedirs(APP, exist_ok=True)
+        if os.path.exists(${JSON.stringify(VM.work + '/code.tgz')}):
+            run(["tar", "-xzf", ${JSON.stringify(VM.work + '/code.tgz')}, "-C", APP]); os.remove(${JSON.stringify(VM.work + '/code.tgz')})
+        elif not os.path.exists(os.path.join(APP, "package.json")): raise SystemExit("the code archive is missing")
+    T["codeSec"] = round(time.time() - t, 1); t = time.time()
+    env = dict(os.environ, NODE_ENV="")
+    # "installed": an installed npm package (built, bundled modules inside): only its registry dependencies are missing.
+    steps = ((["npm", "install", "--omit=dev", "--no-audit", "--no-fund", "--no-package-lock"],) if SOURCE == "installed"
+             else (["npm", "run", "vendor:stack"], ["npm", "ci", "--include=dev", "--no-audit", "--no-fund"], ["npm", "run", "build"]))
+    for step in steps:
+        run(step, cwd=APP, env=env)
+    T["buildSec"] = round(time.time() - t, 1)
+    done(True)
+except BaseException as e:
+    done(False, code="bootstrap-failed", error=f"{type(e).__name__}: {e}"[-1500:])
+`
+}
+
+// ---------------------------------------------------------------- command
+
+export async function cmdColabRemote(ctx, { positionals, flags }) {
+  const [sub, extra] = positionals
+  const all = [...REMOTE_SUBS, 'sync']
+  if (!sub || !all.includes(sub)) throw new UsageError(sub ? 'cli.unknownSub' : 'colab.subRequired', { command: 'colab remote', sub, list: REMOTE_SUBS.join(', ') })
+  if (extra !== undefined) throw new UsageError('cli.unexpectedArgument', { command: `colab remote ${sub}`, value: extra })
+  const o = remoteOptions(sub, flags, ctx.env, ctx.cwd, ctx.root)
+  switch (sub) {
+    case 'start': return remoteStart(ctx, o)
+    case 'status': return remoteStatus(ctx, o)
+    case 'save': return remoteSave(ctx, o)
+    case 'stop': return remoteStop(ctx, o)
+    case 'sync': return remoteSyncLoop(ctx, o)
+  }
+  return 2
+}
+
+// ---------------------------------------------------------------- start
+
+async function remoteStart(ctx, o) {
+  const { t } = ctx
+  const F = files(o)
+  const T0 = performance.now()
+  const timings = {}
+  const lap = (k, s) => { timings[k] = Math.round((performance.now() - s) / 100) / 10 }
+  fs.mkdirSync(o.remoteDir, { recursive: true })
+  const prev = readJson(F.remote)
+  if (prev?.status === 'running' && (pidAlive(prev.syncPid) || prev.session)) {
+    const r0 = new Remote(ctx, prev.session)
+    const s = await r0.sessions()
+    if (s.ok && s.list.some((x) => x.name === prev.session)) { ctx.err(t('colabRemote.alreadyRunning', { session: prev.session, dir: o.stateDir })); return 1 }
+  }
+  const remote = new Remote(ctx, o.session)
+
+  // 1. Colab CLI installed and signed in; our session name free (other sessions are only listed, never touched).
+  const s = await remote.sessions()
+  if (!s.ok) { cliError(ctx, s.r, 'colab sessions'); return 1 }
+  if (s.list.some((x) => x.name === o.session)) { ctx.err(t('colabRemote.sessionExists', { session: o.session })); return 1 }
+  if (s.list.length) ctx.out(t('colabRemote.otherSessions', { count: s.list.length }))
+
+  // 2. Code, local state, settings and keys before a machine is opened (nothing is paid for a start that cannot work).
+  // The code comes from the folder of the running CLI, not from the data root (Görev 35 E07).
+  const codeRoot = ctx.codeRoot ?? CODE_ROOT
+  const kind = ctx.installKind ?? installKind({ codeRoot })
+  const packaged = isPackagedKind(kind)
+  let pk = null
+  if (o.source === 'package') {
+    pk = packInstall(codeRoot, { kind: packaged ? kind : 'source' })
+    const problems = codePackProblems(packaged ? kind : 'source', pk.paths)
+    if (problems.length) { ctx.err(t('colabRemote.codeIncomplete', { dir: codeRoot, files: pk.files, missing: problems.join(', ') })); return 2 }
+  }
+  const snap = newestValid(o.stateDir)
+  if (snap) ctx.out(t('colabRemote.localSnapshot', { seq: snap.cand.seq, savedAt: snap.savedAt ?? '-', files: snap.entries.length }))
+  else ctx.out(t('colabRemote.noLocalSnapshot', { dir: o.stateDir }))
+  const cfg = configFor(ctx, snap)
+  let configUpload = null
+  let answers = null
+  if (o.answers) {
+    if (!fs.existsSync(o.answers)) { ctx.err(t('colabRemote.answersMissing', { file: o.answers })); return 2 }
+    const raw = readJson(o.answers)
+    if (!isObj(raw)) { ctx.err(t('colabRemote.answersInvalid', { file: o.answers })); return 2 }
+    try {
+      answers = answersForVm(raw)
+    } catch (e) {
+      if (!(e instanceof SetupError)) throw e
+      ctx.err(t(`setup.error.${e.code}`, e.vars))
+      return 2
+    }
+  }
+  if (!snap && !answers) {
+    if (fs.existsSync(ctx.configFile) && relInside(ctx.root, ctx.configFile)) configUpload = relInside(ctx.root, ctx.configFile)
+    else { ctx.err(t('colabRemote.noSettings', { dir: o.stateDir })); return 2 }
+  }
+  const installEnv = loadInstallEnv(ctx.root, ctx.env)
+  const names = neededSecretNames(cfg ?? (answers ? { ...answers.answers } : null))
+  const secretValue = (n) => installEnv[n] || answers?.values[n] || ''
+  const missing = names.filter((n) => !secretValue(n))
+  if (missing.length) { ctx.err(t('colabRemote.secretMissing', { names: missing.join(', ') })); return 2 }
+
+  // 3. The machine.
+  let s0 = performance.now()
+  ctx.out(t('colabRemote.opening', { session: o.session, shape: o.highMem ? 'high-mem CPU' : 'standard CPU' }))
+  const nr = await remote.cli(['new', '-s', o.session, ...(o.highMem ? ['--high-mem'] : [])], { timeoutMs: 600_000 })
+  if (nr.code !== 0) { cliError(ctx, nr, 'colab new'); return 1 }
+  lap('machineSec', s0)
+  const info = { status: 'starting', session: o.session, highMem: o.highMem, startedAt: new Date(nowMs(ctx)).toISOString(), intervalMs: o.intervalMs, keep: o.keep, source: o.source }
+  writeJson(F.remote, info)
+  let ok = false
+  try {
+    // 4. Code and build.
+    s0 = performance.now()
+    if (o.source === 'package') {
+      const tf = tmpFile(ctx, 'code.tgz', pk.buf, 0o644)
+      ctx.out(t('colabRemote.uploadingCode', { files: pk.files, bytes: pk.buf.length }))
+      info.codeBytes = pk.buf.length
+      // The bootstrap creates the work folder; the code archive goes there first (the CLI creates missing folders? not
+      // assumed: an exec makes the folder before the upload).
+      const mk = await remote.exec(`import os\nos.makedirs(${JSON.stringify(VM.work)}, exist_ok=True)\nprint("ok")\n`, { timeoutSec: 60 })
+      if (mk.code !== 0) {
+        const again = await remote.exec(`import os\nos.makedirs(${JSON.stringify(VM.work)}, exist_ok=True)\nprint("ok")\n`, { timeoutSec: 60 })
+        if (again.code !== 0) { cliError(ctx, again, 'colab exec'); tf.cleanup(); return 1 }
+      }
+      const up = await remote.upload(tf.file, `${VM.work}/code.tgz`)
+      tf.cleanup()
+      if (up.code !== 0) { cliError(ctx, up, 'colab upload'); return 1 }
+    }
+    lap('uploadSec', s0)
+    s0 = performance.now()
+    ctx.out(t('colabRemote.building'))
+    const bres = await remote.agent([], { script: bootstrapScript({ source: o.source === 'git' ? 'git' : packaged ? 'installed' : 'package', repo: o.repo, ref: o.ref }), timeoutSec: 300 })
+    if (!bres?.ok) { ctx.err(t('colabRemote.buildFailed', { error: bres?.error ?? '-' })); return 1 }
+    lap('buildSec', s0)
+    Object.assign(timings, { vmNodeSec: bres.timings?.nodeSec, vmCodeSec: bres.timings?.codeSec, vmBuildSec: bres.timings?.buildSec })
+
+    // 5. State: the newest valid local snapshot goes to the VM's state folder; the VM's `colab run` restores it.
+    s0 = performance.now()
+    if (snap) {
+      const up = await remote.upload(path.join(o.stateDir, 'snapshots', snap.cand.file), `${VM.state}/snapshots/${snap.cand.file}`)
+      if (up.code !== 0) { cliError(ctx, up, 'colab upload'); return 1 }
+    } else if (configUpload) {
+      const up = await remote.upload(ctx.configFile, `${VM.app}/${configUpload}`)
+      if (up.code !== 0) { cliError(ctx, up, 'colab upload'); return 1 }
+    }
+    // Görev 35 E03: the VM must accept exactly the generation and file list that was uploaded (or report a first use
+    // when nothing was); anything else stops the start before the bot or the sync loop runs.
+    const expectId = snap ? listId(snap.meta.files) : ''
+    const init = await remote.agent(['init', '--state-dir', VM.state, '--work', VM.work, ...(snap ? ['--expect-seq', String(snap.cand.seq), '--expect-id', expectId] : ['--empty'])])
+    if (!init.ok) { ctx.err(t('colabRemote.agentFailed', { step: 'init', error: `${init.code ?? ''} ${init.error ?? '-'}`.trim() })); return 1 }
+    const initOk = snap ? init.ackedSeq === snap.cand.seq && init.ackedId === expectId : init.firstUse === true
+    if (!initOk) { ctx.err(t('colabRemote.initMismatch', { seq: snap?.cand.seq ?? '-', got: init.ackedSeq ?? '-' })); return 1 }
+    if (answers) {
+      const tf = tmpFile(ctx, 'answers.json', `${JSON.stringify(answers.answers, null, 2)}\n`, 0o600)
+      let up
+      try { up = await remote.upload(tf.file, `${VM.work}/answers.json`) } finally { tf.cleanup() }
+      if (up.code !== 0) { cliError(ctx, up, 'colab upload'); return 1 }
+    }
+    lap('stateSec', s0)
+
+    // 6. Keys: a file with NAME=value lines, uploaded to RAM (/dev/shm) and deleted by the VM as soon as it read it.
+    s0 = performance.now()
+    const startArgs = ['start-bot', '--state-dir', VM.state, '--work', VM.work, '--max-hours', String(o.maxHours)]
+    if (answers) startArgs.push('--answers', `${VM.work}/answers.json`)
+    if (o.real) startArgs.push('--real')
+    if (names.length) {
+      const body = names.map((n) => `${n}=${String(secretValue(n)).replace(/[\r\n]/g, '')}`).join('\n') + '\n'
+      const tf = tmpFile(ctx, 'mcmate-secrets.env', body, 0o600)
+      let up
+      try { up = await remote.upload(tf.file, VM.secrets) } finally { tf.cleanup() }
+      if (up.code !== 0) { cliError(ctx, up, 'colab upload'); return 1 }
+      startArgs.push('--secrets', VM.secrets)
+    }
+    const tz = installEnv.MCMATE_TIMEZONE
+    let sres = await remote.agent(startArgs, { script: agentScript(startArgs).replace('import json, subprocess', `import json, os, subprocess\n${tz ? `os.environ["MCMATE_TIMEZONE"] = ${JSON.stringify(tz)}` : ''}`) })
+    // A repeated call after a lost connection finds the bot already started by the first one.
+    if (!sres?.ok && sres?.code === 'already-running' && sres.retried) sres = { ok: true, pid: sres.pid, secretNames: names }
+    if (!sres?.ok) { ctx.err(t('colabRemote.agentFailed', { step: 'start-bot', error: sres?.error ?? '-' })); return 1 }
+    ctx.out(t('colabRemote.botStarted', { pid: sres.pid, keys: (sres.secretNames ?? []).join(', ') || '-' }))
+    lap('botStartSec', s0)
+    timings.totalSec = Math.round((performance.now() - T0) / 100) / 10
+    Object.assign(info, { status: 'running', timings, botPid: sres.pid, ackedSeq: init.ackedSeq ?? null })
+    writeJson(F.remote, info)
+    ok = true
+  } finally {
+    if (!ok) {
+      // A start that failed half way does not leave a paid machine behind.
+      ctx.err(t('colabRemote.closingAfterFailure', { session: o.session }))
+      await remote.cli(['stop', '-s', o.session], { timeoutMs: 180_000 })
+      writeJson(F.remote, { ...info, status: 'stopped', stoppedAt: new Date(nowMs(ctx)).toISOString(), failed: true })
+    }
+  }
+  ctx.out(t('colabRemote.started', { session: o.session, sec: timings.totalSec, interval: Math.round(o.intervalMs / 1000) }))
+  if (o.json) ctx.out(JSON.stringify({ ok: true, session: o.session, timings }, null, 2))
+
+  // 7. Sync loop.
+  if (o.foreground) return remoteSyncLoop(ctx, o, { foreground: true })
+  const logFd = fs.openSync(F.log, 'a')
+  // The installed CLI (code path) with this data root (Görev 35 E07: a global npm install has no tools/ in its root).
+  const child = ctx.spawn(process.execPath, [path.join(codeRoot, 'tools', 'cli.mjs'), '--root', ctx.root, 'colab', 'remote', 'sync', '--state-dir', o.stateDir], { cwd: ctx.root, env: childEnv('helper', ctx.env, { platform: ctx.platform }), stdio: ['ignore', logFd, logFd], detached: true, windowsHide: true })
+  child.unref?.()
+  fs.closeSync(logFd)
+  writeJson(F.remote, { ...readJson(F.remote), syncPid: child.pid })
+  ctx.out(t('colabRemote.syncStarted', { pid: child.pid, log: F.log }))
+  return 0
+}
+
+// ---------------------------------------------------------------- sync
+
+/**
+ * The device's transfer lock (Görev 35 E05): one owner per session for delta, download, merge and ack. Returns a
+ * release function, or null while a live process holds it (a lock of a dead process is taken over).
+ */
+function takeTransferLock(o) {
+  const f = path.join(o.remoteDir, 'transfer.lock')
+  fs.mkdirSync(o.remoteDir, { recursive: true })
+  for (let i = 0; i < 2; i++) {
+    try {
+      const fd = fs.openSync(f, 'wx')
+      fs.writeSync(fd, String(process.pid))
+      fs.closeSync(fd)
+      return () => { try { if (fs.readFileSync(f, 'utf8') === String(process.pid)) fs.rmSync(f, { force: true }) } catch { /* gone */ } }
+    } catch (e) {
+      if (e.code !== 'EEXIST') throw e
+      let pid = NaN
+      try { pid = Number(fs.readFileSync(f, 'utf8').trim()) } catch { /* unreadable: stale */ }
+      if (pidAlive(pid)) return null
+      fs.rmSync(f, { force: true })
+    }
+  }
+  return null
+}
+
+/** The newest valid local snapshot as { seq, id } (id = its file list id), or null. */
+function newestLocal(stateDir) {
+  const nv = newestValid(stateDir)
+  return nv ? { seq: nv.cand.seq, id: listId(nv.meta.files), savedAt: nv.savedAt ?? null } : null
+}
+
+/**
+ * One transfer: delta on the VM → download → merge into a full local snapshot → read back → ack. A metrics record:
+ *   { ok: true, seq, verified: true, ... }            stored and verified (the newest local snapshot has the VM's list)
+ *   { ok: true, skipped: 'no-change', verified }      verified = the VM's list id is the newest local snapshot's
+ *   { ok: true, skipped: 'busy' | 'restore-pending' } nothing done (another transfer runs, or the VM still restores)
+ *   { ok: false, code, error }                        nothing new stored
+ * A delta on another base than the newest local snapshot (lost ack, Görev 35 E02) or an unverifiable "no change" is
+ * reconciled at once: the VM is reset and one full transfer follows (`reconciled: true`).
+ */
+export async function syncOnce(ctx, o, remote, scope, { reason = 'periodic', keep = DEFAULT_KEEP } = {}) {
+  const release = takeTransferLock(o)
+  if (!release) return { at: new Date(nowMs(ctx)).toISOString(), scope, reason, ok: true, skipped: 'busy', owner: 'device' }
+  try {
+    const r = await transferOnce(ctx, o, remote, scope, { reason, keep })
+    if (!r.needsFull) return r
+    const rs = await remote.agent(['reset', '--work', VM.work])
+    if (!rs?.ok) return { ...r, needsFull: undefined, error: `${r.error ?? r.code}; reset failed: ${rs?.error ?? rs?.code ?? '-'}` }
+    const r2 = await transferOnce(ctx, o, remote, 'all', { reason, keep })
+    return { ...r2, needsFull: undefined, reconciled: true, reconcileCause: r.code }
+  } finally { release() }
+}
+
+async function transferOnce(ctx, o, remote, scope, { reason, keep }) {
+  const T0 = performance.now()
+  const rec = { at: new Date(nowMs(ctx)).toISOString(), scope, reason }
+  const d = await remote.agent(['delta', '--scope', scope, '--work', VM.work], { timeoutSec: 300 })
+  rec.vmMs = Math.round(performance.now() - T0)
+  if (!d.ok) return { ...rec, ok: false, code: d.code, error: d.error }
+  Object.assign(rec, { vmBuildMs: d.ms, sqliteMs: d.sqliteMs, healthMs: d.healthMs })
+  if (d.busy) return { ...rec, ok: true, skipped: d.waiting === 'restore' ? 'restore-pending' : 'busy' }
+  if (d.skipped) {
+    const nl = newestLocal(o.stateDir)
+    const totalMs = Math.round(performance.now() - T0)
+    if (d.id && nl && nl.id === d.id) return { ...rec, ok: true, skipped: 'no-change', verified: true, seq: nl.seq, totalMs }
+    if (d.id) return { ...rec, ok: false, code: 'no-change-unverified', error: `the VM's list is not the newest local snapshot (${nl ? nl.seq : 'none'})`, needsFull: true, totalMs }
+    return { ...rec, ok: true, skipped: 'no-change', verified: false, totalMs }
+  }
+  const F = files(o)
+  fs.mkdirSync(F.inbox, { recursive: true })
+  const local = path.join(F.inbox, `${path.posix.basename(d.file)}`)
+  const t1 = performance.now()
+  const dl = await remote.download(d.file, local)
+  rec.downloadMs = Math.round(performance.now() - t1)
+  if (dl.code !== 0 || !fs.existsSync(local)) { try { fs.rmSync(local, { force: true }) } catch { /* none */ } return { ...rec, ok: false, code: 'download-failed', error: shortText(dl) || dl.error } }
+  const buf = fs.readFileSync(local)
+  Object.assign(rec, { bytes: buf.length, changed: d.changed, changedBytes: d.changedBytes, files: d.files, full: d.full })
+  const t2 = performance.now()
+  const m = mergeDelta({ stateDir: o.stateDir, buf, keep, reason })
+  rec.mergeMs = Math.round(performance.now() - t2)
+  fs.rmSync(local, { force: true })
+  if (!m.ok) return { ...rec, ok: false, code: m.code, error: m.error, ...(['base-missing', 'base-stale', 'base-mismatch'].includes(m.code) ? { needsFull: true } : {}) }
+  // Read back: the newest valid local snapshot must now be this one, with the VM's file list.
+  const nl = newestLocal(o.stateDir)
+  if (!nl || nl.seq !== m.seq || nl.id !== m.id) return { ...rec, ok: false, code: 'verify-failed', error: `snapshot ${m.seq} does not read back as the newest valid snapshot` }
+  rec.seq = m.seq
+  rec.snapshotBytes = m.bytes
+  rec.verified = true
+  // A lost ack is safe: the next delta then has an older base, is refused and reconciled (E02).
+  const a = await remote.agent(['ack', '--id', m.id, '--work', VM.work])
+  if (!a.ok) rec.ackError = a.error ?? a.code
+  rec.totalMs = Math.round(performance.now() - T0)
+  return { ...rec, ok: true }
+}
+
+/**
+ * A transfer that must end verified (manual save, last save before stop): busy, restore pending and failures are
+ * tried again. → the syncOnce record with ok: true only for a verified new snapshot or a verified "no change".
+ */
+export async function verifiedSave(ctx, o, remote, { keep = DEFAULT_KEEP, reason = 'manual', attempts = 4, log = () => {} } = {}) {
+  let r = null
+  for (let i = 0; i < attempts; i++) {
+    if (i) await (ctx.sleep ?? sleep)(r?.ok ? 10_000 : 5_000)
+    r = await syncOnce(ctx, o, remote, 'all', { reason, keep })
+    log(`${reason} transfer (try ${i + 1}): ${JSON.stringify(r)}`)
+    if (r.ok && r.verified) return { ...r, attempts: i + 1 }
+    if (r.ok && r.skipped === 'no-change') break // an old VM agent that does not name its list: not verifiable
+  }
+  return { ...r, ok: false, verified: false, attempts, code: r?.ok ? (r.skipped ?? 'unverified') : (r?.code ?? 'failed'), error: r?.error ?? (r?.skipped ? `still ${r.skipped}` : '-') }
+}
+
+/**
+ * Stop: bot, verified last save, then (only when both worked, or with force) wipe and close. Görev 35 E01.
+ * → { session, bot, botStopped, lastSync, saved, keptOpen?, forced?, wiped?, stopCode?, machineGone? }
+ */
+async function stopSequence(ctx, o, remote, { keep, log, force = false }) {
+  const res = { session: remote.session }
+  const sb = await remote.agent(['stop-bot', '--wait-sec', String(DEFAULTS.stopWaitSec), '--work', VM.work], { timeoutSec: DEFAULTS.stopWaitSec + 60 })
+  res.bot = sb
+  res.botStopped = Boolean(sb?.ok && (sb.wasRunning === false || sb.gone === true || (sb.gone === undefined && sb.stopped === true)))
+  log(`stop-bot: ${JSON.stringify(sb)}`)
+  res.lastSync = await verifiedSave(ctx, o, remote, { keep, reason: 'shutdown', attempts: 8, log })
+  res.saved = Boolean(res.lastSync.ok && res.lastSync.verified)
+  if (!(res.botStopped && res.saved)) {
+    if (!force) {
+      // The machine stays open: the bot may still write, or the last state is only on the VM. Codex 6: whatever the
+      // session list says (empty, unreadable, unrecognized), nothing is wiped and no stop is sent without --force.
+      const s = await remote.sessions()
+      res.keptOpen = true
+      if (!s.ok || !s.list.some((x) => x.name === remote.session)) res.sessionUnknown = true
+      log(`machine kept open (bot stopped: ${res.botStopped}, last save verified: ${res.saved}${res.sessionUnknown ? ', session not listed or list unreadable' : ''})`)
+      return res
+    }
+    res.forced = true
+  }
+  const w = await remote.exec(`import os, shutil\nfor p in (${JSON.stringify(VM.secrets)}, ${JSON.stringify(VM.app + '/.env')}, ${JSON.stringify(VM.work + '/answers.json')}):\n    try: os.remove(p)\n    except FileNotFoundError: pass\nfor d in (${JSON.stringify(VM.app + '/data/ms-cache')}, ${JSON.stringify(VM.app + '/secrets')}):\n    shutil.rmtree(d, ignore_errors=True)\nprint("wiped")\n`, { timeoutSec: 60 })
+  res.wiped = w.code === 0 && /wiped/.test(w.stdout)
+  const st = await remote.cli(['stop', '-s', remote.session], { timeoutMs: 300_000 })
+  res.stopCode = st.code
+  let gone = false
+  for (let i = 0; i < 3 && !gone; i++) {
+    const s = await remote.sessions()
+    gone = s.ok && !s.list.some((x) => x.name === remote.session)
+    if (!gone) { await (ctx.sleep ?? sleep)(5000); if (i === 1) await remote.cli(['stop', '-s', remote.session], { timeoutMs: 300_000 }) }
+  }
+  res.machineGone = gone
+  return res
+}
+
+/** Exit code of a finished stop: 0 only when the bot is gone, the last save is verified and the machine is closed. */
+const stopExit = (res) => (res && !res.keptOpen && !res.forced && res.botStopped && res.saved && res.machineGone ? 0 : 1)
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+/** ctx.now() is a Date in the CLI and may be a number in tests. */
+const nowMs = (ctx) => Number(ctx.now ? ctx.now() : Date.now())
+
+/**
+ * The sync loop (detached `colab remote sync`, or `start --foreground`). Owns the session while it runs: status/save/
+ * stop from other terminals talk to it through remote/control.json and read remote/status.json.
+ */
+export async function remoteSyncLoop(ctx, o, { foreground = false } = {}) {
+  const F = files(o)
+  const info = readJson(F.remote)
+  if (!info?.session) { ctx.err(ctx.t('colabRemote.notStarted', { dir: o.stateDir })); return 1 }
+  const remote = new Remote(ctx, info.session)
+  const keep = info.keep ?? DEFAULT_KEEP
+  const log = (m) => ctx.out(`[${new Date(nowMs(ctx)).toISOString()}] ${m}`)
+  const counts = { syncs: 0, important: 0, skippedNoChange: 0, skippedOverlap: 0, failures: 0, consecutiveFailures: 0 }
+  let intervalMs = info.intervalMs ?? DEFAULTS.intervalMs
+  let nextDue = nowMs(ctx) + intervalMs
+  let last = null
+  let bot = null
+  let stopReq = null
+  const status = (phase, extra = {}) => writeJson(F.status, { pid: process.pid, session: info.session, phase, intervalMs, nextDue: new Date(nextDue).toISOString(), counts, last, bot, updatedAt: new Date(nowMs(ctx)).toISOString(), ...extra })
+  const record = (r) => {
+    last = r
+    fs.appendFileSync(F.metrics, `${JSON.stringify(r)}\n`)
+    if (!r.ok) { counts.failures++; counts.consecutiveFailures++ } else counts.consecutiveFailures = 0
+    if (r.ok && r.skipped === 'no-change') counts.skippedNoChange++
+    else if (r.ok && !r.skipped) { counts.syncs++; if (r.scope === 'important') counts.important++ }
+    log(`${r.scope} ${r.reason}: ${r.ok ? (r.skipped ? `skipped (${r.skipped})` : `snapshot ${r.seq}, ${r.bytes} bytes, ${r.changed} changed, ${r.totalMs} ms${r.reconciled ? ', reconciled' : ''}${r.ackError ? `, ack failed: ${r.ackError}` : ''}`) : `FAILED ${r.code}: ${r.error}`}`)
+  }
+  const sync = async (scope, reason) => {
+    const r = await syncOnce(ctx, o, remote, scope, { reason, keep })
+    record(r)
+    // One transfer at a time: periods that fell due while a periodic transfer still ran are skipped and counted.
+    if (reason === 'periodic') {
+      const now = nowMs(ctx)
+      nextDue += intervalMs
+      while (nextDue <= now) { nextDue += intervalMs; counts.skippedOverlap++ }
+    }
+    return r
+  }
+  const onSignal = () => { stopReq = stopReq ?? { id: 'signal', op: 'stop' } }
+  if (foreground) { process.on('SIGINT', onSignal); process.on('SIGTERM', onSignal) }
+  writeJson(F.remote, { ...info, syncPid: process.pid })
+  log(`sync loop for session ${info.session}, every ${Math.round(intervalMs / 1000)} s`)
+  try {
+    // First transfer at once: the device copy matches the VM from the start (a full one on a first run).
+    await sync('all', 'initial')
+    for (;;) {
+      status('waiting')
+      for (const req of stopReq ? [] : takeRequests(F, nowMs(ctx))) {
+        if (req.op === 'stop') { stopReq = req; break }
+        if (req.op === 'interval') { try { intervalMs = parseInterval(req.value); nextDue = nowMs(ctx) + intervalMs; log(`interval now ${Math.round(intervalMs / 1000)} s`) } catch { log(`bad interval ${req.value}`) } answerRequest(F, req.id, { ok: true }) }
+        else if (req.op === 'save') { const r = await verifiedSave(ctx, o, remote, { keep, reason: 'manual', attempts: 4, log }); record(r); answerRequest(F, req.id, r) }
+        else answerRequest(F, req.id, { ok: false, code: 'usage', error: `unknown request ${req.op}` })
+      }
+      if (stopReq) {
+        status('stopping')
+        log(`stopping${stopReq.force ? ' (forced)' : ''}: bot, last transfer, machine`)
+        const res = await stopSequence(ctx, o, remote, { keep, log, force: Boolean(stopReq.force) })
+        if (res.keptOpen) {
+          // Görev 35 E01: the machine stays open; this loop keeps copying so that a later stop or save can succeed.
+          if (stopReq.id !== 'signal') answerRequest(F, stopReq.id, res)
+          writeJson(F.remote, { ...readJson(F.remote), lastStopAttempt: { at: new Date(nowMs(ctx)).toISOString(), botStopped: res.botStopped, saved: res.saved } })
+          if (stopReq.id === 'signal') { log('machine kept open; run `mcmate colab remote stop` again (or with --force)'); status('kept-open'); return 1 }
+          stopReq = null
+          continue
+        }
+        writeJson(F.remote, { ...readJson(F.remote), status: res.machineGone ? 'stopped' : 'stop-unconfirmed', stoppedAt: new Date(nowMs(ctx)).toISOString(), stop: res })
+        if (stopReq.id !== 'signal') answerRequest(F, stopReq.id, res)
+        status(res.machineGone ? 'stopped' : 'stop-unconfirmed')
+        log(`stopped: ${JSON.stringify(res)}`)
+        return stopExit(res)
+      }
+      const remaining = nextDue - nowMs(ctx)
+      if (remaining <= 0) { await sync('all', 'periodic'); continue }
+      const w = await remote.agent(['wait', '--max-sec', String(Math.min(DEFAULTS.waitSliceSec, Math.ceil(remaining / 1000))), '--work', VM.work], { timeoutSec: DEFAULTS.waitSliceSec + 20, retries: 0 })
+      if (!w.ok) {
+        counts.failures++
+        counts.consecutiveFailures++
+        log(`wait failed: ${w.code} ${w.error}`)
+        const s = await remote.sessions()
+        if (s.ok && !s.list.some((x) => x.name === info.session)) {
+          log('the machine is gone; the newest valid local snapshot is kept')
+          writeJson(F.remote, { ...readJson(F.remote), status: 'lost', lostAt: new Date(nowMs(ctx)).toISOString() })
+          status('lost')
+          return 1
+        }
+        await (ctx.sleep ?? sleep)(10_000)
+        continue
+      }
+      bot = w.bot ?? bot
+      if (w.changed) {
+        const r = await sync('important', 'important')
+        // A change stays "changed" on the VM until it is acked (E04): do not spin while a transfer keeps failing.
+        if (!r.ok || r.ackError || r.skipped === 'busy') await (ctx.sleep ?? sleep)(10_000)
+      }
+    }
+  } finally {
+    if (foreground) { process.removeListener('SIGINT', onSignal); process.removeListener('SIGTERM', onSignal) }
+  }
+}
+
+// ---------------------------------------------------------------- status / save / stop
+
+async function remoteStatus(ctx, o) {
+  const { t } = ctx
+  const F = files(o)
+  const info = readJson(F.remote)
+  const st = readJson(F.status)
+  const snap = newestValid(o.stateDir)
+  let machine = null
+  if (info?.session) {
+    const s = await new Remote(ctx, info.session).sessions()
+    machine = s.ok ? s.list.some((x) => x.name === info.session) : null
+  }
+  const out = { session: info?.session ?? null, status: info?.status ?? 'never-started', machine, syncLoop: Boolean(st && pidAlive(st.pid) && info?.status === 'running'), bot: st?.bot ?? null, counts: st?.counts ?? null, last: st?.last ?? null, newestLocal: snap ? { seq: snap.cand.seq, savedAt: snap.savedAt } : null, timings: info?.timings ?? null }
+  if (o.json) { ctx.out(JSON.stringify(out, null, 2)); return 0 }
+  ctx.out(t('colabRemote.status.session', { session: out.session ?? '-', status: out.status, machine: machine === null ? '?' : machine ? 'open' : 'closed' }))
+  ctx.out(t('colabRemote.status.bot', { running: out.bot?.running ? 'yes' : out.bot ? 'no' : '?', loop: out.syncLoop ? 'yes' : 'no' }))
+  ctx.out(t('colabRemote.status.last', { seq: out.newestLocal?.seq ?? '-', savedAt: out.newestLocal?.savedAt ?? '-' }))
+  if (out.counts) ctx.out(t('colabRemote.status.counts', out.counts))
+  return 0
+}
+
+async function viaLoop(ctx, o, op, waitMs, extra = {}) {
+  const F = files(o)
+  const st = readJson(F.status)
+  const info = readJson(F.remote)
+  if (!(st && pidAlive(st.pid) && info?.status === 'running')) return null
+  // One request file and one result file per command id (Görev 35 E05): concurrent clients never share an answer.
+  const id = crypto.randomUUID()
+  writeJson(path.join(F.control, `${id}.json`), { op, id, at: new Date(nowMs(ctx)).toISOString(), ...extra })
+  const resultFile = path.join(F.results, `${id}.json`)
+  const end = nowMs(ctx) + waitMs
+  while (nowMs(ctx) < end) {
+    await (ctx.sleep ?? sleep)(1000)
+    const r = readJson(resultFile)
+    if (r?.id === id) { try { fs.rmSync(resultFile, { force: true }) } catch { /* gone */ } return { handled: r.result } }
+    if (!pidAlive(st.pid)) return { handled: op === 'stop' ? (readJson(F.remote)?.stop ?? null) : null }
+  }
+  try { fs.rmSync(path.join(F.control, `${id}.json`), { force: true }) } catch { /* taken */ }
+  return { timeout: true }
+}
+
+async function remoteSave(ctx, o) {
+  const { t } = ctx
+  const info = readJson(files(o).remote)
+  if (!info?.session || info.status !== 'running') { ctx.err(t('colabRemote.notRunning', { dir: o.stateDir })); return 1 }
+  let r = await viaLoop(ctx, o, 'save', 15 * 60_000)
+  if (r?.timeout) { ctx.err(t('colabRemote.loopTimeout')); return 1 }
+  r = r ? r.handled : await verifiedSave(ctx, o, new Remote(ctx, info.session), { reason: 'manual', keep: info.keep ?? DEFAULT_KEEP })
+  if (o.json) ctx.out(JSON.stringify(r, null, 2))
+  const ok = Boolean(r?.ok && r.verified)
+  if (ok) ctx.out(r.skipped ? t('colabRemote.saveNoChange') : t('colabRemote.saved', { seq: r.seq, bytes: r.bytes, changed: r.changed }))
+  // Görev 35 E01: busy or a restore still running is not a save.
+  else if (['busy', 'restore-pending'].includes(r?.code)) ctx.err(t('colabRemote.saveBusy', { reason: r.code }))
+  else ctx.err(t('colabRemote.saveFailed', { code: r?.code ?? '-', error: r?.error ?? '-' }))
+  return ok ? 0 : 1
+}
+
+async function remoteStop(ctx, o) {
+  const { t } = ctx
+  const F = files(o)
+  const info = readJson(F.remote)
+  if (!info?.session || !['running', 'starting', 'lost', 'stop-unconfirmed'].includes(info.status)) { ctx.err(t('colabRemote.notRunning', { dir: o.stateDir })); return 1 }
+  const force = Boolean(o.force)
+  let res = await viaLoop(ctx, o, 'stop', 20 * 60_000, { force })
+  if (res?.timeout) { ctx.err(t('colabRemote.loopTimeout')); return 1 }
+  if (res) res = res.handled
+  else {
+    res = await stopSequence(ctx, o, new Remote(ctx, info.session), { keep: info.keep ?? DEFAULT_KEEP, log: (m) => ctx.out(m), force })
+    if (res.keptOpen) writeJson(F.remote, { ...info, lastStopAttempt: { at: new Date(nowMs(ctx)).toISOString(), botStopped: res.botStopped, saved: res.saved } })
+    else writeJson(F.remote, { ...info, status: res.machineGone ? 'stopped' : 'stop-unconfirmed', stoppedAt: new Date(nowMs(ctx)).toISOString(), stop: res })
+  }
+  if (o.json) ctx.out(JSON.stringify(res, null, 2))
+  const nl = newestLocal(o.stateDir)
+  if (res?.keptOpen) {
+    ctx.err(t('colabRemote.stopKeptOpen', { session: info.session, cause: res.botStopped ? 'last-save' : 'bot', error: res.lastSync?.error ?? res.bot?.error ?? '-', seq: nl?.seq ?? '-' }))
+    if (res.sessionUnknown) ctx.err(t('colabRemote.stopSessionUnknown', { session: info.session }))
+    return 1
+  }
+  if (res?.machineGone && !res.forced) ctx.out(t('colabRemote.stopped', { session: info.session, seq: res.lastSync?.seq ?? nl?.seq ?? '-' }))
+  else if (!res?.machineGone) ctx.err(t('colabRemote.stopUnconfirmed', { session: info.session }))
+  if (res?.forced) ctx.err(t('colabRemote.forcedLoss', { seq: nl?.seq ?? '-', savedAt: nl?.savedAt ?? '-', bot: res.botStopped ? 'stopped' : 'not-confirmed' }))
+  else if (res && !res.saved) ctx.err(t('colabRemote.finalSyncFailed', { error: res.lastSync?.error ?? '-' }))
+  return stopExit(res)
+}

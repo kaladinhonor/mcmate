@@ -330,13 +330,13 @@ test('G26 real hub: an id under the harness plugin\'s lease is pending for the M
     assert.equal(await t.c.pollOnce(), true)
     assert.equal(t.c.hubEpoch, 'cccccccccccccccc')
     // The harness plugin leases #1 before prompting the model (its prompt has not succeeded yet).
-    const lease = await fetch(`${t.state.url}/claim`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-mcai-olay': KEY }, body: JSON.stringify({ ids: [1], by: 'waker', claimant: 'opencode-1', epoch: 'cccccccccccccccc', leaseMs: 60_000 }) })
+    const lease = await fetch(`${t.state.url}/claim`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-mcmate-event-key': KEY }, body: JSON.stringify({ ids: [1], by: 'waker', claimant: 'opencode-1', epoch: 'cccccccccccccccc', leaseMs: 60_000 }) })
     assert.deepEqual((await lease.json() as any).claimed, [1])
     const during = await t.c.claimDetailed([1, 2])
     assert.deepEqual([[...during!.claimed], [...during!.pending]], [[2], [1]], '#1 is not the MCP\'s to deliver yet, and not delivered either')
     assert.deepEqual([...(await t.c.delivered([1, 2]))!], [], 'a lease is not a delivery: pruneDelivered keeps #1 queued')
     // The prompt failed for good: the plugin gives the event back, the MCP takes it over.
-    const release = await fetch(`${t.state.url}/claim`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-mcai-olay': KEY }, body: JSON.stringify({ ids: [1], by: 'waker', claimant: 'opencode-1', epoch: 'cccccccccccccccc', release: true }) })
+    const release = await fetch(`${t.state.url}/claim`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-mcmate-event-key': KEY }, body: JSON.stringify({ ids: [1], by: 'waker', claimant: 'opencode-1', epoch: 'cccccccccccccccc', release: true }) })
     assert.deepEqual((await release.json() as any).released, [1])
     const after = await t.c.claimDetailed([1])
     assert.deepEqual([[...after!.claimed], [...after!.pending]], [[1], []])

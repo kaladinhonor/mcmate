@@ -4,8 +4,11 @@
 
 **Minecraft: Java Edition sunucuna kendi oyuncusu olarak katılan, seninle konuşup senin koyduğun sınırlar içinde birlikte oynayan bir yapay zekâ arkadaşı.**
 
+**Kimin için.** mcmate, kendi Minecraft: Java sunucusunu işleten, terminal ve Node.js ile rahat olan kişiler içindir. Henüz tek tıkla çalışan bir uygulama değil. Gerekenler: Node.js 24+ (Discord sesi için 24.17+), bir Minecraft: Java Edition **26.3** sunucusu (yalnız 26.3; başka sürümler desteklenmiyor), bot için ayrı bir Minecraft: Java hesabı ve bir API anahtarı ya da bir kodlama harness'ı. Yerel ses modelleri önce Türkçe içindir (konuşma tanıma, uyandırma sözcüğü ve yerel seslendirme sesleri); başka diller için bulut sesini kullan.
+
 [![CI](https://github.com/kaladinhonor/mcmate/actions/workflows/ci.yml/badge.svg)](https://github.com/kaladinhonor/mcmate/actions/workflows/ci.yml)
 [![GitHub sürümü](https://img.shields.io/github/v/release/kaladinhonor/mcmate)](https://github.com/kaladinhonor/mcmate/releases)
+[![npm](https://img.shields.io/npm/v/mcmate)](https://www.npmjs.com/package/mcmate)
 [![Lisans: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 ## Özellikler
@@ -14,13 +17,35 @@
 - **İstediğin model.** *Oyuncu* modeli oyunda hareket eder, *danışman* modeli büyük işleri planlar. Varsayılan Anthropic; OpenAI, Gemini, OpenRouter, Ollama ve OpenAI uyumlu her uç yerel çeviri geçidiyle çalışır (*deneysel*).
 - **API anahtarı gerekmez.** Kurulu OpenCode'un (ücretsiz modelleri dahil) ya da Codex CLI'ın oyuncu olmasına izin ver (*deneysel*) ya da mcmate'i kodlama harness'ına eklenti olarak kur.
 - **Her yerden konuş.** Oyun içi sohbet, Discord yazı ve ses, Telegram ve yerel web paneli. Konuşma tanıma ve seslendirme yerelde ya da bulutta çalışır.
-- **Varsayılan olarak güvenli.** Sahip, arkadaş ve misafir rolleri, güvenli alanlar, oyun saatleri, saatlik bütçe, isteğe bağlı günlük ve aylık bütçeler ve model gerektirmeyen "dur".
+- **Varsayılan olarak güvenli.** Sahip, arkadaş ve misafir rolleri, güvenli alanlar, oyun saatleri, saatlik bütçe, isteğe bağlı günlük ve aylık bütçeler ve model gerektirmeyen "dur". Fiyatı bilinmeyen bir model para bütçelerinde 0 sayılır ve günlüğe yazılır; eklenti modunda harness'ın kendi model harcaması mcmate bütçesine girmez.
 - **Hatırlar.** Notlar ve hafıza bağımsız süpervizör ile eklenti modu arasında ortaktır.
-- **Senin olduğun yerde çalışır.** Windows, Linux ve macOS; servis olarak, Docker'da ya da bir Google Colab not defterinde (ikisi de *deneysel*). Testler üç sistemde de koşuyor; canlı oyun Windows ve Linux'ta denendi, macOS'ta henüz denenmedi. İngilizce ve Türkçe arayüz.
+- **Senin olduğun yerde çalışır.** Windows, Linux ve macOS; servis olarak, Docker'da ya da bir Google Colab not defterinde (ikisi de *deneysel*). Testler üç sistemde de koşuyor; canlı oyun Windows ve Linux'ta denendi, macOS'ta henüz denenmedi. Testler canlı bir Minecraft sunucusuna değil, sahte bileşenlere karşı koşar; elimizdeki canlı koşular [docs/measurements.tr.md](docs/measurements.tr.md) içinde. İngilizce ve Türkçe arayüz.
 
 ## Hızlı başlangıç
 
-Gerekenler: Node.js 24+ (Discord sesi için 24.17+), Git, kullanma iznin olan bir Minecraft: Java Edition 26.3 sunucusu ve bir model: API anahtarı, yerel Ollama ya da kurulu OpenCode / Codex CLI.
+Gerekenler: Node.js 24+ (Discord sesi için 24.17+), kullanma iznin olan bir Minecraft: Java Edition 26.3 sunucusu (yalnız 26.3), bot için ayrı bir Minecraft: Java hesabı (asıl hesabını asla kullanma) ve bir model: API anahtarı, yerel Ollama ya da kurulu bir kodlama harness'ı (OpenCode / Codex CLI). Windows, Linux ve macOS. Git yalnız [kaynaktan kurulum](#kaynaktan-kurulum-geliştiriciler-için) için gerekir.
+
+```sh
+npx mcmate setup      # dil, rol başına model, sunucu, bot adı, sahip ve arkadaşlar
+```
+
+ya da bir kez kurup kullan:
+
+```sh
+npm i -g mcmate
+mcmate setup          # dil, rol başına model, sunucu, bot adı, sahip ve arkadaşlar
+mcmate start
+```
+
+`mcmate doctor` kurulumu denetler, `mcmate status` neyin çalıştığını gösterir, `mcmate stop` her şeyi durdurur, `mcmate update` mcmate'i günceller. Ayrıntılar: [docs/setup.tr.md](docs/setup.tr.md).
+
+npm paketi yaklaşık 17 MB'tır (açılınca yaklaşık 160 MB) ve yamalı Minecraft 26.3 protokol yığınını çalışmaya hazır taşır: bilgisayarında hiçbir şey derlenmez ve mcmate'in kendi kurulum betiği yoktur. Paket kendi klasörüne asla yazmaz. Ayarların ve verilerin kullanıcı veri klasörüne gider: Windows'ta `%APPDATA%\mcmate`, macOS'ta `~/Library/Application Support/mcmate`, Linux'ta `$XDG_DATA_HOME/mcmate` (yoksa `~/.local/share/mcmate`); `--root` ya da `MCMATE_ROOT` başka bir klasör seçer ([ayarlar nerede saklanır](docs/setup.tr.md#ayarlar-nerede-saklanır)). `mcmate start`, `status` ve `doctor` yeni bir sürüm olduğunda haber verir; günde en çok bir kez ve bot açılırken hiç beklemeden. `MCMATE_NO_UPDATE_CHECK=1` bunu kapatır ([güncelleme](docs/setup.tr.md#güncelleme)).
+
+İki yerel ses modülü isteğe bağlıdır: kurulamazlarsa mcmate yine kurulur, ses kapalı kalır ve `mcmate doctor` bunu söyler. `@discordjs/opus` ikilisini bir kurulum betiğiyle indirir ve yeni npm sürümleri bağımlılıkların kurulum betiklerini engelleyebilir (npm 11.21 yalnız uyarır); `mcmate doctor` ses modüllerinin yüklenemediğini söylerse `npm i -g mcmate --allow-scripts=@discordjs/opus` ile kur.
+
+## Kaynaktan kurulum (geliştiriciler için)
+
+mcmate'in kendisi üzerinde çalışacaksan ya da yayımlanmamış bir commit'i çalıştıracaksan bunu kullan. Her şey checkout'ta kalır: ayarlar, veriler ve günlükler. Node.js 24+ ve Git gerekir.
 
 ```sh
 git clone https://github.com/kaladinhonor/mcmate.git && cd mcmate
@@ -29,9 +54,7 @@ npx mcmate setup      # dil, rol başına model, sunucu, bot adı, sahip ve arka
 npx mcmate start
 ```
 
-`npx mcmate doctor` kurulumu denetler, `npx mcmate status` neyin çalıştığını gösterir, `npx mcmate stop` her şeyi durdurur. Ayrıntılar: [docs/setup.tr.md](docs/setup.tr.md).
-
-> 0.1.0, klondan kurulan bir GitHub sürümüdür; npm kayıt defterinde yok. Bot, `npm run bootstrap` komutunun kaynaktan derlediği yamalı Minecraft 26.3 protokol yığınına ihtiyaç duyar. Klonun içinde `npx mcmate` klonun kendi CLI'sini çalıştırır (hiçbir şey indirilmez); `node tools/cli.mjs` de aynı işi yapar.
+`npx mcmate doctor` kurulumu denetler, `npx mcmate status` neyin çalıştığını gösterir, `npx mcmate stop` her şeyi durdurur. Bot, `npm run bootstrap` komutunun kaynaktan derlediği yamalı Minecraft 26.3 protokol yığınına ihtiyaç duyar. Klonun içinde `npx mcmate` klonun kendi CLI'sini çalıştırır (hiçbir şey indirilmez); `node tools/cli.mjs` de aynı işi yapar. Checkout'u `mcmate update` ile güncelle (`git pull --ff-only` ve `npm run bootstrap` çalıştırır). Ayrıntılar: [docs/setup.tr.md](docs/setup.tr.md#kaynaktan-kurulum-geliştiriciler-için).
 
 ## Oynama yolları
 
@@ -41,7 +64,7 @@ npx mcmate start
 | mcmate ne ekler | Olay kuyruğu, Discord / ses / Telegram, hafıza, danışman, bütçeler, "dur" | MCP araçları, beceriler (kişilik, kurallar, nasıl oynanır), hafıza, olay kuyruğu, araç sınırları, "dur" |
 | En uygun | Gözetimsiz oyun, sesli cevap, gerçek sunucular | Zaten kullandığın harness ile kendi yerel sunucunda oynamak |
 
-Eklenti modu güvenli bölgeleri, saatlik araç çağrısı sınırını ve oyun saatlerini (MCP eylem kapısı) uygular. Günlük ve aylık para bütçeleri (`budgets.dailyUsd`, `budgets.monthlyUsd`) orada yalnız mcmate'in kendi harcamasını, yani danışmanı (`ask_advisor`) sınırlar: oyuncu modelinin ücretini harness öder, mcmate o maliyeti göremez. Discord koordinat maskesi (`privacy.coordinates.discord`) henüz **hiçbir modda uygulanmıyor**. <!-- claim: setting=privacy.coordinates.discord standalone=unapplied plugin=unapplied --> Ayrıntılar ve ortam değişkenleri: [docs/setup.tr.md](docs/setup.tr.md#ortam-değişkenleri-ve-eklenti-modu-sınırları); bu sürümde değişen bir varsayılanı geri getiren anahtarlar: [docs/flags.tr.md](docs/flags.tr.md).
+Eklenti modu güvenli bölgeleri, saatlik araç çağrısı sınırını ve oyun saatlerini (MCP eylem kapısı) uygular. Günlük ve aylık para bütçeleri (`budgets.dailyUsd`, `budgets.monthlyUsd`) orada yalnız mcmate'in kendi harcamasını, yani danışmanı (`ask_advisor`) sınırlar: oyuncu modelinin ücretini harness öder, mcmate o maliyeti göremez. Discord koordinat maskesi (`privacy.coordinates.discord` değeri `false`) iki modda da çalışır: ses köprüsü her Discord mesajından ve sesli cevaptan koordinatları çıkarır. <!-- claim: setting=privacy.coordinates.discord standalone=applied plugin=applied --> Ayrıntılar ve ortam değişkenleri: [docs/setup.tr.md](docs/setup.tr.md#ortam-değişkenleri-ve-eklenti-modu-sınırları); bu sürümde değişen bir varsayılanı geri getiren anahtarlar: [docs/flags.tr.md](docs/flags.tr.md).
 
 **Harness'lar.** *Uyandırma sınıfı* oyun ve sohbet olaylarının modele nasıl ulaştığını söyler: sınıf 1'de eklenti olayı oturuma kendisi iletir; sınıf 2'de mcmate harness'ı dışarıdan tek bir ACP istemcisiyle sürer; sınıf 3'te model `wait_for_events` ile bekler.
 
@@ -52,11 +75,11 @@ Eklenti modu güvenli bölgeleri, saatlik araç çağrısı sınırını ve oyun
 | Codex CLI | var | 3 (sınıf 2 planlı) | `codex-app-server` (*deneysel*, benzetilmiş sunucuyla denendi) |
 | Antigravity, Gemini CLI, Cursor | var | 3 (sınıf 2 planlı) | — |
 | Diğer MCP istemcileri (VS Code, Zed, Warp, …) | MCP ayarı | 3 | — |
-| DeepSeek Harness (DeepSeek modelleri için önerilen; `@deepseek-ai/dsh` `0.3.0-rc.4` ile yazıldı ve sınandı, kabul edilen aralık `>=0.3.0-rc.4 <0.4.0`; `pnpm` gerekir) | var | 1 | — |
-| Command Code (DeepSeek modelleri için desteklenen alternatif; kesme yok) | var | 1 | — |
+| DeepSeek Harness (DeepSeek modelleri için önerilen; `@deepseek-ai/dsh` `0.3.0-rc.4` ile yazıldı ve sınandı, kabul edilen aralık `>=0.3.0-rc.4 <0.4.0`; `pnpm` gerekir; *deneysel*, DSH bir geliştirici önizlemesi) | var | 1 | — |
+| Command Code (DeepSeek modelleri için desteklenen alternatif; kesme yok; *deneysel*, Command Code kendi mod API'sine deneysel diyor) | var | 1 | — |
 | Amp, Copilot CLI, Pi, Crush | planlı | 1 (planlı) | — |
 
-**Sağlayıcılar.** Anthropic (varsayılan), OpenAI, Google Gemini, OpenRouter, Ollama, OpenAI uyumlu her uç ve isteğe bağlı abonelik girişleri (ChatGPT, Claude, GitHub Copilot). Anthropic dışı oyuncular *deneysel*. Bkz. [docs/providers.tr.md](docs/providers.tr.md).
+**Sağlayıcılar.** Anthropic (varsayılan), OpenAI, Google Gemini, OpenRouter, Ollama, OpenAI uyumlu her uç ve isteğe bağlı abonelik girişleri (ChatGPT, Claude, GitHub Copilot). Abonelik girişi sağlayıcının hizmet koşullarını ihlal edebilir ve risk sana aittir ([ayrıntı](docs/providers.tr.md#abonelik-girişleri-isteğe-bağlı)). Anthropic dışı oyuncular *deneysel*. Bkz. [docs/providers.tr.md](docs/providers.tr.md).
 
 ## Nasıl çalışır
 
@@ -75,9 +98,10 @@ flowchart LR
 
 ## Belgeler
 
-- [Kurulum](docs/setup.tr.md): kurulum, sihirbaz, ses ön koşulları, güvenlik, servis, Docker, roller
-- [Google Colab](docs/colab.tr.md): botu, durumu Google Drive'a kaydedilen bir Colab not defterinde çalıştırma (*deneysel*)
+- [Kurulum](docs/setup.tr.md): kurulum, sihirbaz, verilerin saklandığı yer, güncelleme, kaldırma, ses ön koşulları, güvenlik, servis, Docker, roller
+- [Google Colab](docs/colab.tr.md): botu, durumu Google Drive'a kaydedilen bir Colab not defterinde çalıştırma (*deneysel*; Drive'daki arşivler şifresizdir ve giriş token'ları içerir)
 - [Minecraft bilgi kütüphanesi](docs/knowledge.tr.md): botun bilgiyi tahmin etmek yerine yerelde araması için senin bilgisayarında tutulan oyun verisi ve minecraft.wiki sayfaları
+- [Ölçümler](docs/measurements.tr.md): neyi nerede ve nasıl ölçtük (maliyet, süre, bellek, ses gecikmesi), neyi ölçmedik
 - [Ortam anahtarları](docs/flags.tr.md): bu sürümde değişen bir varsayılanı geri getiren anahtarlar ve güvenliği etkileyen eski anahtarlar
 - [Sağlayıcılar ve modeller](docs/providers.tr.md): API anahtarları, yerel modeller, abonelik girişleri, oyuncu olarak harness
 - [Harness eklentileri](docs/plugins/README.tr.md): Claude Code, Codex, OpenCode, Antigravity, Gemini CLI, Cursor
@@ -88,7 +112,7 @@ flowchart LR
 
 - Botu yalnız izin olan yerde çalıştır (kendi sunucun ya da kuralları bota izin veren bir sunucu) ve ona **kendine ait** bir Minecraft hesabı ver.
 - Vanilla istemci gibi hareket etmeyi hedefler ve hile korumasını atlatmaya asla çalışmaz; atlatma ekleyen PR'lar kabul edilmez. Bilinen bir fark: durduktan hemen sonra bir ek konum paketi gönderir; vanilla istemci bunun için saniyede bir yaptığı güncellemeyi beklerdi. Hareket, geliştiricilerin kendi sunucularında GrimAC ile sınanır; başka hile koruma eklentileri denenmedi.
-- Ayarları, bütçeleri ve modelleri yalnız sahip değiştirir. Kimliği doğrulanmış bir arkadaşın "dur" demesi model olmadan işlenir: süren eylemi iptal eder ve bağımsız modda bot, o tur bitene ya da bir arkadaş yeni bir şey isteyene kadar yeni eylem başlatmaz. Misafirin "dur" demesi yalnız sohbettir. Eklenti modunda MCP sunucusu durdan sonra eylem araçlarını reddeder; süren model turunun da kesilip kesilmeyeceği harness'a bağlıdır (bkz. [Harness eklentileri](docs/plugins/README.tr.md)).
+- Ayarları, bütçeleri ve modelleri yalnız sahip değiştirir. Botu durdurmak için **`dur`** (ya da `stop`) de. Kimliği doğrulanmış bir arkadaşın "dur" demesi model olmadan işlenir: süren eylemi iptal eder ve bağımsız modda bot, o tur bitene ya da bir arkadaş yeni bir şey isteyene kadar yeni eylem başlatmaz. Misafirin "dur" demesi yalnız sohbettir. Eklenti modunda MCP sunucusu durdan sonra eylem araçlarını reddeder; süren model turunun da kesilip kesilmeyeceği harness'a bağlıdır (bkz. [Harness eklentileri](docs/plugins/README.tr.md)).
 
 ## Katkıda bulunma
 

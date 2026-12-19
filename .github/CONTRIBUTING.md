@@ -17,16 +17,38 @@ npm run bootstrap      # vendor:stack (pinned protocol stack from source), then 
 npm test
 ```
 
-Node.js 24 or newer. Windows, Linux and macOS are supported; CI runs on Windows and Linux.
+Node.js 24 or newer. Windows, Linux and macOS are supported; CI runs on all three (Node 24 and 26).
+
+```sh
+npm run lint            # ESLint, JavaScript only (.js .mjs .cjs); TypeScript is checked by the compiler
+npm run test:coverage   # the same tests as npm test, once, with a coverage table (Node 26) and .cache/coverage/lcov.info
+```
+
+CI runs the lint step and the coverage report on Linux with Node 26 only; coverage is a report, not a threshold.
 
 ## Pull requests
 
 - Keep each pull request small and focused. Add or update tests for every behaviour change.
-- `npm test`, `node tools/leak-gate.mjs`, `node tools/docs-i18n-check.mjs` and `node tools/ref-gate.mjs` must pass. The reference gate checks that every import, script, workflow step and document link points at a file that exists; a justified exception goes in `.leak-gate/ref-gate-allow.json`.
+- `npm test`, `npm run lint`, `node tools/leak-gate.mjs`, `node tools/docs-i18n-check.mjs`, `node tools/ref-gate.mjs` and `node tools/hygiene-gate.mjs` must pass. The hygiene gate refuses `@ts-ignore`-style directives, TODO/FIXME/HACK/XXX markers, `eval(`, `new Function(` and `innerHTML`-style sinks in the sources (tests and vendor patches excluded); a justified exception goes in `.leak-gate/hygiene-allow.txt`. The reference gate checks that every import, script, workflow step and document link points at a file that exists; a justified exception goes in `.leak-gate/ref-gate-allow.json`.
 - Run `npm run build` before `npm test` in a fresh clone. With `MCMATE_TEST_REQUIRE_BUILD=1` (set in CI) a missing build fails the tests instead of skipping them.
 - Add a line under `Unreleased` in `CHANGELOG.md`.
 - Sign off every commit (Developer Certificate of Origin): `git commit -s`. By signing off you certify that you wrote the change or have the right to submit it under the project license (see https://developercertificate.org/).
 - Changes to `vendor-patches/` get the `needs-lab-run` label: a maintainer checks them against a test server before merging.
+
+## Skipped tests
+
+`npm test` prints a few skipped tests. Each one has a reason in the test itself; none hides a failure.
+
+| Tests | Skipped when | Why |
+|---|---|---|
+| Generated-skill sandbox integration (`core-learning-memory.test.ts`, `g31-sandbox-linux.test.ts`) | Linux without unprivileged user namespaces (Ubuntu 24.04 restricts them through AppArmor); always on Windows and macOS | The sandbox needs unprivileged user namespaces (`unshare`). CI lifts the restriction on Ubuntu (`sysctl kernel.apparmor_restrict_unprivileged_userns=0`) so these run there, and sets `MCMATE_TEST_REQUIRE_SANDBOX=1` on Linux: a sandbox that does not work there fails the tests instead of skipping them. |
+| Windows-only tests (ACLs, `.cmd` shims, `cmd.exe` and `icacls` process tests) | Linux and macOS | They check Windows behaviour. |
+| `g26-identity-sdk.test.ts` profile login tests | macOS | The fake login cannot use the macOS Keychain. |
+| `g27-sighup.test.ts` | Windows | Windows cannot deliver SIGHUP. |
+| `physics-golden.test.ts` comparison with the original upstream file | everywhere | The original file is not shipped in the open-source layout. |
+| Tests that read files of the private development tree (private settings, launchers, a private bridge) | everywhere | Those files exist only in the private development tree. |
+| `stt-hints.test.mjs` | everywhere | It needs a speech model file that is not in the repository. |
+| Tests that need a compiled build | never in CI | With `MCMATE_TEST_REQUIRE_BUILD=1` a missing build is an error, not a skip. |
 
 ## Naming and language
 

@@ -231,7 +231,7 @@ export const createCoreSkills = (): SkillDefinition[] => [
     params: z.object({ item: z.string().optional(), cook: z.boolean().default(true) }),
     execute: async ({ body }, p) => {
       const consume = (item?: string) => body.executePrimitive({ type: 'consume', item })
-      if (p.item || p.cook === false || foodLegacy() || process.env.MCAI_YEMEK_PISIR === '0') return consume(p.item)
+      if (p.item || p.cook === false || foodLegacy() || (process.env.MCMATE_FOOD_COOK ?? process.env.MCAI_YEMEK_PISIR) === '0') return consume(p.item)
       return cookThenEat(body, consume)
     }
   },

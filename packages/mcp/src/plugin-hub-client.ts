@@ -72,7 +72,10 @@ export interface HubClientOptions {
   legacy?: boolean
 }
 
-export const HUB_KEY_HEADER = 'x-mcai-olay'
+export const HUB_KEY_HEADER = 'x-mcmate-event-key'
+/** Gorev 31: the key header's name before the rename. Sent too for one release, so a hub one release older accepts the request. */
+export const LEGACY_HUB_KEY_HEADER = 'x-mcai-olay'
+const keyHeaders = (key: string): Record<string, string> => ({ [HUB_KEY_HEADER]: key, [LEGACY_HUB_KEY_HEADER]: key })
 /** Görev 25: how long a GET /wakers answer is reused (each wait_for_events call in a class 1 harness asks). */
 export const WAKER_CACHE_MS = 5_000
 
@@ -215,7 +218,7 @@ export class HubClient {
     try {
       // An old hub ignores the unknown query parameter; a client that knows no epoch yet sends none.
       const known = !this.legacy && this.epoch ? `&epoch=${encodeURIComponent(this.epoch)}` : ''
-      const response = await fetchImpl(`${this.o.url}/events?after=${this.after}&waitMs=${waitMs}${known}`, { headers: key ? { [HUB_KEY_HEADER]: key } : {}, signal: this.controller.signal })
+      const response = await fetchImpl(`${this.o.url}/events?after=${this.after}&waitMs=${waitMs}${known}`, { headers: key ? keyHeaders(key) : {}, signal: this.controller.signal })
       if (!response.ok) { this.stats.failed++; return false }
       const body = await response.json() as { events?: unknown[], last?: number, epoch?: unknown, reset?: unknown }
       const restarted = typeof body.epoch === 'string' && body.epoch !== this.epoch && this.epoch !== undefined
@@ -273,7 +276,7 @@ export class HubClient {
     try {
       const response = await fetchImpl(`${this.o.url}/event`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json', [HUB_KEY_HEADER]: key },
+        headers: { 'content-type': 'application/json', ...keyHeaders(key) },
         body: JSON.stringify({ ...event, origin: this.origin }),
         signal: AbortSignal.timeout(3_000)
       })
@@ -357,7 +360,7 @@ export class HubClient {
     try {
       const response = await fetchImpl(`${this.o.url}${pathname}`, {
         method,
-        headers: { [HUB_KEY_HEADER]: key, ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
+        headers: { ...keyHeaders(key), ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
         ...(body !== undefined ? { body: JSON.stringify({ ...(body as object), origin: this.origin }) } : {}),
         signal: AbortSignal.timeout(timeoutMs)
       })

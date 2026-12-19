@@ -185,6 +185,16 @@ export function resolveAuthSettings(env: NodeJS.ProcessEnv = process.env): AuthS
   }
 }
 
+/**
+ * Görev 31 (F2-7): one start-up line when the bot's own login is offline (MINECRAFT_AUTH is not microsoft). The MCP
+ * cannot see the server's online-mode setting; a bot that logs in offline means the server accepts unverified names,
+ * so another player can join under a friend's name. undefined for microsoft.
+ */
+export function offlineIdentityWarning(auth: AuthSettings['auth'] | string): string | undefined {
+  if (auth === 'microsoft') return undefined
+  return '[mcp] WARNING: offline auth: the server does not verify player names, so anyone can join with a friend\'s name. In-game chat never opens grant_permission. Commands, stop/continue and item requests from in-game chat rest on the name alone; use Discord, Telegram or the web panel for anything that matters.'
+}
+
 /** Skill ids switched off by a profile (removed from the registry). */
 export function disabledSkillIds(profile: ServerProfile): string[] {
   const ids: string[] = []

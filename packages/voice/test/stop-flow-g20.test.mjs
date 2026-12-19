@@ -56,12 +56,12 @@ test('A31(3): köprünün dur saydığı söz (ad varyantı / ikincil kelime) s�
     assert.equal(r.yol, 'dur', metin);
     assert.equal(giden[0].text, 'dur', `${metin} -> "dur"`);
   }
-  // Eski davranış: ham metin
+  // Görev 31: eski davranış bayrağı (ham metin) kaldırıldı; tanımlı olsa da kanonik "dur" gider.
   process.env.MCMATE_BRIDGE_STOP_RAW_TEXT = '1';
   try {
     const { d, giden } = deps();
     await istekIsle({ kaynak: 'ses', metin: 'mavi bot dur', userId: '111111111111111111', kim: ARKADAS, neden: 'uyandirma' }, d);
-    assert.equal(giden[0].text, 'mavi bot dur');
+    assert.equal(giden[0].text, 'dur');
   } finally { delete process.env.MCMATE_BRIDGE_STOP_RAW_TEXT; }
 });
 
@@ -72,7 +72,8 @@ test('A41(2): dur sözlüğü genişledi (durdur, vazgeç, cancel, abort, please
   for (const s of ['saldırıyı durdur ve gel', 'cancel the trade with bob', 'abort mission and come home', 'neden vazgeçtin', 'it']) {
     assert.equal(durIstegiMi(s, K), false, `dur DEĞİL: ${s}`);
   }
-  assert.equal(durIstegiMi('vazgeç', K, { MCMATE_STOP_WORDS_LEGACY: '1' }), false, 'eski sözlük bayrağı');
+  // Görev 31: eski sözlük bayrağı kaldırıldı; tanımlı olsa da yeni sözlük geçerli.
+  assert.equal(durIstegiMi('vazgeç', K, { MCMATE_STOP_WORDS_LEGACY: '1' }), true, 'eski sözlük bayrağı yok sayılır');
   assert.equal(durIstegiMi('dur', K, { MCMATE_STOP_WORDS_LEGACY: '1' }), true);
 });
 
@@ -152,10 +153,12 @@ test('C12 köprü: hub dur olayını verifiedFriend:false ile kabul ederse dur o
     assert.equal(j.forwarded, true);
     assert.match(j.error, /not verified/);
   } finally { await a.stop(); }
-  // eski davranış bayrağı
+  // Görev 31: eski davranış bayrağı kaldırıldı; tanımlı olsa da doğrulanmamış dur başarılı sayılmaz.
   process.env.MCMATE_BRIDGE_STOP_UNVERIFIED_OK = '1';
   try {
     const { d: d3 } = deps(null, { ok: true, id: '3', verifiedFriend: false });
-    assert.equal((await istekIsle({ kaynak: 'ses', metin: 'mavibot dur', userId: '111111111111111111', kim: ARKADAS, neden: 'uyandirma' }, d3)).ok, true);
+    const r3 = await istekIsle({ kaynak: 'ses', metin: 'mavibot dur', userId: '111111111111111111', kim: ARKADAS, neden: 'uyandirma' }, d3);
+    assert.equal(r3.ok, false);
+    assert.equal(r3.dogrulanmadi, true);
   } finally { delete process.env.MCMATE_BRIDGE_STOP_UNVERIFIED_OK; }
 });

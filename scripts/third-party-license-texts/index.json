@@ -1,0 +1,176 @@
+{
+  "$comment": "Original licence texts of bundled packages that ship no LICENSE/COPYING file in their folder (review D07). Fetched once from the registry tarball of exactly name@version (and the release commit named by its gitHead); scripts/npm-pack.mjs reads this folder, so packing stays offline. notFound: no licence text exists in the tarball or at the release commit; the packer then generates a labelled text from package.json. Checked 2026-12-19.",
+  "checkedOn": "2026-12-19",
+  "stored": [
+    {
+      "name": "node-rsa",
+      "version": "0.4.2",
+      "kind": "readme-section",
+      "source": "https://registry.npmjs.org/node-rsa/-/node-rsa-0.4.2.tgz (package/README.md, sections \"License\" and \"Licensing for code used in rsa.js and jsbn.js\")",
+      "sha256": "70e581af627194440dcb39b4575423e075d1fca621900f640f32e32cc005de51",
+      "note": "The published package and its release commit 5f169c8 ship no licence file; this is the licence statement in the package README of exactly this version."
+    },
+    {
+      "name": "railroad-diagrams",
+      "version": "1.0.0",
+      "kind": "readme-section",
+      "source": "https://registry.npmjs.org/railroad-diagrams/-/railroad-diagrams-1.0.0.tgz (package/README.md, section \"License\")",
+      "sha256": "5dc5fbc5711cd4006e8d63e7eefc8e4a0589464c48ba2e01f8f5a2f07b818068",
+      "note": "The published package and its release commit c20d5f1 ship no licence file; this is the CC0 statement in the package README of exactly this version."
+    }
+  ],
+  "notFound": [
+    {
+      "name": "@eksses/eafe",
+      "version": "11.0.4",
+      "checked": [
+        "https://registry.npmjs.org/@eksses/eafe/-/eafe-11.0.4.tgz (no LICENSE/COPYING/NOTICE file; README has no licence text)",
+        "https://github.com/eksses/EAFE/tree/33497801cee99f5e1129ae6b2f210738657c850a (release commit from the registry gitHead: no LICENSE/COPYING/NOTICE file)",
+        "default branch: the default branch has no licence file either"
+      ]
+    },
+    {
+      "name": "minecraft-data",
+      "version": "3.120.0",
+      "checked": [
+        "https://registry.npmjs.org/minecraft-data/-/minecraft-data-3.120.0.tgz (no LICENSE/COPYING/NOTICE file; README has no licence text)",
+        "https://github.com/PrismarineJS/node-minecraft-data/tree/d5aca53602519535462b0e83197c640123356aa3 (release commit from the registry gitHead: no LICENSE/COPYING/NOTICE file)",
+        "default branch: the default branch has no licence file either"
+      ]
+    },
+    {
+      "name": "minecrafthawkeye",
+      "version": "1.3.9",
+      "checked": [
+        "https://registry.npmjs.org/minecrafthawkeye/-/minecrafthawkeye-1.3.9.tgz (no LICENSE/COPYING/NOTICE file; README has no licence text)",
+        "https://github.com/sefirosweb/minecraftHawkEye/tree/ffbc863b8c78406f27269f83af592f0c32083e7b (release commit from the registry gitHead: no LICENSE/COPYING/NOTICE file)",
+        "default branch: the default branch has no licence file either"
+      ]
+    },
+    {
+      "name": "vec3",
+      "version": "0.2.0",
+      "checked": [
+        "https://registry.npmjs.org/vec3/-/vec3-0.2.0.tgz (no LICENSE/COPYING/NOTICE file; README has no licence text)",
+        "https://github.com/PrismarineJS/node-vec3/tree/3d6b2dc99b78b7c6280ff13f8067bb2ccda7c4e2 (release commit from the registry gitHead: no LICENSE/COPYING/NOTICE file)",
+        "default branch: the default branch has no licence file either"
+      ]
+    },
+    {
+      "name": "mojangson",
+      "version": "2.1.0",
+      "checked": [
+        "https://registry.npmjs.org/mojangson/-/mojangson-2.1.0.tgz (no LICENSE/COPYING/NOTICE file; README has no licence text)",
+        "https://github.com/PrismarineJS/node-mojangson/tree/626a05fc0b28d10a6d607fc82e59dbc41c352d7b (release commit from the registry gitHead: no LICENSE/COPYING/NOTICE file)",
+        "default branch: the default branch has no licence file either"
+      ]
+    },
+    {
+      "name": "prismarine-biome",
+      "version": "1.4.0",
+      "checked": [
+        "https://registry.npmjs.org/prismarine-biome/-/prismarine-biome-1.4.0.tgz (no LICENSE/COPYING/NOTICE file; README has no licence text)",
+        "https://github.com/PrismarineJS/prismarine-biome/tree/57051697f91356c840f961e1bc650b4ff976576e (release commit from the registry gitHead: no LICENSE/COPYING/NOTICE file)",
+        "default branch: the default branch has no licence file either"
+      ]
+    },
+    {
+      "name": "prismarine-block",
+      "version": "1.23.0",
+      "checked": [
+        "https://registry.npmjs.org/prismarine-block/-/prismarine-block-1.23.0.tgz (no LICENSE/COPYING/NOTICE file; README has no licence text)",
+        "https://github.com/PrismarineJS/prismarine-block/tree/c52fba46b794429d89806bd63bb0e9de1be8f981 (release commit from the registry gitHead: no LICENSE/COPYING/NOTICE file)",
+        "default branch: the default branch has no licence file either"
+      ]
+    },
+    {
+      "name": "prismarine-entity",
+      "version": "2.6.0",
+      "checked": [
+        "https://registry.npmjs.org/prismarine-entity/-/prismarine-entity-2.6.0.tgz (no LICENSE/COPYING/NOTICE file; README has no licence text)",
+        "https://github.com/PrismarineJS/prismarine-entity/tree/4f2678f704d3aaa46c1ee8045a1e92d9b48dd937 (release commit from the registry gitHead: no LICENSE/COPYING/NOTICE file)",
+        "default branch: the default branch has no licence file either"
+      ]
+    },
+    {
+      "name": "prismarine-item",
+      "version": "1.18.0",
+      "checked": [
+        "https://registry.npmjs.org/prismarine-item/-/prismarine-item-1.18.0.tgz (no LICENSE/COPYING/NOTICE file; README has no licence text)",
+        "https://github.com/PrismarineJS/prismarine-item/tree/e734157ec9153b1f4ca5d921c9ddaa2bc8ca880b (release commit from the registry gitHead: no LICENSE/COPYING/NOTICE file)",
+        "default branch: the default branch has no licence file either"
+      ]
+    },
+    {
+      "name": "prismarine-nbt",
+      "version": "2.8.0",
+      "checked": [
+        "https://registry.npmjs.org/prismarine-nbt/-/prismarine-nbt-2.8.0.tgz (no LICENSE/COPYING/NOTICE file; README has no licence text)",
+        "https://github.com/PrismarineJS/prismarine-nbt/tree/2.8.0 (release tag; the registry gitHead commit 38e111a is not reachable in the repository): no LICENSE/COPYING/NOTICE file",
+        "default branch: the default branch has no licence file either"
+      ]
+    },
+    {
+      "name": "prismarine-recipe",
+      "version": "1.5.0",
+      "checked": [
+        "https://registry.npmjs.org/prismarine-recipe/-/prismarine-recipe-1.5.0.tgz (no LICENSE/COPYING/NOTICE file; README has no licence text)",
+        "https://github.com/PrismarineJS/prismarine-recipe/tree/3ef96a62b21dcf899a0c5ac28ccd430db1b494d3 (release commit from the registry gitHead: no LICENSE/COPYING/NOTICE file)",
+        "default branch: the default branch has no licence file either"
+      ]
+    },
+    {
+      "name": "prismarine-windows",
+      "version": "2.10.0",
+      "checked": [
+        "https://registry.npmjs.org/prismarine-windows/-/prismarine-windows-2.10.0.tgz (no LICENSE/COPYING/NOTICE file; README has no licence text)",
+        "https://github.com/PrismarineJS/prismarine-windows/tree/173c4dbdc39622b3fbfab768277d173b81f704e6 (release commit from the registry gitHead: no LICENSE/COPYING/NOTICE file)",
+        "default branch: the default branch has no licence file either"
+      ]
+    },
+    {
+      "name": "prismarine-world",
+      "version": "3.7.0",
+      "checked": [
+        "https://registry.npmjs.org/prismarine-world/-/prismarine-world-3.7.0.tgz (no LICENSE/COPYING/NOTICE file; README has no licence text)",
+        "https://github.com/PrismarineJS/prismarine-world/tree/66d4a32515a767bfeb2867d77ae348776467d904 (release commit from the registry gitHead: no LICENSE/COPYING/NOTICE file)",
+        "default branch: the default branch has no licence file either"
+      ]
+    },
+    {
+      "name": "uint4",
+      "version": "0.1.2",
+      "checked": [
+        "https://registry.npmjs.org/uint4/-/uint4-0.1.2.tgz (no LICENSE/COPYING/NOTICE file; README has no licence text)",
+        "https://github.com/wtfaremyinitials/uint4/tree/da875014f02b854bbea27163c3c08a26724dd8b0 (release commit from the registry gitHead: no LICENSE/COPYING/NOTICE file)",
+        "default branch: the default branch has no licence file either"
+      ]
+    },
+    {
+      "name": "protodef-validator",
+      "version": "1.5.0",
+      "checked": [
+        "https://registry.npmjs.org/protodef-validator/-/protodef-validator-1.5.0.tgz (no LICENSE/COPYING/NOTICE file; README has no licence text)",
+        "https://github.com/ProtoDef-io/node-protodef-validator/tree/57d83e7230969a50a01dcba8ed72e3f9a9e3d39e (release commit from the registry gitHead: no LICENSE/COPYING/NOTICE file)",
+        "default branch: the default branch has no licence file either"
+      ]
+    },
+    {
+      "name": "tr46",
+      "version": "0.0.3",
+      "checked": [
+        "https://registry.npmjs.org/tr46/-/tr46-0.0.3.tgz (no LICENSE/COPYING/NOTICE file; README has no licence text)",
+        "https://github.com/Sebmaster/tr46.js/tree/a8009f9ce80ff5dbe71dd71e203afe4e4c878d28 (release commit from the registry gitHead: no LICENSE/COPYING/NOTICE file)",
+        "default branch has a LICENSE.md written years later for other releases; not used as the text of 0.0.3"
+      ]
+    }
+  ],
+  "ownFile": [
+    {
+      "name": "punycode",
+      "version": "2.3.1",
+      "file": "LICENSE-MIT.txt",
+      "note": "The package ships LICENSE-MIT.txt; the packer now recognises that file name."
+    }
+  ]
+}

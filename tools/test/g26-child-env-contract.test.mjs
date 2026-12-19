@@ -25,11 +25,11 @@ const SUP_SKIP = sup ? false : 'supervisor is not built (run the supervisor buil
 
 const SYSTEM = { PATH: '/synthetic/bin', SYSTEMROOT: 'S:\\Windows', TEMP: '/synthetic/tmp', TMP: '/synthetic/tmp', HOME: '/synthetic/home', USERPROFILE: 'S:\\Profiles\\synthetic', APPDATA: 'S:\\AppData', LOCALAPPDATA: 'S:\\Local', LANG: 'en_US.UTF-8', LC_ALL: 'C', TZ: 'UTC', COMSPEC: 'S:\\cmd.exe', PATHEXT: '.EXE', WINDIR: 'S:\\Windows', PROGRAMFILES: 'S:\\PF', 'PROGRAMFILES(X86)': 'S:\\PF86', HTTPS_PROXY: 'http://127.0.0.1:9', NO_PROXY: 'localhost', NODE_OPTIONS: '--no-warnings', NODE_EXTRA_CA_CERTS: '/synthetic/ca.pem' }
 /** Secrets nobody asked for. Values are synthetic and built at run time (syn-1, syn-2, ...), so no line here looks like a credential. */
-const SECRETS = Object.fromEntries(['PROVIDER_CREDENTIAL', 'DISCORD_TOKEN', 'ELEVENLABS_API_KEY', 'GEMINI_API_KEY', 'OPENAI_API_KEY', 'MCMATE_TELEGRAM_TOKEN', 'BOT_KEY', 'X_SECRET', 'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN', 'MY_SECRET', 'DB_PASSWORD', 'SVC_PASSWD', 'GH_PAT', 'HF_TOKEN', 'MCMATE_PRIVATE_TOKEN', 'MCAI_OZEL_KEY', 'MCMATE_LOGIN_PASSWORD', 'ZZ_UNRELATED_TOKEN', 'MCMATE_HARNESS_MCP_TOKEN', 'GOOGLE_TTS_API_KEY', 'APIKEY', 'MCAI_IPTAL_ANAHTARI', 'MCAI_OLAY_ANAHTARI'].map((name, i) => [name, `syn-${i + 1}`]))
-/** The only secrets a role receives without opts.allow. */
-const ROLE_SECRETS = { supervisor: ['MCAI_OLAY_ANAHTARI'], 'event-hub': ['MCAI_OLAY_ANAHTARI'], 'voice-bridge': ['DISCORD_TOKEN', 'MCMATE_TELEGRAM_TOKEN', 'MCAI_OLAY_ANAHTARI'], mcp: ['MCAI_OLAY_ANAHTARI', 'MCAI_IPTAL_ANAHTARI'] }
+const SECRETS = Object.fromEntries(['PROVIDER_CREDENTIAL', 'DISCORD_TOKEN', 'ELEVENLABS_API_KEY', 'GEMINI_API_KEY', 'OPENAI_API_KEY', 'MCMATE_TELEGRAM_TOKEN', 'BOT_KEY', 'X_SECRET', 'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN', 'MY_SECRET', 'DB_PASSWORD', 'SVC_PASSWD', 'GH_PAT', 'HF_TOKEN', 'MCMATE_PRIVATE_TOKEN', 'MCAI_OZEL_KEY', 'MCMATE_LOGIN_PASSWORD', 'ZZ_UNRELATED_TOKEN', 'MCMATE_HARNESS_MCP_TOKEN', 'GOOGLE_TTS_API_KEY', 'APIKEY', 'MCAI_IPTAL_ANAHTARI', 'MCAI_OLAY_ANAHTARI', 'MCMATE_CANCEL_KEY', 'MCMATE_EVENT_KEY'].map((name, i) => [name, `syn-${i + 1}`]))
+/** The only secrets a role receives without opts.allow (Görev 31: the renamed key names and their older names, for one release). */
+const ROLE_SECRETS = { supervisor: ['MCMATE_EVENT_KEY', 'MCAI_OLAY_ANAHTARI'], 'event-hub': ['MCMATE_EVENT_KEY', 'MCAI_OLAY_ANAHTARI'], 'voice-bridge': ['DISCORD_TOKEN', 'MCMATE_TELEGRAM_TOKEN', 'MCMATE_EVENT_KEY', 'MCAI_OLAY_ANAHTARI'], mcp: ['MCMATE_EVENT_KEY', 'MCMATE_CANCEL_KEY', 'MCAI_OLAY_ANAHTARI', 'MCAI_IPTAL_ANAHTARI'] }
 /** Secret-shaped names that are switches or file paths: they must arrive. */
-const NOT_SECRET_SAMPLES = { MCMATE_SAY_REQUIRE_KEY: '1', MCMATE_EVENT_NO_KEY: '1', MCMATE_EVENT_HUB_KEY_FILE: '/synthetic/hub.key', MCMATE_SECRETS_FILE: '/synthetic/.env', SERVER_LOGIN_PASSWORD_FILE: '/synthetic/pw' }
+const NOT_SECRET_SAMPLES = { MCMATE_EVENT_HUB_KEY_FILE: '/synthetic/hub.key', MCMATE_SECRETS_FILE: '/synthetic/.env', SERVER_LOGIN_PASSWORD_FILE: '/synthetic/pw' }
 const FLAGS = { MCMATE_ROOT: '/synthetic/root', MCMATE_CONFIG: '/synthetic/config.json', MCMATE_WAIT_LEGACY: '1', MCAI_PATHFINDER_GOTO_LEGACY: '1', MCMATE_GATEWAY_MAX_TOKENS: '512', MCMATE_VOICE_ENV_FILE: '/synthetic/voice.env', MCMATE_TTS_DEVICE: 'cpu' }
 const HOST = { CLAUDE_CODE_ENTRYPOINT: 'claude-desktop', CLAUDE_CODE_REMOTE: 'true', CLAUDE_CODE_REMOTE_SESSION_ID: 'r1', CLAUDECODE: '1', CLAUDE_CODE_SESSION_ID: 's1', CLAUDE_CODE_CHILD_INDEX: '2', CLAUDE_CODE_MESSAGING_SOCKET: '/synthetic/sock', CLAUDE_CODE_EXECPATH: '/synthetic/claude', CLAUDE_CODE_STARTER_KIND: 'x', CLAUDE_PID: '1', CLAUDE_EFFORT: 'high' }
 const HOST_KEPT = { CLAUDE_CODE_GIT_BASH_PATH: 'S:\\git\\bash.exe', CLAUDE_CODE_AUTO_COMPACT_WINDOW: '100000', CLAUDE_CODE_PROMPT_CACHE_TTL: '5m' }
@@ -82,13 +82,13 @@ const MATRIX_BASES = {
   empty: {},
   mixedCase: { Path: 'p1', PATH: 'p2', discord_token: 'syn-a', Discord_Token: 'syn-b', mcmate_root: 'r', MCMATE_ROOT: 'R', claudecode: '1', SystemRoot: 'S:\\W', http_proxy: 'h', Mcmate_Say_Require_Key: '1', openai_api_key: 'syn-c', claude_code_use_bedrock: '1', Anthropic_Vertex_Project_Id: 'p', anthropic_unix_socket: '/s' },
   legacy: { ...FULL, MCMATE_CHILD_ENV_LEGACY: '1' },
-  hostInherit: { ...FULL, MCMATE_CHILD_HOST_ENV: 'inherit' },
+  removedHostSwitch: { ...FULL, MCMATE_CHILD_HOST_ENV: 'inherit' },
   undefinedValues: { PATH: 'p', GONE: undefined, MCMATE_X: undefined, DISCORD_TOKEN: undefined },
 }
 const MATRIX_OPTS = {
   none: {},
   allow: { allow: ['ELEVENLABS_API_KEY', 'PROVIDER_CREDENTIAL', 'CODEX_HOME', 'discord_token'] },
-  extra: { extra: { ANTHROPIC_API_KEY: '', MCAI_OLAY_ANAHTARI: 'syn-extra', path: 'extra-path', SKIPPED: undefined } },
+  extra: { extra: { ANTHROPIC_API_KEY: '', MCMATE_EVENT_KEY: 'syn-extra', path: 'extra-path', SKIPPED: undefined } },
   secretNames: { secretNames: ['CODEX_HOME', 'MCMATE_ROOT', 'DISCORD_TOKEN'], allow: ['MCMATE_ROOT'] },
   legacyOff: { legacy: false },
   legacyOn: { legacy: true, extra: { A: '1' } },
@@ -200,7 +200,7 @@ each('win32: two spellings of one name fold into one entry, the last wins', (m) 
 each('NOT_SECRET names and project flags arrive', (m) => {
   // Which roles read each secret-shaped switch / path. Paths of secret files stay out of the model process and helpers.
   const OURS = ['supervisor', 'voice-bridge', 'event-hub', 'mcp', 'worker']
-  const READERS = { MCMATE_SAY_REQUIRE_KEY: [...OURS, 'sdk-child', 'helper'], MCMATE_EVENT_NO_KEY: [...OURS, 'sdk-child', 'helper'], MCMATE_EVENT_HUB_KEY_FILE: [...OURS, 'sdk-child', 'helper'], MCMATE_SECRETS_FILE: OURS, SERVER_LOGIN_PASSWORD_FILE: ['supervisor', 'event-hub', 'mcp'] }
+  const READERS = { MCMATE_EVENT_HUB_KEY_FILE: [...OURS, 'sdk-child', 'helper'], MCMATE_SECRETS_FILE: OURS, SERVER_LOGIN_PASSWORD_FILE: ['supervisor', 'event-hub', 'mcp'] }
   assert.deepEqual(Object.keys(READERS).sort(), Object.keys(NOT_SECRET_SAMPLES).sort())
   for (const platform of ['win32', 'linux']) {
     for (const role of m.ROLES) {
@@ -258,8 +258,8 @@ each('opts.allow passes exactly the named secrets; opts.secretNames drops config
 })
 
 each('opts.extra is applied last and unfiltered', (m) => {
-  const out = m.childEnv('mcp', FULL, { platform: 'linux', extra: { MCAI_OLAY_ANAHTARI: 'syn-own', ANTHROPIC_API_KEY: '', NEW_NAME: 'n', DROPPED: undefined } })
-  assert.equal(out.MCAI_OLAY_ANAHTARI, 'syn-own')
+  const out = m.childEnv('mcp', FULL, { platform: 'linux', extra: { MCMATE_EVENT_KEY: 'syn-own', ANTHROPIC_API_KEY: '', NEW_NAME: 'n', DROPPED: undefined } })
+  assert.equal(out.MCMATE_EVENT_KEY, 'syn-own')
   assert.equal(out.ANTHROPIC_API_KEY, '')
   assert.equal(out.NEW_NAME, 'n')
   assert.equal('DROPPED' in out, false)
@@ -298,11 +298,16 @@ each('host markers: removed for the six roles, sdk-child writes its own entry po
   assert.equal(stripped.OPENAI_API_KEY, SECRETS.OPENAI_API_KEY, 'stripHostMarkers only removes markers')
 })
 
-each('host markers: MCMATE_CHILD_HOST_ENV=inherit restores them, secrets stay out', (m) => {
+// Görev 31: MCMATE_CHILD_HOST_ENV=inherit was removed. Defined or not, the default applies (same output, markers stripped).
+each('host markers: MCMATE_CHILD_HOST_ENV is ignored even when defined; secrets stay out', (m) => {
   const base = { ...FULL, MCMATE_CHILD_HOST_ENV: 'inherit', CLAUDE_CODE_SESSION_ACCESS_TOKEN: 'syn-host' }
+  const plain = { ...FULL, CLAUDE_CODE_SESSION_ACCESS_TOKEN: 'syn-host' }
   for (const role of ['sdk-child', 'supervisor', 'event-hub', 'voice-bridge', 'mcp']) {
     const out = m.childEnv(role, base, { platform: 'linux' })
-    for (const [k, v] of Object.entries(HOST)) assert.equal(out[k], v, `${role} ${k}`)
+    delete out.MCMATE_CHILD_HOST_ENV // a project-prefixed name may pass as an ordinary setting; it is not read
+    assert.deepEqual(out, m.childEnv(role, plain, { platform: 'linux' }), role)
+    const spec = m.ROLE_TABLE[role]
+    if (spec.stripHost) for (const k of Object.keys(HOST)) if (k !== 'CLAUDE_CODE_ENTRYPOINT' && !spec.keepHost.includes(k)) assert.equal(k in out, false, `${role} ${k}`)
     assert.equal('CLAUDE_CODE_SESSION_ACCESS_TOKEN' in out, false, role)
     assert.equal('OPENAI_API_KEY' in out, false, role)
   }
@@ -333,23 +338,32 @@ each('login switches: none reaches the Agent SDK child; model choice and setting
   assert.deepEqual(m.ROLES.filter((r) => m.ROLE_TABLE[r].stripLogin), ['sdk-child'])
 })
 
-each('login switches: MCMATE_CHILD_HOST_ENV=inherit restores them (rollback), secrets stay out', (m) => {
+each('login switches: the removed MCMATE_CHILD_HOST_ENV does not bring them back, whatever its value', (m) => {
   const out = m.childEnv('sdk-child', { ...FULL, MCMATE_CHILD_HOST_ENV: 'inherit' }, { platform: 'linux' })
-  for (const [k, v] of Object.entries(LOGIN)) assert.equal(out[k], v, k)
+  for (const k of Object.keys(LOGIN)) assert.equal(k in out, false, k)
   assert.equal('ANTHROPIC_API_KEY' in out, false)
-  assert.equal('ANTHROPIC_BASE_URL' in out, false, 'the endpoint override is not part of the rollback')
-  // any other value of the flag is the safe side
-  for (const v of ['INHERIT', '1', 'true', '']) assert.equal('CLAUDE_CODE_USE_BEDROCK' in m.childEnv('sdk-child', { ...FULL, MCMATE_CHILD_HOST_ENV: v }, { platform: 'linux' }), false, v)
+  assert.equal('ANTHROPIC_BASE_URL' in out, false)
+  for (const v of ['inherit', 'INHERIT', '1', 'true', '']) assert.equal('CLAUDE_CODE_USE_BEDROCK' in m.childEnv('sdk-child', { ...FULL, MCMATE_CHILD_HOST_ENV: v }, { platform: 'linux' }), false, v)
 })
 
-// K2: the companion inside the hub reads MCAI_OLAY_ANAHTARI as the fallback for the bridge's /say key; the role
-// dropped it, so an install whose key file cannot be written got HTTP 401 from the bridge.
+// Görev 31: MCMATE_SAY_REQUIRE_KEY and MCMATE_EVENT_NO_KEY were removed; nothing reads them, so they are no longer
+// exempt from the secret-name filter (a name that ends in KEY is dropped like any other).
+each('removed key switches are not exempt from the secret filter', (m) => {
+  for (const k of ['MCMATE_SAY_REQUIRE_KEY', 'MCMATE_EVENT_NO_KEY']) {
+    assert.equal(m.NOT_SECRET.has(k), false, k)
+    for (const role of m.ROLES) assert.equal(k in m.childEnv(role, { [k]: '0' }, { platform: 'linux' }), false, `${role} ${k}`)
+  }
+})
+
+// K2: the companion inside the hub reads MCMATE_EVENT_KEY (older name MCAI_OLAY_ANAHTARI) as the fallback for the
+// bridge's /say key; the role dropped it, so an install whose key file cannot be written got HTTP 401 from the bridge.
 each('event hub: receives the event key (the /say key fallback of its companion) and no other secret', (m) => {
   for (const platform of ['win32', 'linux']) {
     const hub = m.childEnv('event-hub', FULL, { platform })
+    assert.equal(hub.MCMATE_EVENT_KEY, SECRETS.MCMATE_EVENT_KEY)
     assert.equal(hub.MCAI_OLAY_ANAHTARI, SECRETS.MCAI_OLAY_ANAHTARI)
-    assert.equal('MCAI_IPTAL_ANAHTARI' in hub, false, 'the cancel key belongs to the MCP server only')
-    for (const name of Object.keys(SECRETS)) if (name !== 'MCAI_OLAY_ANAHTARI') assert.equal(name in hub, false, name)
+    for (const n of ['MCMATE_CANCEL_KEY', 'MCAI_IPTAL_ANAHTARI']) assert.equal(n in hub, false, 'the cancel key belongs to the MCP server only')
+    for (const name of Object.keys(SECRETS)) if (name !== 'MCAI_OLAY_ANAHTARI' && name !== 'MCMATE_EVENT_KEY') assert.equal(name in hub, false, name)
   }
 })
 
@@ -361,7 +375,7 @@ each('role tables: each role gets what it reads and no more', (m) => {
 
   const tts = m.childEnv('tts-python', FULL, P)
   for (const k of ['PYTHONUNBUFFERED', 'HF_HOME', 'HF_HUB_OFFLINE', 'OMP_NUM_THREADS', 'MCMATE_TTS_DEVICE', 'TOKENIZERS_PARALLELISM', 'PATH', 'HOME']) assert.equal(tts[k], FULL[k], k)
-  for (const k of ['MCMATE_ROOT', 'MCMATE_SAY_REQUIRE_KEY', 'MINECRAFT_HOST', 'CODEX_HOME', 'HF_TOKEN', 'MCAI_OLAY_ANAHTARI', 'CLAUDECODE', 'ANTHROPIC_BASE_URL']) assert.equal(k in tts, false, k)
+  for (const k of ['MCMATE_ROOT', 'MCMATE_EVENT_HUB_KEY_FILE', 'MINECRAFT_HOST', 'CODEX_HOME', 'HF_TOKEN', 'MCMATE_EVENT_KEY', 'MCAI_OLAY_ANAHTARI', 'CLAUDECODE', 'ANTHROPIC_BASE_URL']) assert.equal(k in tts, false, k)
   // whatever the speech server may receive, its parent (the bridge) receives too
   const bridge = m.childEnv('voice-bridge', FULL, P)
   for (const [k, v] of Object.entries(tts)) assert.equal(bridge[k], v, `voice-bridge must carry ${k} for tts-python`)
@@ -434,8 +448,9 @@ test('source contract: every name the MCP server reads passes the mcp role', () 
     assert.equal(out[n], 'x', `the MCP server reads ${n} but the mcp role drops it (add it to the role table, or to NOT_SECRET when it is a switch or path)`)
     if (master.SECRET_NAME.test(n) && !master.NOT_SECRET.has(n)) secretRead.push(n)
   }
-  // The server holds only its own two process keys; a new secret read needs a decision here.
-  assert.deepEqual(secretRead.sort(), ['MCAI_IPTAL_ANAHTARI', 'MCAI_OLAY_ANAHTARI'])
+  // The server holds only its own two process keys (Görev 31: each under its new and, for one release, its older name);
+  // a new secret read needs a decision here.
+  assert.deepEqual(secretRead.sort(), ['MCAI_IPTAL_ANAHTARI', 'MCAI_OLAY_ANAHTARI', 'MCMATE_CANCEL_KEY', 'MCMATE_EVENT_KEY'])
 })
 
 test('source contract: every secret-shaped project setting name is classified', () => {
@@ -443,10 +458,13 @@ test('source contract: every secret-shaped project setting name is classified', 
   // Tests invent secret-shaped names on purpose (synthetic leak probes), so test files are not scanned.
   const TEST_ONLY = /^MCMATE_TEST_/
   const testFile = /[\\/](?:test|tests|fixtures)[\\/]|\.test\.[a-z]+$/
+  // Görev 31: the removal registry names switches that no code reads any more (MCMATE_SAY_REQUIRE_KEY, ...), so those
+  // names need no class; every name still read by code does.
+  const registry = /[\\/]env-compat\.(?:mjs|ts)$/
   const found = new Set()
   for (const r of roots) {
     for (const f of walk(r)) {
-      if (testFile.test(f)) continue
+      if (testFile.test(f) || registry.test(f)) continue
       for (const x of fs.readFileSync(f, 'utf8').matchAll(/\b(?:MCMATE|MCAI)_[A-Z0-9]+(?:_[A-Z0-9]+)*\b/g)) found.add(x[0])
     }
   }

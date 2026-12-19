@@ -333,15 +333,19 @@ test('Y12: an event the MCP delivered while the waker rested is not prompted aga
 
 test('Y12: new events during the rest do not turn into a busy loop (one try per event, retryBaseMs apart)', async () => {
   const { api, tries } = fakeApi({ fail: () => new Error('down') })
+  // Görev 33: the gap is measured from the try times, not with a 60 ms sleep (a slow macOS runner let the sleep run past
+  // the 80 ms retry and failed the old check although the waker waited correctly).
+  const at = []
+  const prompt = api.prompt
+  api.prompt = async (...a) => { at.push(Date.now()); return prompt(...a) }
   const logs = []
   const w = core.createWaker({ api, session: 's1', debounceMs: 5, retryBaseMs: 80, retryMaxMs: 60_000, maxAttempts: 2, log: (l) => logs.push(l) })
   w.onEvent({ id: 1, source: 'discord', role: 'owner', text: 'a' })
   await until(() => logs.some((l) => /not delivered after 2 tries/.test(l)), 3000, 'the rest')
   const before = tries()
   for (let i = 2; i < 12; i++) w.onEvent({ id: i, source: 'discord', role: 'owner', text: `m${i}` })
-  await sleep(60)
-  assert.equal(tries(), before, 'not before retryBaseMs after the last failure')
   await until(() => tries() === before + 1, 2000, 'one try for the burst')
+  assert.ok(at[before] - at[before - 1] >= 75, `not before retryBaseMs after the last failure (${at[before] - at[before - 1]} ms)`)
   await sleep(120)
   assert.equal(tries(), before + 1, 'then the long rest again')
   assert.equal(w.queued, 11, 'everything kept')

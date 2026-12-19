@@ -4,11 +4,11 @@ import { z } from 'zod'
 import { compileBooleanExpression } from '../redstone-synthesis.js'
 import { isPermanentStop } from '../kick-policy.js'
 import { countSwallowed, swallowedCounts } from '../mcp-log.js'
-import { verifiedFriendRequest } from '../friend-request.js'
-import { pluginGrantDenial } from '../plugin-mode.js'
+import { GRANT_RULE, pluginGrantDenial } from '../plugin-mode.js'
 import { applyGrantLimits, grantLimitsFromEnv } from '../block-protection.js'
 import { jsonResult } from './util.js'
 import { fairEventView } from '../fairplay.js'
+import { stopJobAndSkills } from './lifecycle.js'
 import type { McpContext } from './context.js'
 
 export function registerMemoryTools(ctx: McpContext) {
@@ -81,7 +81,7 @@ export function registerMemoryTools(ctx: McpContext) {
   const grantLimits = grantLimitsFromEnv()
   const longest = Math.max(grantLimits.maxMinutes, grantLimits.maxLongMinutes)
   ctx.registerTool('grant_permission', {
-    description: `Record a friend's explicit permission so the bot may open a container or break/build in an area that is not its own. ONLY call this when a friend on the friends list (${ctx.serverProfile.friends.join(', ')}) asked for it in the last 5 minutes by voice or Discord text ([ses]/[discord] lines; a spoken request is enough, no written confirmation needed), or in game only in a whisper/chat the event marks as identity-verified. grantedBy must be that friend's Minecraft name. Never for a guest (misafir), a stranger or on your own initiative; the supervisor verifies every grant. kind=container: one chest/barrel/furnace at x,y,z. kind=area: a sphere (radius 1..${grantLimits.maxRadius}, default ${Math.min(8, grantLimits.maxRadius)}) where breaking/placing/opening is allowed. expiresInMinutes defaults to ${grantLimits.defaultMinutes} (max ${grantLimits.maxMinutes}${longest > grantLimits.maxMinutes ? `; the owner up to ${longest}` : ''}).`,
+    description: `Record an explicit permission so the bot may open a container or break/build in an area that is not its own. ${GRANT_RULE} grantedBy must be the Minecraft name of the person who asked. One request covers one spot: a retry uses the same x,y,z and dimension; another spot needs a new request. Never for a guest (misafir), a stranger or on your own initiative. kind=container: one chest/barrel/furnace at x,y,z. kind=area: a sphere (radius 1..${grantLimits.maxRadius}, default ${Math.min(8, grantLimits.maxRadius)}) where breaking/placing/opening is allowed. expiresInMinutes defaults to ${grantLimits.defaultMinutes} (max ${grantLimits.maxMinutes}${longest > grantLimits.maxMinutes ? `; the owner up to ${longest}` : ''}).`,
     inputSchema: z.object({
       kind: z.enum(['container', 'area']),
       x: z.number().int(), y: z.number().int(), z: z.number().int(),
@@ -92,21 +92,22 @@ export function registerMemoryTools(ctx: McpContext) {
       note: z.string().max(200).optional()
     })
   }, async (input) => {
-    // Gorev 20 A18(3): plugin mode has no supervisor check; the request window is enforced here.
-    if (ctx.pluginGuard) {
-      let gameVerified = false
-      try { gameVerified = (await verifiedFriendRequest(ctx.rawBody as any, input.grantedBy)).ok } catch { gameVerified = false }
-      const denied = pluginGrantDenial(ctx.pluginGuard, input.grantedBy, gameVerified)
-      if (denied) return jsonResult({ ok: false, permission: null, ...denied }, ctx.mirrorMode)
-    }
+    // Gorev 20 A18(3) / Görev 31: plugin mode has no supervisor check; the supervisor's rule is enforced here
+    // (granters list, a channel request of the last 5 minutes, one spot per request). No guard: the supervisor decides.
+    const denied = pluginGrantDenial(ctx.pluginGuard, input)
+    if (denied) return jsonResult({ ok: false, permission: null, ...denied }, ctx.mirrorMode)
     const limited = applyGrantLimits(grantLimits, input)
     if (!limited.ok) return jsonResult({ ok: false, permission: null, code: 'PERMISSION_DENIED', message: limited.message }, ctx.mirrorMode)
     let dimension = input.dimension
     if (!dimension) { try { dimension = ctx.rawBody.quickStatus().dimension } catch { dimension = 'overworld' } }
+    // Görev 33 (D01): plugin mode records which message gave the permission (hub event id and channel).
+    const request = ctx.pluginGuard?.grantRequestOf(input.grantedBy)
+    const from = request && request.eventId !== undefined ? `request #${request.eventId}${request.channel ? ` via ${request.channel}` : ''}${request.place ? ` at ${request.place.name}` : ''}` : ''
+    const note = from ? [input.note, from].filter(Boolean).join(' · ').slice(0, 200) : input.note
     try {
       const permission = ctx.protection.grant({
         kind: input.kind, x: input.x, y: input.y, z: input.z, radius: limited.radius, dimension,
-        grantedBy: input.grantedBy, expiresAt: Date.now() + limited.minutes * 60_000, note: input.note
+        grantedBy: input.grantedBy, expiresAt: Date.now() + limited.minutes * 60_000, note
       })
       ctx.rawBody.emitSystemEvent('permission_granted', permission.grantedBy, { id: permission.id, kind: permission.kind, x: permission.x, y: permission.y, z: permission.z, radius: permission.radius, dimension: permission.dimension })
       return jsonResult({ ok: true, permission }, ctx.mirrorMode)
@@ -163,7 +164,8 @@ export function registerMemoryTools(ctx: McpContext) {
     description: 'Immediately stop pathfinding/combat action currently controlled by the body.',
     inputSchema: z.object({ reason: z.string().optional() })
   }, async ({ reason }) => {
-    await ctx.stopBackgroundJob(reason ?? 'cancel_action')
+    // Görev 31 M2: the background job and every foreground skill's AbortController, then the current primitive.
+    await stopJobAndSkills(ctx, reason ?? 'cancel_action')
     await ctx.body.cancelCurrentAction(reason)
     return jsonResult({ ok: true }, ctx.mirrorMode)
   })

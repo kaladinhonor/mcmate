@@ -26,10 +26,8 @@ export function ttsBetigi(sesKok, exists = existsSync) {
  * Task 26 (B4c): environment of the TTS Python process. The bridge legitimately holds the Discord token, chat tokens,
  * cloud voice keys and the event key; none of them is passed on to Python (torch, edge-tts, huggingface_hub are
  * third-party code). Allow list: child-env.js role `tts-python` (system, PYTHON*, HF_*, TORCH_*, OMP_*, MCMATE_TTS_*).
- * Old behaviour (whole bridge environment): MCMATE_TTS_FULL_ENV=1.
  */
 export function ttsOrtami(base = process.env, ek = {}) {
-  if (base?.MCMATE_TTS_FULL_ENV === '1') return { ...base, ...ek };
   return childEnv('tts-python', base, { extra: ek });
 }
 

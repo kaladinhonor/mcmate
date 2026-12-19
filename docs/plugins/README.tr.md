@@ -147,7 +147,7 @@ Eski teslimi geri getiren anahtarlar (`MCMATE_WAKER_LEASE`, `MCMATE_WAKER_RETRY`
 
 | `MCMATE_PLUGIN_STATE_MS` | 5000 | MCP sunucusunun durumunu merkeze bildirme aralığı (boşta dürtü, durum); 0 = kapalı |
 
-`mcmate mcp --profile AD` başka bir MCP profili seçer; gerçek sunucu profili reddedilir. MCP sunucusu kendi ayarlarını alır, ortamdan hiçbir gizli değer almaz. Günlük dosyaları kurulum klasöründe `packages/loglar/mcp` altındadır (`MCAI_LOG_DIR` taşır; `mcmate logs --file mcp` en yenisini gösterir). Bot güvenli çıkıştan ya da atılmadan sonra bağlanmıyorsa `mcmate start --reset-connection` kayıtlı bağlantı durdurmasını temizler.
+`mcmate mcp --profile AD` başka bir MCP profili seçer; gerçek sunucu profili reddedilir. MCP sunucusu kendi ayarlarını alır, ortamdan hiçbir gizli değer almaz. Günlük dosyaları kurulum klasöründe `packages/loglar/mcp` altındadır (`MCMATE_LOG_DIR` taşır; `mcmate logs --file mcp` en yenisini gösterir). Bot güvenli çıkıştan ya da atılmadan sonra bağlanmıyorsa `mcmate start --reset-connection` kayıtlı bağlantı durdurmasını temizler.
 
 Olay merkezi şu ayar anahtarlarını okur:
 
@@ -189,15 +189,17 @@ Eklenti modunda model, onu çalıştıran ortamın web araçlarıyla araştırı
 - `stop_playing` modelin kendini durdurmasını sağlar. Süren eylem iptal edilemediyse sonucunda `cancelFailed` ve bir `warning` bulunur.
 - Oyun saatleri: ayarlı saatlerin dışında ve `playHours` ayarı okunamadığında da eylem araçları `PLUGIN_PLAY_HOURS` ile reddedilir (bozuk değer için açılışta `[plugin] ERROR` satırı yazılır).
 - GUI kilidi: sıkı sunucu profilinde `run_skill`'in sandık ve envanter penceresi becerileri (blok açma, tıklama, yuva aktarma ya da alma) yalnız doğrulanmış bir arkadaşın mesajından sonraki 5 dakika içinde çalışır; değilse `PLUGIN_GUI_LOCKED`. Pencere kapatmak her zaman serbesttir. `MCMATE_GUI_LOCK=0` kilidi kapatır, `1` her profilde açar. Eklenti modunda bunun için rol bazlı izin yoktur: doğrulanmış her arkadaş sayılır.
+- Yapı ve alan izni (`grant_permission`): izni yalnız kurulumun sahibi ya da sahibin grantAccess verdiği kişi verebilir; son 5 dakikada Discord'dan, sesle ya da bir sohbet kanalından istemiş olmalı, oyun içi sohbet sayılmaz. Selam ya da "dur" böyle bir istek değildir ve bir istek tek bir yer içindir (aynı yerde yeniden denemek serbest). `grantAccess` sahiplerini sunucuya `mcmate mcp` bildirir; bu liste olmadan (başka yoldan başlatılan MCP sunucusu) her izin, nasıl düzeltileceğini söyleyen bir mesajla reddedilir.
 - `privacy.coordinates.gameChat` değeri `true` olmadıkça koordinatlar oyun sohbetine yazılmaz.
+- `privacy.coordinates.discord` `false` iken ses köprüsü Discord mesajlarından ve sesli cevaplardan koordinatları çıkarır.
 - Bir sınıra ulaşılınca eylem araçları açık bir kodla reddedilir (`PLUGIN_STOPPED`, `PLUGIN_TOOL_BUDGET`, `PLUGIN_ACTION_BUDGET`, `PLUGIN_SESSION_LIMIT`). Salt okunur araçlar, hafıza ve `cancel_action` çalışmaya devam eder. `plugin_status` bu kapıların durumunu `guard` altında gösterir.
 - Oturum süresi dolunca ya da güvenli çıkıştan sonra durdurma, sunucu yeniden başlayana kadar kalıcıdır.
+- Üretilmiş beceriler: `learning_create_generated_skill` aracı (tam araç profilinde ayrıca `learning_propose_generated`, `learning_validate_generated` ve `learning_promote_generated`) yalnız sandbox denetiminin geçtiği Linux'ta çalışır; Windows'ta, macOS'ta ve başka yerlerde `GENERATED_SKILLS_UNSUPPORTED` cevabı verir. Ne zaman çağıracağına harness modeli karar verir. Sandbox sert bir güvenlik sınırı değildir: bkz. [Üretilmiş beceriler için sandbox](../setup.tr.md#üretilmiş-beceriler-için-sandbox).
 
 ## Eklenti modunda olmayanlar
 
 - Sesli cevap yalnız köprü çalışırken `say_to_friends` ile.
 - Oyuncu modeli için para bütçesi ve bağlam sıkıştırma yok: ortamın kendi sınırları ve faturası geçerlidir, mcmate o maliyeti göremez. `budgets.dailyUsd` ve `budgets.monthlyUsd` yalnız danışmanı sınırlar; danışmanın ayrıca kendi saatlik bütçesi var.
-- Discord mesajları için koordinat maskesi yok (`privacy.coordinates.discord` henüz hiçbir modda uygulanmıyor).
 - Olay itme yalnız Claude Code Channels (araştırma önizlemesi, geliştirme bayrağı, etkileşimli oturum) ya da OpenCode, Command Code ve DeepSeek Harness eklentileriyle. Diğer ortamlar `wait_for_events` ile yoklar.
 - Gerçek sunucu yok.
 - 0.1.0'da npm paketi yok: eklentiler üretildikleri klonu çalıştırır (`--launcher local`, varsayılan).

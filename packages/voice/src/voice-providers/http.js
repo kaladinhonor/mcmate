@@ -1,3 +1,4 @@
+// @ts-check
 // Görev 22 C: bulut sağlayıcıları için ortak HTTP yardımcıları — zaman aşımı, hata sınıfı, anahtar gizleme, WAV sarma.
 // Anahtar değerleri hiçbir hata metnine / loga girmez: hata metinleri `gizle()` ile süzülür ve anahtarlar yalnız istek
 // başlığında (x-goog-api-key / xi-api-key) gider, URL'ye yazılmaz.

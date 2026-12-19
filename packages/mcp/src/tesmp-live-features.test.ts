@@ -10,7 +10,7 @@ import { ForbiddenAccountError, installAccountLock, isForbiddenAccount, parseFor
 import { chatSafetyDenial, containsCoordinates, isAuthCommand, readableChatText } from './chat-safety.js'
 import { EventPusher, type FetchLike } from './event-push.js'
 import { GameEventNotifier, lowDurability } from './game-events.js'
-import { resolveStatusPort, startStatusServer } from './status-server.js'
+import { resolveStatusPort, startStatusServer, STATUS_KEY_HEADER } from './status-server.js'
 import { armorSafeNow, armorScore, planArmorUpgrades } from './armor-auto.js'
 import { evaluateQuickReflex, type QuickReflexState } from './reflexes.js'
 import { SelfDefenseTracker } from './self-defense.js'
@@ -359,11 +359,14 @@ test('status endpoint: loopback GET /status only, STATUS_PORT=0 turns it off', a
   const server = startStatusServer(free, () => ({
     connected: true, username: 'McaiBot', health: 20, food: 18, position: { x: 1, y: 64, z: 2 }, dimension: 'overworld', activity: 'idle',
     inventorySummary: [{ name: 'dirt', count: 3 }], nearbyPlayers: [], time: { epochMs: 1, timeOfDay: 1000, dayPhase: 'day' }
-  }))!
+  }), () => undefined, { statusKeys: () => ['k'.repeat(40)] })!
   await new Promise((resolve) => server.once('listening', resolve))
-  const body = await (await fetch(`http://127.0.0.1:${free}/status`)).json() as any
+  // Görev 31 (C6): the full body needs the event key; without it only the public fields.
+  const body = await (await fetch(`http://127.0.0.1:${free}/status`, { headers: { [STATUS_KEY_HEADER]: 'k'.repeat(40) } })).json() as any
   assert.equal(body.connected, true)
   assert.deepEqual(Object.keys(body).slice(0, 10), ['connected', 'username', 'health', 'food', 'position', 'dimension', 'activity', 'inventorySummary', 'nearbyPlayers', 'time'])
+  const open = await (await fetch(`http://127.0.0.1:${free}/status`)).json() as any
+  assert.deepEqual(Object.keys(open), ['connected', 'activity', 'time', 'limited'])
   assert.equal((await fetch(`http://127.0.0.1:${free}/status`, { method: 'POST' })).status, 404)
   assert.equal((await fetch(`http://127.0.0.1:${free}/other`)).status, 404)
   assert.equal((server.address() as any).address, '127.0.0.1')

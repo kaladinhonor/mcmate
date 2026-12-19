@@ -3,7 +3,7 @@
 // was hit by a player or a mob in the last ~30 s (or a defend/flee reflex is fighting) - the reflexes keep
 // running meanwhile - at most maxWait, close open windows, then quit. Used by the status endpoint
 // (POST /safe-quit, the supervisor's stop()) and, shorter, by the MCP's own shutdown (stdin closed,
-// SIGTERM). MCAI_GUVENLI_CIKIS=0: old immediate quit.
+// SIGTERM). MCMATE_SAFE_QUIT=0 (older name MCAI_GUVENLI_CIKIS): old immediate quit.
 // Pure: clock, sleep and the bot are injected (safe-quit.test.ts).
 
 export const SAFE_QUIT_DEFAULT_SEC = 60
@@ -62,18 +62,18 @@ export function clampWaitSec(value: unknown, fallback = SAFE_QUIT_DEFAULT_SEC): 
 }
 
 export function safeQuitOptions(env: NodeJS.ProcessEnv, maxWaitSec: number): SafeQuitOptions {
-  const tag = num(env.MCAI_SAVAS_ETIKETI_SN)
+  const tag = num(env.MCMATE_COMBAT_TAG_SEC ?? env.MCAI_SAVAS_ETIKETI_SN)
   return {
-    enabled: env.MCAI_GUVENLI_CIKIS !== '0',
+    enabled: (env.MCMATE_SAFE_QUIT ?? env.MCAI_GUVENLI_CIKIS) !== '0',
     maxWaitMs: Math.round(clampWaitSec(maxWaitSec) * 1000),
     combatTagMs: Math.round((tag !== undefined && tag >= 0 ? Math.min(tag, 120) : COMBAT_TAG_DEFAULT_SEC) * 1000),
     pollMs: 1000
   }
 }
 
-/** Shutdown-path gate length: MCAI_GUVENLI_CIKIS_KAPANIS_SN (default 20, 0 = off). */
+/** Shutdown-path gate length: MCMATE_SAFE_QUIT_CLOSE_SEC (older name MCAI_GUVENLI_CIKIS_KAPANIS_SN; default 20, 0 = off). */
 export function shutdownWaitSec(env: NodeJS.ProcessEnv): number {
-  return clampWaitSec(env.MCAI_GUVENLI_CIKIS_KAPANIS_SN, SAFE_QUIT_SHUTDOWN_DEFAULT_SEC)
+  return clampWaitSec(env.MCMATE_SAFE_QUIT_CLOSE_SEC ?? env.MCAI_GUVENLI_CIKIS_KAPANIS_SN, SAFE_QUIT_SHUTDOWN_DEFAULT_SEC)
 }
 
 /** Why the bot must not log out now; undefined = free to go. */

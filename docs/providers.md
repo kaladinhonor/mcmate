@@ -83,7 +83,7 @@ Some providers can also be used with your own chat subscription instead of an AP
 
 > This may violate the provider's terms of service. The risk is yours. Do not share the subscription or use it excessively.
 
-The login is turned on only after you type `I understand`. mcmate records `providers.<id>.subscriptionLogin: { "acceptedRisk": true, "acceptedAt": "<time>" }`. Tokens stay in a local file with owner-only permissions (plain text, not encrypted); they never appear in logs, and `mcmate doctor` only says whether one exists. For 24/7 or multi-user use, an API key is recommended. These presets are marked experimental.
+The login is turned on only after you type `I understand`. mcmate records `providers.<id>.subscriptionLogin: { "acceptedRisk": true, "acceptedAt": "<time>" }`. Tokens stay in a local file with owner-only permissions (plain text, not encrypted); mcmate does not write them to logs on purpose, but its log filters are pattern-based and not an absolute block (see [Limits of the protections](setup.md#limits-of-the-protections)), and `mcmate doctor` only says whether one exists. For 24/7 or multi-user use, an API key is recommended. These presets are marked experimental.
 
 | Preset | Login | Adapter |
 |---|---|---|
@@ -101,7 +101,7 @@ npx mcmate login --provider claude-subscription   # only checks that the Claude 
 
 If the login is not turned on yet, the command shows the warning first and asks for `I understand` (scripts can pass `--accept-risk "I understand"`). Nothing is sent to the provider before that. Signing in needs you at an interactive terminal; without one, only your consent is saved.
 
-Tokens are stored as plain text in `secrets/subscriptions.json` in the install folder (git-ignored, owner-only permissions; set `MCMATE_SECRETS_FILE` to use another path). Anyone who can read that file can use the logins. If the file is damaged, mcmate keeps it as `subscriptions.json.corrupt-<time>` and starts a new one, so you sign in again. Error messages carry only the HTTP status and a known error code, never a token or the provider's response text. Subscription calls report no price (`costSource: "unknown"`), so only the call limits apply.
+Tokens are stored as plain text in `secrets/subscriptions.json` in the install folder (git-ignored, owner-only permissions; set `MCMATE_SECRETS_FILE` to use another path). Anyone who can read that file can use the logins. If the file is damaged, mcmate keeps it as `subscriptions.json.corrupt-<time>` and starts a new one, so you sign in again. Error messages are built to carry only the HTTP status and a known error code, not a token or the provider's response text. Subscription calls report no price (`costSource: "unknown"`), so only the call limits apply.
 
 ### Sign in with ChatGPT
 

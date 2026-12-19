@@ -1,3 +1,4 @@
+// @ts-check
 // Türkçe metin normalizasyonu, uyandırma kelimesi algısı, Levenshtein tabanlı CER/WER.
 
 /** Türkçe küçük harf + noktalama temizliği. ı/i ayrımı korunur (gösterim için). */

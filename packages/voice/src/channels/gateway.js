@@ -91,6 +91,12 @@ export class ChannelGateway {
   /** Remembers where the answers for a request go. */
   remember(istekId, replyTo) {
     if (!istekId || !replyTo) return;
+    // Codex 8: ids of chat requests are kept longer than their reply targets (ids only), so that an answer whose
+    // target was dropped from `replies` is never mistaken for a notice and sent to the owner's channel.
+    this.chatIds ??= new Set();
+    this.chatIds.delete(istekId);
+    this.chatIds.add(istekId);
+    while (this.chatIds.size > 20000) this.chatIds.delete(this.chatIds.keys().next().value);
     this.replies.delete(istekId);
     this.replies.set(istekId, { replyTo, t: this.now() });
     while (this.replies.size > this.maxReplies) this.replies.delete(this.replies.keys().next().value);
@@ -111,6 +117,11 @@ export class ChannelGateway {
     return !!r && this.now() - r.t > this.replyTtlMs;
   }
 
+  /** Codex 8: was this istekId ever a chat request (its reply target may be gone)? */
+  wasChatRequest(istekId) {
+    return !!istekId && !!this.chatIds?.has(istekId);
+  }
+
   /** Task 20 C14: is replyTo a non-Discord chat target (running or not)? */
   isChatTarget(replyTo) {
     const p = parseReplyTo(replyTo);
@@ -123,6 +134,18 @@ export class ChannelGateway {
     const t = this.now();
     for (const r of this.replies.values()) if (r.replyTo === replyTo && t - r.t <= this.replyTtlMs) return true;
     return false;
+  }
+
+  /**
+   * Görev 37 B2: where a message that answers no chat request goes when Discord is off: the owner target of the first
+   * running adapter that has one (the web panel: "web:panel"). Telegram has none (it answers only a request's chat).
+   */
+  ownerTextTarget() {
+    for (const c of this.channels.values()) {
+      const t = c.adapter.ownerTarget;
+      if (c.running && typeof t === 'string' && this.routes(t)) return t;
+    }
+    return undefined;
   }
 
   /** Is this replyTo handled by a running chat adapter (not Discord)? */

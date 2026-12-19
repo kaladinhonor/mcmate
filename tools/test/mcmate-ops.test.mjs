@@ -8,7 +8,6 @@ import http from 'node:http'
 import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { COMMANDS, main, supervisorArgs } from '../cli.mjs'
 import { askAnswers, buildConfig } from '../mcmate/setup.mjs'
 import { makeRecord, readProcesses, recordProcess, stopOwned, verifyOwned } from '../mcmate/runtime.mjs'
@@ -18,8 +17,6 @@ import { createI18n } from '../i18n.mjs'
 import PL from '../platform.mjs'
 import { SUP_DIST, supBuilt } from './layout.mjs'
 
-const HERE = path.dirname(fileURLToPath(import.meta.url))
-const ROOT = path.resolve(HERE, '..', '..')
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'mcmate-ops-'))
 const SECRET_A = 'example-provider-value-9001'
 const SECRET_B = 'example-channel-value-9002'
@@ -315,7 +312,8 @@ test('logs: tail of the newest file, --file filter, --follow until aborted, --de
   fs.mkdirSync(dir, { recursive: true })
   const old = path.join(dir, 'old.log')
   fs.writeFileSync(old, 'old-1\nold-2\n')
-  const tenDays = (Date.now() - 10 * 86_400_000) / 1000
+  // Ten days before the harness clock (run() fixes now at 2026-12-16), not the real one: the real clock passed it.
+  const tenDays = (Date.parse('2026-12-16T10:00:00.000Z') - 10 * 86_400_000) / 1000
   fs.utimesSync(old, tenDays, tenDays)
   const file = path.join(dir, 'supervisor-2026-12-16.log')
   fs.writeFileSync(file, Array.from({ length: 100 }, (_, i) => `line ${i + 1}`).join('\n') + '\n')
@@ -434,6 +432,7 @@ test('setup (interactive): login plugin env name, owner permission typed, Micros
     'y', 'MY_PW', // login plugin + env name
     'mc.example.net', // permission confirmation
     'Mate', '', '', 'n', 'n', // bot name, owner, friend done, discord, voice
+    '', // idle play
   ]
   const shown = []
   const prompter = {

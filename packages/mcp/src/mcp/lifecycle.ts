@@ -6,6 +6,27 @@ import { startStatusServer, resolveStatusPort, type StatusBody, leftoverAction, 
 import { type SafeQuitResult, singleFlight, safeQuitOptions, runSafeQuit, clampWaitSec, shutdownWaitSec } from '../safe-quit.js'
 import type { McpContext } from './context.js'
 
+/**
+ * Görev 31 M2: what every stop path does first (supervisor POST /cancel, a friend's stop in plugin mode,
+ * cancel_action): stop the background job, then abort the AbortController of every skill still running in the
+ * foreground. Skills such as building.build_house only end their loop on signal.aborted; before Görev 31 the stop
+ * paths cancelled only the job and the current primitive, so a foreground build loop could go on placing blocks.
+ * The current primitive is cancelled by the caller afterwards (each path reports "not connected" its own way).
+ * Returns how many foreground skills were aborted.
+ */
+export async function stopJobAndSkills(ctx: Pick<McpContext, 'stopBackgroundJob' | 'activeMcpControllers'>, reason: string): Promise<number> {
+  // The job's state is set synchronously inside stopBackgroundJob, so its loop cannot start a new leg meanwhile.
+  const job = ctx.stopBackgroundJob(reason)
+  let aborted = 0
+  for (const controller of [...ctx.activeMcpControllers]) {
+    if (controller.signal.aborted) continue
+    controller.abort(new Error(`MCP_STOPPED: ${reason}`))
+    aborted++
+  }
+  await job
+  return aborted
+}
+
 export function createSafeQuitAndStatus(ctx: McpContext) {
   const safeQuit = singleFlight(async (maxWaitSec: number, origin: string): Promise<SafeQuitResult> => {
     if (ctx.safeQuitResult) return { ...ctx.safeQuitResult, bekledMs: 0 }
@@ -83,15 +104,15 @@ export function createSafeQuitAndStatus(ctx: McpContext) {
   }
   const statusServer = startStatusServer(resolveStatusPort(process.env.STATUS_PORT), statusBody, (message) => console.error(message), {
     // A02-9: model-free "stop" from the supervisor (keyed POST /cancel). Same as cancel_action;
-    // it only stops, never starts anything.
+    // it only stops, never starts anything. Görev 31 M2: the foreground skill is aborted too.
     cancel: async () => {
       const running = ctx.backgroundJob?.state === 'running' ? ctx.backgroundJob.id : null
-      await ctx.stopBackgroundJob('supervisor /cancel (friend said stop)')
+      const skills = await stopJobAndSkills(ctx, 'supervisor /cancel (friend said stop)')
       let action = 'cancelled'
       // Not connected: nothing moves, so there is nothing to stop (requireBot throws).
       try { await ctx.body.cancelCurrentAction('supervisor /cancel') } catch { action = 'not_connected' }
-      console.error(`[status] /cancel: job=${running ?? '-'} action=${action}`)
-      return { cancelledJob: running, action }
+      console.error(`[status] /cancel: job=${running ?? '-'} action=${action} skills=${skills}`)
+      return { cancelledJob: running, cancelledSkills: skills, action }
     },
     // Gorev 7 E1: the supervisor's stop() calls this before closing the MCP.
     safeQuit: async (input) => {
@@ -106,10 +127,10 @@ export function createShutdown(ctx: McpContext) {
   let shutdownPromise: Promise<void> | undefined
   const shutdown = (): Promise<void> => {
     shutdownPromise ??= (async () => {
-      // Gorev 7 E1: the same gate, shorter (MCAI_GUVENLI_CIKIS_KAPANIS_SN, default 20; 0 = off), before
+      // Gorev 7 E1: the same gate, shorter (MCMATE_SAFE_QUIT_CLOSE_SEC, default 20; 0 = off), before
       // anything stops. A client that kills the process sooner (SDK: ~2 s after stdin) still cuts it.
       const gateSec = shutdownWaitSec(process.env)
-      if (gateSec > 0 && process.env.MCAI_GUVENLI_CIKIS !== '0') {
+      if (gateSec > 0 && (process.env.MCMATE_SAFE_QUIT ?? process.env.MCAI_GUVENLI_CIKIS) !== '0') {
         try { await ctx.safeQuit(gateSec, 'shutdown') } catch { /* the plain shutdown below still runs */ }
       }
       ctx.stopping = true

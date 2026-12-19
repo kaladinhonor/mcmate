@@ -1,24 +1,117 @@
 name: Release
 on:
   push: { tags: ['v*.*.*'] }
-permissions: { contents: write }
+permissions:
+  contents: write   # GitHub release
+  id-token: write   # npm provenance (OIDC)
 jobs:
   release:
     runs-on: ubuntu-latest
+    env:
+      # Optional NPM_TOKEN: without it the npm publish step is skipped. Only true/false is kept here (an `if:` cannot
+      # read secrets); the value itself reaches the publish step alone, not npm ci, the build, the tests or the smoke install.
+      HAS_NPM_TOKEN: ${{ secrets.NPM_TOKEN != '' }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
-        with: { node-version: 26, cache: npm }
+        with: { node-version: 26, cache: npm, registry-url: 'https://registry.npmjs.org' }
       - run: node tools/leak-gate.mjs --root .
       - run: node tools/docs-i18n-check.mjs --root . --strict   # outdated translations block a release
       - run: node tools/ref-gate.mjs --root .                    # every referenced file exists
       - name: Release notes from CHANGELOG (fails on leftover [Unreleased] entries or a heading without a date)
         run: node tools/changelog-section.mjs "${GITHUB_REF_NAME#v}" --require-released > release-notes.md
+      - name: Tag matches the package version
+        run: node -e "const v=require('./package.json').version; if (v !== process.argv[1]) { console.error('package.json version ' + v + ' does not match tag ' + process.argv[1]); process.exit(1) }" "${GITHUB_REF_NAME#v}"
       - run: npm run vendor:stack && npm ci --include=dev && npm run build && npm test
         env:
           MCMATE_TEST_REQUIRE_BUILD: '1'   # same as CI: a missing build fails the tests instead of skipping them
       - name: Third-party license list (fails on unknown licenses)
         run: node tools/npm-licenses.mjs package-lock.json > npm-licenses.md
-      - name: Create GitHub release
-        env: { GH_TOKEN: '${{ github.token }}' }
-        run: gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file release-notes.md npm-licenses.md
+      - name: npm package (bundled protocol stack, content checks, leak gate)
+        run: node scripts/npm-pack.mjs
+      - name: npm package smoke test (global install into a temporary prefix)
+        run: node scripts/package-smoke.mjs ".cache/npm-pack/mcmate-${GITHUB_REF_NAME#v}.tgz"
+      - name: Archive identity (sha256 of the tested tarball, computed once)
+        id: archive
+        run: |
+          set -euo pipefail
+          V="${GITHUB_REF_NAME#v}"
+          cd .cache/npm-pack
+          sha256sum "mcmate-$V.tgz" > "mcmate-$V.tgz.sha256"
+          SUM="$(cut -d' ' -f1 "mcmate-$V.tgz.sha256")"
+          echo "sha256=$SUM" >> "$GITHUB_OUTPUT"
+      # npm first: if it fails, no GitHub release is left half done. A re-run on the same tag finds the version already
+      # on npm: it does not publish again, it downloads the published tarball and uses that one for the GitHub release
+      # (the archive that was tested and published keeps its identity; a rebuilt tarball is never attached instead).
+      - name: Publish to npm (provenance)
+        id: npm
+        if: env.HAS_NPM_TOKEN == 'true'
+        env: { NODE_AUTH_TOKEN: '${{ secrets.NPM_TOKEN }}' }
+        run: |
+          set -euo pipefail
+          V="${GITHUB_REF_NAME#v}"
+          (cd .cache/npm-pack && sha256sum -c "mcmate-$V.tgz.sha256")
+          if npm view "mcmate@$V" version > /dev/null 2>&1; then
+            mkdir -p .cache/npm-published
+            npm pack "mcmate@$V" --pack-destination .cache/npm-published > /dev/null
+            (cd .cache/npm-published && sha256sum "mcmate-$V.tgz" > "mcmate-$V.tgz.sha256")
+            echo "::notice title=npm already published::mcmate@$V is already on npm; nothing was published again. The GitHub release uses the published tarball."
+            echo "status=already-published" >> "$GITHUB_OUTPUT"
+            echo "dir=.cache/npm-published" >> "$GITHUB_OUTPUT"
+          else
+            npm publish ".cache/npm-pack/mcmate-${GITHUB_REF_NAME#v}.tgz" --provenance --access public
+            echo "status=published" >> "$GITHUB_OUTPUT"
+            echo "dir=.cache/npm-pack" >> "$GITHUB_OUTPUT"
+          fi
+      - name: npm publish skipped (no NPM_TOKEN secret)
+        if: env.HAS_NPM_TOKEN != 'true'
+        run: echo "::notice title=npm publish skipped::NPM_TOKEN is not set, so the npm package was not published. Add the secret and publish the tarball attached to the release."
+      # Create the release, or update the one a previous run left (same tag): never a second release. An existing
+      # release whose tarball checksum differs from this archive is not overwritten: the run fails and says so.
+      - name: Create or update GitHub release
+        id: ghrelease
+        env:
+          GH_TOKEN: '${{ github.token }}'
+          ARCHIVE_DIR: '${{ steps.npm.outputs.dir }}'
+        run: |
+          set -euo pipefail
+          V="${GITHUB_REF_NAME#v}"
+          DIR="${ARCHIVE_DIR:-.cache/npm-pack}"
+          (cd "$DIR" && sha256sum -c "mcmate-$V.tgz.sha256")
+          SUM="$(cut -d' ' -f1 "$DIR/mcmate-$V.tgz.sha256")"
+          printf '\n\nnpm package `mcmate-%s.tgz` sha256: `%s`\n' "$V" "$SUM" >> release-notes.md
+          ASSETS=(npm-licenses.md "$DIR/mcmate-$V.tgz" "$DIR/mcmate-$V.tgz.sha256")
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            OLD="$(gh release download "$GITHUB_REF_NAME" --pattern "mcmate-$V.tgz.sha256" --output - 2>/dev/null | cut -d' ' -f1 || true)"
+            if [ -n "$OLD" ] && [ "$OLD" != "$SUM" ]; then
+              echo "::error title=Release archive differs::release $GITHUB_REF_NAME already has mcmate-$V.tgz with sha256 $OLD, this run has $SUM. Not overwritten."
+              exit 1
+            fi
+            gh release edit "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file release-notes.md
+            gh release upload "$GITHUB_REF_NAME" "${ASSETS[@]}" --clobber
+            echo "status=updated" >> "$GITHUB_OUTPUT"
+          else
+            gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file release-notes.md "${ASSETS[@]}"
+            echo "status=created" >> "$GITHUB_OUTPUT"
+          fi
+          echo "sha256=$SUM" >> "$GITHUB_OUTPUT"
+      - name: Job summary (npm and GitHub reported separately)
+        if: always()
+        env:
+          NPM_OUTCOME: ${{ steps.npm.outcome }}
+          NPM_STATUS: ${{ steps.npm.outputs.status }}
+          GH_OUTCOME: ${{ steps.ghrelease.outcome }}
+          GH_STATUS: ${{ steps.ghrelease.outputs.status }}
+          ARCHIVE_SHA256: ${{ steps.archive.outputs.sha256 }}
+          RELEASED_SHA256: ${{ steps.ghrelease.outputs.sha256 }}
+        run: |
+          {
+            echo "## Release $GITHUB_REF_NAME"
+            echo "- tested archive sha256: ${ARCHIVE_SHA256:-not computed}"
+            if [ -n "$RELEASED_SHA256" ] && [ "$RELEASED_SHA256" != "$ARCHIVE_SHA256" ]; then echo "- release archive sha256: $RELEASED_SHA256 (the tarball already on npm)"; fi
+            if [ "$HAS_NPM_TOKEN" != 'true' ]; then echo "- npm: skipped (NPM_TOKEN is not set)"
+            elif [ "$NPM_OUTCOME" = 'success' ]; then echo "- npm: $NPM_STATUS"
+            else echo "- npm: ${NPM_OUTCOME:-not run}"; fi
+            if [ "$GH_OUTCOME" = 'success' ]; then echo "- GitHub release: $GH_STATUS"
+            else echo "- GitHub release: ${GH_OUTCOME:-not run}"; fi
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -47,11 +47,11 @@ test('status endpoint: POST /cancel needs JSON, the key and a local Host; calls 
   const server = startStatusServer(port, body, () => undefined, { cancel: () => { cancels++; return { cancelled: true } }, cancelKey: 'k123' })!
   await new Promise((resolve) => server.once('listening', resolve))
   const J = { 'content-type': 'application/json' }
-  assert.equal((await req(port, { method: 'POST', path: '/cancel', headers: { 'content-type': 'text/plain', 'x-mcai-iptal': 'k123' }, body: '{}' })).status, 415)
-  assert.equal((await req(port, { method: 'POST', path: '/cancel', headers: { ...J, 'x-mcai-iptal': 'wrong' }, body: '{}' })).status, 403)
-  assert.equal((await req(port, { method: 'POST', path: '/cancel', headers: { ...J, 'x-mcai-iptal': 'k123', origin: 'http://evil.example' }, body: '{}' })).status, 403)
+  assert.equal((await req(port, { method: 'POST', path: '/cancel', headers: { 'content-type': 'text/plain', 'x-mcmate-cancel-key': 'k123' }, body: '{}' })).status, 415)
+  assert.equal((await req(port, { method: 'POST', path: '/cancel', headers: { ...J, 'x-mcmate-cancel-key': 'wrong' }, body: '{}' })).status, 403)
+  assert.equal((await req(port, { method: 'POST', path: '/cancel', headers: { ...J, 'x-mcmate-cancel-key': 'k123', origin: 'http://evil.example' }, body: '{}' })).status, 403)
   assert.equal(cancels, 0)
-  const ok = await fetch(`http://127.0.0.1:${port}/cancel`, { method: 'POST', headers: { ...J, 'x-mcai-iptal': 'k123' }, body: '{}' })
+  const ok = await fetch(`http://127.0.0.1:${port}/cancel`, { method: 'POST', headers: { ...J, 'x-mcmate-cancel-key': 'k123' }, body: '{}' })
   assert.equal(ok.status, 200)
   assert.deepEqual(await ok.json(), { ok: true, result: { cancelled: true } })
   assert.equal(cancels, 1)
@@ -74,7 +74,7 @@ test('A46(3): an oversized /safe-quit body is answered with 413 at once, without
   await new Promise((resolve) => server.once('listening', resolve))
   try {
     const status = await new Promise<number>((resolve) => {
-      const r = httpRequest({ host: '127.0.0.1', port, method: 'POST', path: '/safe-quit', headers: { 'content-type': 'application/json', 'x-mcai-iptal': 'k'.repeat(32), 'transfer-encoding': 'chunked' } }, (res) => { res.resume(); resolve(res.statusCode ?? 0) })
+      const r = httpRequest({ host: '127.0.0.1', port, method: 'POST', path: '/safe-quit', headers: { 'content-type': 'application/json', 'x-mcmate-cancel-key': 'k'.repeat(32), 'transfer-encoding': 'chunked' } }, (res) => { res.resume(); resolve(res.statusCode ?? 0) })
       r.on('error', () => resolve(-1))
       // 8 KiB now, never finished: the old code waited for the end of the body.
       r.write('x'.repeat(8192))

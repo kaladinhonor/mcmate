@@ -5,7 +5,9 @@
 //  - The SDK-free player loop (OpenAiAgentSession + McpPool, former startAgent()) was removed in G22; history: tag gorev22-oncesi.
 // The key is read from process.env[apiKeyEnv] per request and never stored or logged (http.ts).
 import type { ModelInfo } from '../model-info.js'
+import { randomUUID } from 'node:crypto'
 import { defineProvider } from '../registry.js'
+import { sessionHeaderFor } from './http.js'
 import {
   ProviderError,
   resolveCost,
@@ -69,6 +71,8 @@ export interface OpenAiCompatibleOptions {
   adapterId?: string
   /** Capability overrides. */
   capabilities?: Partial<ProviderCapabilities>
+  /** Header carrying the conversation id; default: CommandCode-Session-Id for the Command Code host, else none. */
+  sessionHeader?: string
 }
 
 const REASONING_EFFORT: Record<Effort, string> = { low: 'low', medium: 'medium', high: 'high', xhigh: 'high', max: 'high' }
@@ -78,6 +82,8 @@ export class OpenAiCompatibleProvider implements ModelProvider {
   readonly kind: ProviderKind
   readonly capabilities: ProviderCapabilities
   readonly baseUrl: string
+  /** Header carrying the conversation id (Command Code Provider API), or undefined. */
+  readonly sessionHeader: string | undefined
   private readonly client: ChatTransport
   private readonly profile: SchemaProfile
 
@@ -87,6 +93,7 @@ export class OpenAiCompatibleProvider implements ModelProvider {
     const base = o.baseUrl ?? DEFAULT_BASE_URLS[o.kind] ?? (o.transport ? '' : undefined)
     if (base === undefined) throw new ProviderError('other', `openai-compatible provider '${o.id ?? o.kind}': baseUrl is required for kind '${o.kind}'`)
     this.baseUrl = base
+    this.sessionHeader = o.sessionHeader ?? (o.transport ? undefined : sessionHeaderFor(base))
     this.profile = o.schemaDialect ?? schemaProfileFor(o.kind)
     this.capabilities = { webSearch: false, promptCache: o.kind === 'openai' || o.kind === 'openrouter' || o.kind === 'gemini', streamingInputPriority: true, subscriptionQuota: false, ...o.capabilities }
     this.client = o.transport ?? new ChatClient({
@@ -99,6 +106,11 @@ export class OpenAiCompatibleProvider implements ModelProvider {
       random: o.random,
       extraHeaders: o.extraHeaders,
     })
+  }
+
+  /** Session header for one conversation (`id`, or a new UUID); undefined when this provider needs none. */
+  sessionHeaders(id?: string): Record<string, string> | undefined {
+    return this.sessionHeader ? { [this.sessionHeader]: id ?? randomUUID() } : undefined
   }
 
   /** Chat Completions transport (Anthropic gateway: one upstream call per translated Messages request). */
@@ -160,7 +172,7 @@ export class OpenAiCompatibleProvider implements ModelProvider {
     let system = req.system
     if (req.jsonSchema && !this.supportsJsonSchema(req.model)) system = `${system}\n\nRespond with JSON only, matching this JSON Schema:\n${JSON.stringify(req.jsonSchema)}`
     const messages: ChatMessage[] = [...(system ? [{ role: 'system' as const, content: system }] : []), { role: 'user', content: req.prompt }]
-    const resp = await this.client.post(this.buildBody(req.model, messages, { effort: req.effort, jsonSchema: req.jsonSchema }), req.signal, onRetry)
+    const resp = await this.client.post(this.buildBody(req.model, messages, { effort: req.effort, jsonSchema: req.jsonSchema }), req.signal, onRetry, this.sessionHeaders())
     const msg = resp.choices?.[0]?.message as { content?: unknown } | undefined
     if (!msg) throw new ProviderError('other', 'response has no choices')
     const c = msg.content

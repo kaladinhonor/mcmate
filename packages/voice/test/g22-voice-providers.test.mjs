@@ -232,7 +232,7 @@ test('G22 C anahtar yok → açık hata (sessiz düşüş yok): cloud-paid, clou
   let cagri = 0;
   const fetchFn = async () => { cagri++; throw new Error('çağrılmamalı'); };
   // cloud-paid, anahtar yok
-  let { s, yerel, uyarilar } = kur({ ayar: { voice: { provider: 'cloud-paid' } }, env: {}, fetchFn });
+  let { s, uyarilar } = kur({ ayar: { voice: { provider: 'cloud-paid' } }, env: {}, fetchFn });
   assert.match(s.saglik().error, /ELEVENLABS_API_KEY yok/);
   assert.match(uyarilar[0], /ELEVENLABS_API_KEY/);
   assert.equal(s.id, 'local');

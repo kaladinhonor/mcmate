@@ -1,6 +1,7 @@
 // Fishing, sleep, vehicles, taming and elytra primitives.
 // Split out of mineflayer-body.ts (Gorev 16 B); MineflayerBody keeps thin forwarding methods.
 import type { Bot } from 'mineflayer'
+import type { MfBot, MfEntity } from './mf-types.js'
 import { Vec3 as McVec3 } from 'vec3'
 import type { PrimitiveAction, SkillResult } from '../contracts.js'
 import type { MineflayerBody } from '../mineflayer-body.js'
@@ -23,7 +24,7 @@ export async function runWorldPrimitive(body: MineflayerBody, bot: Bot, action: 
         // happened to face landed on the shore and waited for minutes
         // without a bite (no fishing call ever caught anything live).
         const waterId = bot.registry.blocksByName.water?.id
-        const canSee = (bot as any).canSeeBlock?.bind(bot)
+        const canSee = bot.canSeeBlock?.bind(bot)
         const pickWater = () => {
           const eye = bot.entity.position.offset(0, bot.entity.height ?? 1.62, 0)
           return (waterId === undefined ? [] : bot.findBlocks({ matching: waterId, maxDistance: 12, count: 200 }))
@@ -37,22 +38,22 @@ export async function runWorldPrimitive(body: MineflayerBody, bot: Bot, action: 
         // Fishing is done from dry land. The bot, told "no water in reach" on a shore, swam
         // out to sea and cast straight up from under the surface; now the skill walks to
         // a shore spot by itself when it is in water or sees no water to cast into.
-        const inWater = Boolean((bot.entity as any).isInWater)
+        const inWater = Boolean((bot.entity as MfEntity).isInWater)
         let target = inWater ? undefined : pickWater()
         let walkedTo: McVec3 | undefined
         if (!target) {
           const spot = body.findFishingSpot(bot)
           if (spot) {
             // The pathfinder plans poorly from under water: swim straight at the shore first.
-            for (let i = 0; i < 8 && (bot.entity as any).isInWater && !signal.aborted; i++) await body.swimOut(bot, spot.offset(0.5, 0, 0.5), signal)
+            for (let i = 0; i < 8 && (bot.entity as MfEntity).isInWater && !signal.aborted; i++) await body.swimOut(bot, spot.offset(0.5, 0, 0.5), signal)
             bot.pathfinder.setMovements(body.nonDestructiveMovements(bot))
             try { await body.pathfinderGoto(bot, new goals.GoalBlock(spot.x, spot.y, spot.z), signal, 20_000, 'fishing_spot') } catch (error) { if (signal.aborted || body.isAbortError(error)) throw error }
             walkedTo = spot
-            if (!(bot.entity as any).isInWater) target = pickWater()
+            if (!(bot.entity as MfEntity).isInWater) target = pickWater()
           }
         }
         if (!target) {
-          if ((bot.entity as any).isInWater) return body.fail(startedAt, 'IN_WATER', `You are in the water; fishing needs dry land at a shore. ${walkedTo ? `Could not reach the shore spot at ${walkedTo.x},${walkedTo.y},${walkedTo.z}` : 'No shore spot found within 40 blocks'}: navigation.travel to land first.`, true)
+          if ((bot.entity as MfEntity).isInWater) return body.fail(startedAt, 'IN_WATER', `You are in the water; fishing needs dry land at a shore. ${walkedTo ? `Could not reach the shore spot at ${walkedTo.x},${walkedTo.y},${walkedTo.z}` : 'No shore spot found within 40 blocks'}: navigation.travel to land first.`, true)
           return body.fail(startedAt, 'NO_WATER_IN_REACH', walkedTo ? `Walked toward a shore spot at ${walkedTo.x},${walkedTo.y},${walkedTo.z} but still see no open water 3-12 blocks away; try another stretch of shore` : 'No water surface with a dry shore spot within 40 blocks: go to a lake, river or coast (walk, do not swim out) and call utility.fish again', true)
         }
         if (bot.heldItem?.name !== 'fishing_rod') await bot.equip(rod, 'hand')
@@ -155,7 +156,7 @@ export async function runWorldPrimitive(body: MineflayerBody, bot: Bot, action: 
       if (!bed || !bot.isABed(bed)) return body.fail(startedAt, 'NO_BED', 'Target is not a bed', true)
       if (body.perceptionMode === 'human_equivalent') {
         await body.approachBlockView(bot, bed, signal)
-        if (!body.blockVisible(bot, bed as any, v(bot.entity.position))) return body.fail(startedAt, 'TARGET_NOT_VISIBLE', 'Bed is not visible', true)
+        if (!body.blockVisible(bot, bed, v(bot.entity.position))) return body.fail(startedAt, 'TARGET_NOT_VISIBLE', 'Bed is not visible', true)
         if (bot.entity.position.distanceTo(bed.position.offset(0.5, 0.5, 0.5)) > 6) return body.fail(startedAt, 'OUT_OF_RANGE', 'Bed is out of interaction range', true)
       }
       // The server refuses in the action bar; without it the only error was
@@ -200,7 +201,7 @@ export async function runWorldPrimitive(body: MineflayerBody, bot: Bot, action: 
     case 'mount': {
       const entity = bot.entities[action.entityId]
       if (!entity) return body.fail(startedAt, 'MISSING_ENTITY', `Entity ${action.entityId} is not tracked`, true)
-      if ((bot as any).vehicle?.id === entity.id) break
+      if ((bot as MfBot).vehicle?.id === entity.id) break
       const eye = bot.entity.position.offset(0, 1.62, 0)
       const reach = eye.distanceTo(entity.position.offset(0, (entity.height ?? 0.5) / 2, 0))
       if (reach > 3.8) return body.fail(startedAt, 'OUT_OF_RANGE', `${entity.name ?? 'vehicle'} is ${reach.toFixed(1)} blocks away; move within 3 blocks first`, true, { distance: reach })
@@ -209,15 +210,15 @@ export async function runWorldPrimitive(body: MineflayerBody, bot: Bot, action: 
       // The server confirms with a set_passengers packet; a returned
       // mount() call proves nothing.
       const mountDeadline = Date.now() + 2_000
-      while ((bot as any).vehicle?.id !== entity.id && Date.now() < mountDeadline) {
+      while ((bot as MfBot).vehicle?.id !== entity.id && Date.now() < mountDeadline) {
         body.throwIfAborted(signal)
         await new Promise((resolve) => setTimeout(resolve, 50))
       }
-      if ((bot as any).vehicle?.id !== entity.id) return body.fail(startedAt, 'MOUNT_NOT_CONFIRMED', `Server did not seat the player on ${entity.name ?? 'the vehicle'}`, true, { distance: reach })
+      if ((bot as MfBot).vehicle?.id !== entity.id) return body.fail(startedAt, 'MOUNT_NOT_CONFIRMED', `Server did not seat the player on ${entity.name ?? 'the vehicle'}`, true, { distance: reach })
       break
     }
     case 'dismount': {
-      if (!(bot as any).vehicle) return body.fail(startedAt, 'NOT_MOUNTED', 'Not riding anything', false)
+      if (!(bot as MfBot).vehicle) return body.fail(startedAt, 'NOT_MOUNTED', 'Not riding anything', false)
       if (bot.supportFeature('newPlayerInputPacket')) {
         // Since 1.21.2 a rider leaves with the sneak input; mineflayer
         // still sends jump, which a boat or minecart ignores.
@@ -228,8 +229,8 @@ export async function runWorldPrimitive(body: MineflayerBody, bot: Bot, action: 
         bot.dismount()
       }
       const dismountDeadline = Date.now() + 2_000
-      while ((bot as any).vehicle && Date.now() < dismountDeadline) await new Promise((resolve) => setTimeout(resolve, 50))
-      if ((bot as any).vehicle) return body.fail(startedAt, 'DISMOUNT_NOT_CONFIRMED', 'Still riding after dismount', true)
+      while ((bot as MfBot).vehicle && Date.now() < dismountDeadline) await new Promise((resolve) => setTimeout(resolve, 50))
+      if ((bot as MfBot).vehicle) return body.fail(startedAt, 'DISMOUNT_NOT_CONFIRMED', 'Still riding after dismount', true)
       break
     }
     case 'move_vehicle': {
@@ -239,7 +240,7 @@ export async function runWorldPrimitive(body: MineflayerBody, bot: Bot, action: 
       break
     }
     case 'drive_vehicle_to': {
-      const vehicle = (bot as any).vehicle
+      const vehicle = (bot as MfBot).vehicle
       if (!vehicle) return body.fail(startedAt, 'NOT_MOUNTED', 'Bot is not riding a vehicle', true)
       const tolerance = action.tolerance ?? 2
       const timeoutAt = Date.now() + (action.timeoutMs ?? 30_000)
@@ -283,7 +284,7 @@ export async function runWorldPrimitive(body: MineflayerBody, bot: Bot, action: 
           body.throwIfAborted(signal)
           // The rider's own position is not updated from the vehicle's
           // movement packets; the vehicle's is.
-          const p = ((bot as any).vehicle ?? bot.entity).position
+          const p = ((bot as MfBot).vehicle ?? bot.entity).position
           const dx = action.position.x - p.x
           const dz = action.position.z - p.z
           const planar = Math.hypot(dx, dz)
@@ -291,14 +292,14 @@ export async function runWorldPrimitive(body: MineflayerBody, bot: Bot, action: 
           // mineflayer's physics sends no rotation while riding, and the
           // server pushes a minecart along the rider's facing: send it.
           const yawDeg = (Math.atan2(-dx, dz) * 180) / Math.PI
-          ;(bot as any)._client.write('look', { yaw: yawDeg, pitch: 0, flags: { onGround: false, hasHorizontalCollision: false } })
+          ;bot._client.write('look', { yaw: yawDeg, pitch: 0, flags: { onGround: false, hasHorizontalCollision: false } })
           bot.moveVehicle(0, 1)
           await body.abortableSleep(150, signal)
         }
       } finally {
         bot.moveVehicle(0, 0)
       }
-      const riding = ((bot as any).vehicle ?? bot.entity).position
+      const riding = ((bot as MfBot).vehicle ?? bot.entity).position
       const remaining = Math.hypot(action.position.x - riding.x, action.position.z - riding.z)
       if (remaining > tolerance) return body.fail(startedAt, 'VEHICLE_ROUTE_TIMEOUT', `Vehicle remained ${remaining.toFixed(1)} blocks from target`, true)
       break

@@ -116,7 +116,7 @@ test('S1: ayni_hata (iki başarısız iş, aynı kod) → danışma → [danış
   assert.equal(ds[0].usd, 0.015)
 })
 
-test('S1: MCMATE_ADVISOR=0 → çağrı yok, danisma_atla neden:kapali (olsaydi); danisman_iste aracı yok; çağırıcısız Supervisor da kapalı', async () => {
+test('S1: MCMATE_ADVISOR=0 → çağrı yok, danisma_atla neden:kapali (olsaydi); ask_advisor aracı yok; çağırıcısız Supervisor da kapalı', async () => {
   const eski = process.env.MCMATE_ADVISOR
   process.env.MCMATE_ADVISOR = '0'
   const dir = tmp('mcai-s1-b-')
@@ -129,8 +129,8 @@ test('S1: MCMATE_ADVISOR=0 → çağrı yok, danisma_atla neden:kapali (olsaydi)
     else process.env.MCMATE_ADVISOR = eski
   }
   assert.equal(s.danisman.acik, false)
-  // Görev 8: sema_bilgi/sema_insa danışmandan bağımsız hep var; danisman_iste yok.
-  assert.deepEqual(s.ekBotAraclari().map((t) => t.name), ['sema_bilgi', 'sema_insa', 'sema_iptal'])
+  // Görev 8: schematic_info/schematic_build danışmandan bağımsız hep var; ask_advisor yok.
+  assert.deepEqual(s.ekBotAraclari().map((t) => t.name), ['schematic_info', 'schematic_build', 'schematic_cancel'])
   s.pushEvent(isOlayi('j1'))
   s.pushEvent(isOlayi('j2'))
   await new Promise((r) => setTimeout(r, 30))
@@ -147,7 +147,7 @@ test('S1: MCMATE_ADVISOR=0 → çağrı yok, danisma_atla neden:kapali (olsaydi)
   const dir2 = tmp('mcai-s1-b2-')
   const s2 = sup({ logDir: dir2 })
   assert.equal(s2.danisman.acik, false)
-  assert.deepEqual(s2.ekBotAraclari().map((t) => t.name), ['sema_bilgi', 'sema_insa', 'sema_iptal'])
+  assert.deepEqual(s2.ekBotAraclari().map((t) => t.name), ['schematic_info', 'schematic_build', 'schematic_cancel'])
   s2.pushEvent(isOlayi('k1'))
   s2.pushEvent(isOlayi('k2'))
   await s2.stop()
@@ -156,22 +156,22 @@ test('S1: MCMATE_ADVISOR=0 → çağrı yok, danisma_atla neden:kapali (olsaydi)
   assert.equal(a2[0].neden, 'kapali')
 })
 
-test('S1: danisman_iste aracı yalnız danışman açıkken; bot sunucusuna ekAraclar ile eklenir', async () => {
+test('S1: ask_advisor aracı yalnız danışman açıkken; bot sunucusuna ekAraclar ile eklenir', async () => {
   const s = sup({ cagirici: sahteCagirici().f })
   const ek = s.ekBotAraclari()
-  // Görev 8: danisman_iste + sema_bilgi/sema_insa
-  assert.deepEqual(ek.map((t) => t.name), ['danisman_iste', 'sema_bilgi', 'sema_insa', 'sema_iptal'])
+  // Görev 8: ask_advisor + schematic_info/schematic_build
+  assert.deepEqual(ek.map((t) => t.name), ['ask_advisor', 'schematic_info', 'schematic_build', 'schematic_cancel'])
   const srv = createBotServer({ say: { url: 'http://127.0.0.1:9', timeoutMs: 100 }, notes: { root: tmp('mcai-s1-n-'), maxBytes: 1000 }, ekAraclar: ek })
   const kayitli = Object.keys(((srv.instance as any)._registeredTools ?? {}) as Record<string, unknown>)
   if (kayitli.length) {
-    assert.ok(kayitli.includes('danisman_iste'))
+    assert.ok(kayitli.includes('ask_advisor'))
     assert.ok(kayitli.includes('say'))
   }
   const srv0 = createBotServer({ say: { url: 'http://127.0.0.1:9', timeoutMs: 100 }, notes: { root: tmp('mcai-s1-n-'), maxBytes: 1000 } })
   const kayitli0 = Object.keys(((srv0.instance as any)._registeredTools ?? {}) as Record<string, unknown>)
-  if (kayitli0.length) assert.equal(kayitli0.includes('danisman_iste'), false)
+  if (kayitli0.length) assert.equal(kayitli0.includes('ask_advisor'), false)
   // Araç işleyicisi bütçeden geçer ve metin döner.
-  const r = await ek[0]!.handler({ neden: 'ne yapacağımı bilemiyorum' }, {})
+  const r = await ek[0]!.handler({ reason: 'ne yapacağımı bilemiyorum' }, {})
   assert.match((r.content[0] as any).text, /Danışman çağrıldı/)
   await s.stop()
 })
@@ -337,7 +337,7 @@ test('C riski 2: insan isteğinden 10 dk sonra başlatılan iş insan işi sayı
 })
 
 for (const eskiMod of [false, true])
-  test(`C riski 4: modelsiz dur aynı kişinin kuyruktaki eski isteklerini düşürür${eskiMod ? ' (MCMATE_STOP_QUEUE=0: düşürmez)' : ''}`, async () => {
+  test(`C riski 4: modelsiz dur aynı kişinin kuyruktaki eski isteklerini düşürür${eskiMod ? ' (Görev 31: MCMATE_STOP_QUEUE=0 tanımlı olsa da düşürür)' : ''}`, async () => {
     const eski = process.env.MCMATE_STOP_QUEUE
     if (eskiMod) process.env.MCMATE_STOP_QUEUE = '0'
     try {
@@ -354,20 +354,16 @@ for (const eskiMod of [false, true])
       assert.equal(r.modelsizDur, true)
       await s.sonModelsizDur
       const metinler = kuyruk(s).map((e) => e.text)
-      if (eskiMod) {
-        assert.ok(metinler.includes('odun getir'))
-        assert.ok(metinler.includes('sonra taş da getir'))
-      } else {
-        assert.equal(metinler.includes('odun getir'), false)
-        assert.equal(metinler.includes('sonra taş da getir'), false)
-      }
+      // Görev 31: the old switch is ignored, so both rounds drop the older requests.
+      assert.equal(metinler.includes('odun getir'), false)
+      assert.equal(metinler.includes('sonra taş da getir'), false)
       assert.ok(metinler.includes('bana elma ver'), 'başkasının isteği kalır')
       assert.ok(kuyruk(s).some((e) => e.kind === 'job_done'), 'iş olayı kalır')
       assert.ok(kuyruk(s).some((e) => e.text === 'botley dur' && e.shouldQuery === false), 'dur bağlamı eklenir')
       await s.stop()
       const L = satirlar(dir).filter((o) => o.t === 'dur_kuyruk_temizle')
-      assert.equal(L.length, eskiMod ? 0 : 1)
-      if (!eskiMod) assert.equal(L[0].dusen.length, 2)
+      assert.equal(L.length, 1)
+      assert.equal(L[0].dusen.length, 2)
     } finally {
       if (eski === undefined) delete process.env.MCMATE_STOP_QUEUE
       else process.env.MCMATE_STOP_QUEUE = eski

@@ -21,9 +21,9 @@ const deger = (f) => { const i = argv.indexOf(f); return i >= 0 ? argv[i + 1] : 
 const PROFIL = deger('--profil') || 'gercek';
 const GERCEK = PROFIL === 'gercek';
 const SUP_LOG = deger('--sup-log') || process.env.MCMATE_SUPERVISOR_LOG || process.env.MCAI_SUP_LOG || Y.SUP_LOG;
-// Task 26 (class 2): the MCP log folder follows the MCP server's own rule (MCAI_LOG_DIR, else <mcp package>/../loglar/mcp),
-// so the open-source layout (packages/mcp) resolves too.
-const mcpLogEnv = (process.env.MCAI_LOG_DIR || '').trim();
+// Task 26 (class 2): the MCP log folder follows the MCP server's own rule (MCMATE_LOG_DIR, older name MCAI_LOG_DIR, else
+// <mcp package>/../loglar/mcp), so the open-source layout (packages/mcp) resolves too.
+const mcpLogEnv = (process.env.MCMATE_LOG_DIR ?? process.env.MCAI_LOG_DIR ?? '').trim();
 const MCP_LOG = deger('--mcp-log') || (mcpLogEnv && !['0', 'off', 'false', 'no'].includes(mcpLogEnv.toLowerCase()) ? path.resolve(mcpLogEnv) : Y.MCP_LOG);
 
 function oyunAdi() {

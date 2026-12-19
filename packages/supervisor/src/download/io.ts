@@ -10,7 +10,7 @@ import { Inflate, type AsyncFlateStreamHandler, type FlateError, type UnzipDecod
 import { type IndirAyar, INDIR_VARSAYILAN, type Cozumleyici, AD_EN_COK, ZIP_EN_DERIN, gizliBilgiVar, ozelAdresMi, dosyaAdiTemizle, klasorAdiTemizle, guvenliYol } from './checks.js'
 
 export function birlestir(parcalar: Uint8Array[]): Uint8Array {
-  if (parcalar.length === 1) return parcalar[0]
+  if (parcalar.length === 1) return parcalar[0]!
   return Buffer.concat(parcalar)
 }
 
@@ -53,7 +53,7 @@ export function guvenliFetch(lookup: Cozumleyici): typeof fetch {
           let uygun = liste.filter((a) => !aile || a.family === aile)
           if (!uygun.length) uygun = liste
           if (secenek?.all) cb(null, uygun.map((a) => ({ address: a.address, family: a.family })))
-          else cb(null, uygun[0].address, uygun[0].family)
+          else cb(null, uygun[0]!.address, uygun[0]!.family)
         },
         (e: unknown) => cb(kodluHata(`Ad çözülemedi: ${host} (${(e as Error)?.message ?? e})`, 'ENOTFOUND'), '', 4),
       )
@@ -174,7 +174,7 @@ export function zipGirdiYolu(ham: string): { ok: true; parcalar: string[]; ad: s
     if (!t.ok) return { ok: false, neden: t.hata }
     klasorler.push(t.ad)
   }
-  const d = dosyaAdiTemizle(p[p.length - 1])
+  const d = dosyaAdiTemizle(p[p.length - 1]!)
   if (!d.ok) return { ok: false, neden: d.hata }
   if (uzantiOf(d.ad) === '.zip') return { ok: false, neden: 'ic_ice_zip' }
   return { ok: true, parcalar: klasorler, ad: d.ad }
@@ -247,7 +247,7 @@ export class IptalHatasi extends Error {}
 /** p'yi signal'e karşı yarıştırır: sahte/uyumsuz akış sinyali dinlemese de iptal anında reddedilir. */
 export function yarisIptal<T>(p: Promise<T>, signal: AbortSignal): Promise<T> {
   if (signal.aborted) {
-    p.catch(() => {})
+    p.catch(() => { /* race loser: the promise is abandoned on abort; this only silences the unhandled-rejection warning */ })
     return Promise.reject(new IptalHatasi('iptal'))
   }
   return new Promise<T>((resolve, reject) => {

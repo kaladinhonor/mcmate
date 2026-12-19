@@ -97,7 +97,8 @@ test('G26 GUI lock: the old chat-guard flag cannot turn a GUI call into passive 
   const before = process.env.MCMATE_PLUGIN_GUARD_STEPS_LEGACY
   process.env.MCMATE_PLUGIN_GUARD_STEPS_LEGACY = '1'
   try {
-    assert.equal(guardToolName('run_skill', f6), 'social_chat', 'the legacy flag names this call chat (passive)')
+    // Görev 31: the flag was removed; set or not, this call is an action (it used to be named chat).
+    assert.equal(guardToolName('run_skill', f6), 'run_skill', 'the removed legacy flag no longer names this call chat')
     assert.equal(check(guardWith(true), f6)?.code, 'PLUGIN_GUI_LOCKED', 'the lock reads the real input, not the guard name')
   } finally {
     if (before === undefined) delete process.env.MCMATE_PLUGIN_GUARD_STEPS_LEGACY
@@ -168,11 +169,11 @@ const ENV_KEYS = ['MCMATE_PLUGIN_MODE', 'MCMATE_GUI_LOCK', 'MCMATE_MCP_NO_CONNEC
 
 async function start (env: Record<string, string>) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mcmate-g26-gui-'))
-  for (const key of [...ENV_KEYS, 'MCAI_STATE_FILE', 'MCAI_GERCEK_IZIN', 'FORBIDDEN_ACCOUNTS', 'MCMATE_NOTES_DIR', 'MCMATE_PLUGIN_MAX_ACTIONS_PER_HOUR']) delete process.env[key]
+  for (const key of [...ENV_KEYS, 'MCMATE_STATE_FILE', 'MCAI_STATE_FILE', 'MCMATE_REAL_SERVER_PERMIT', 'MCAI_GERCEK_IZIN', 'FORBIDDEN_ACCOUNTS', 'MCMATE_NOTES_DIR', 'MCMATE_PLUGIN_MAX_ACTIONS_PER_HOUR']) delete process.env[key]
   Object.assign(process.env, {
     MINECRAFT_HOST: '127.0.0.1', MINECRAFT_PORT: '1', MINECRAFT_AUTH: 'offline', MINECRAFT_USERNAME: 'PluginProbe', MINECRAFT_VERSION: '26.3',
-    SERVER_PROFILE: 'local', AGENT_DB: path.join(dir, 'agent.sqlite'), STATUS_PORT: '0', MCAI_LOG_DIR: 'off',
-    MCP_TOOL_CONNECT_WAIT_MS: '0', MCP_REFLEX_SUPERVISOR: '0', EVENT_PUSH_URL: '', MCAI_GUVENLI_CIKIS: '0',
+    SERVER_PROFILE: 'local', AGENT_DB: path.join(dir, 'agent.sqlite'), STATUS_PORT: '0', MCMATE_LOG_DIR: 'off',
+    MCP_TOOL_CONNECT_WAIT_MS: '0', MCP_REFLEX_SUPERVISOR: '0', EVENT_PUSH_URL: '', MCMATE_SAFE_QUIT: '0',
     MCMATE_MCP_NO_CONNECT: '1', MCMATE_PLUGIN_MODE: '1', MCMATE_PLUGIN_STATE_MS: '0', FRIENDS: 'Alice'
   }, env)
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()

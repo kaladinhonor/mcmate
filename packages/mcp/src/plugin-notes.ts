@@ -6,6 +6,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { atomicWriteFileSync } from './atomic-write.js'
+import { containsCoordinates } from './chat-safety.js'
 
 export class NotePathError extends Error {
   readonly code = 'NOTE_PATH_INVALID'
@@ -80,10 +81,30 @@ export function noteRead (o: NotesOptions, rel: unknown): { path: string, sha256
   return { path: toRel(o.root, abs), sha256: sha(content), content }
 }
 
+const COORDINATES_REFUSED = 'coordinates are not stored in memory notes (a leaked note would show where the base is); write the place by name or landmark instead'
+// The "- YYYY-MM-DD HH:MM | " prefix noteAppend writes. It is not part of the text noteAppend checks, so the edit check
+// leaves it out too ("10:00 | 3 4 dogs" is not a position).
+const NOTE_STAMP = /^- \d{4}-\d{2}-\d{2} \d{2}:\d{2} \| /
+
+/**
+ * V-FIX-YETKI: the whole lines of `next` that the replacement at `start` (length `len`) touched, stamps removed.
+ * edit_memory applies the remember coordinate rule to these, so a position cannot be written in one edit or built up
+ * piece by piece ("x 120" first, "z -300" later) on one line. Lines the edit does not touch are not read.
+ */
+function editedLinesText (next: string, start: number, len: number): string {
+  const from = start > 0 ? next.lastIndexOf('\n', start - 1) + 1 : 0
+  let to = next.indexOf('\n', Math.max(start, start + len - 1))
+  if (to < 0) to = next.length
+  return next.slice(from, to).split('\n').map((l) => l.replace(NOTE_STAMP, '')).join('\n')
+}
+
 /** Appends one line (a new note gets a title first). Used by `remember`. */
 export function noteAppend (o: NotesOptions, rel: unknown, line: unknown, now = new Date()): { path: string, status: 'created' | 'appended', sha256: string } {
   if (typeof line !== 'string' || !line.trim()) throw new NotePathError('text is empty')
   const text = line.replace(/\s+/g, ' ').trim()
+  // Gorev 31 (C7b): the `remember` tool promises "never store coordinates"; the same pattern rule as game chat
+  // (chat-safety.ts) now enforces it. Pattern based: a position written out in words is not caught.
+  if (containsCoordinates(text)) throw new NotePathError(COORDINATES_REFUSED)
   const abs = resolveNotePath(o.root, rel)
   checkDepth(o.root, abs)
   const st = fs.statSync(abs, { throwIfNoEntry: false })
@@ -97,7 +118,7 @@ export function noteAppend (o: NotesOptions, rel: unknown, line: unknown, now = 
   return { path: toRel(o.root, abs), status: st ? 'appended' : 'created', sha256: sha(next) }
 }
 
-/** Replaces text that occurs exactly once (same contract as the supervisor's notes_edit). */
+/** Replaces text that occurs exactly once (same contract as the supervisor's notes_edit). Refuses coordinates like noteAppend. */
 export function noteEdit (o: NotesOptions, rel: unknown, oldText: unknown, newText: unknown): { path: string, status: 'written' | 'unchanged', sha256: string } {
   if (typeof oldText !== 'string' || oldText === '') throw new NotePathError("'old' must not be empty")
   if (typeof newText !== 'string') throw new NotePathError("'new' must be text")
@@ -111,6 +132,7 @@ export function noteEdit (o: NotesOptions, rel: unknown, oldText: unknown, newTe
   if (content.indexOf(oldText, first + 1) >= 0) throw new NotePathError("'old' occurs more than once; give a longer unique text")
   const next = content.slice(0, first) + newText + content.slice(first + oldText.length)
   if (Buffer.byteLength(next, 'utf8') > o.maxBytes) throw new NotePathError('note would exceed the size limit')
+  if (next !== content && containsCoordinates(editedLinesText(next, first, newText.length))) throw new NotePathError(COORDINATES_REFUSED)
   if (next === content) return { path: toRel(o.root, abs), status: 'unchanged', sha256: sha(content) }
   atomicWrite(abs, next)
   return { path: toRel(o.root, abs), status: 'written', sha256: sha(next) }

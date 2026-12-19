@@ -1,7 +1,7 @@
 // `mcmate logs`: tail / follow the newest log file of this install, or delete old log files (TASARIM §14).
 // Log folders (whichever exist): <root>/.runtime/logs (`start --detach` output), the supervisor log folder of either
 // layout, <root>/loglar in the private checkout, and the MCP server's file log (Görev 26: its default is
-// <mcp package>/../loglar/mcp, see packages/mcp/src/mcp-log.ts DEFAULT_LOG_DIR; MCAI_LOG_DIR and
+// <mcp package>/../loglar/mcp, see packages/mcp/src/mcp-log.ts DEFAULT_LOG_DIR; MCMATE_LOG_DIR and
 // MCMATE_SUPERVISOR_LOG move them, e.g. to <root>/data/logs in the Docker image). Only top-level files are considered.
 import fs from 'node:fs'
 import path from 'node:path'
@@ -36,6 +36,7 @@ export function logDirs(root, env = {}) {
     path.join(root, 'packages', 'supervisor', 'loglar'),
     path.join(root, 'loglar'),
     path.join(root, 'data', 'logs'),
+    path.join(root, 'data', 'logs', 'supervisor'),
     envDir(root, env?.MCMATE_SUPERVISOR_LOG),
   ])
 }
@@ -43,7 +44,7 @@ export function logDirs(root, env = {}) {
 /**
  * Görev 26 (class 2): the MCP server's file log folders. Private layout <root>/loglar/mcp, open-source layout
  * <root>/packages/loglar/mcp (the MCP default is <mcp package>/../loglar/mcp), the Docker image's <root>/data/logs/mcp,
- * and MCAI_LOG_DIR when the caller passes its environment. `mcmate logs --delete` cleans them too; the default tail
+ * and MCMATE_LOG_DIR (older name MCAI_LOG_DIR) when the caller passes its environment. `mcmate logs --delete` cleans them too; the default tail
  * does not pick them (the MCP log is always the newest file), `mcmate logs --file mcp` does.
  */
 export function mcpLogDirs(root, env = {}) {
@@ -51,7 +52,7 @@ export function mcpLogDirs(root, env = {}) {
     path.join(root, 'loglar', 'mcp'),
     path.join(root, 'packages', 'loglar', 'mcp'),
     path.join(root, 'data', 'logs', 'mcp'),
-    envDir(root, env?.MCAI_LOG_DIR),
+    envDir(root, env?.MCMATE_LOG_DIR ?? env?.MCAI_LOG_DIR),
   ])
 }
 

@@ -203,12 +203,12 @@ export class Indirici {
         z = await this.zipAc(indirilen.yol)
       } catch (e) {
         z = { cikarilan: [], atlanan: [{ ad: '(zip)', neden: 'zip_hatasi' }], klasor: '', bomba: false, klasorYol: '' }
-        if (e instanceof IndirHatasi) z.atlanan[0].neden = e.kod
+        if (e instanceof IndirHatasi) z.atlanan[0]!.neden = e.kod
       }
       b.zip = { klasor: z.klasor, cikarilan: z.cikarilan.length, atlanan: z.atlanan.length }
       if (z.bomba) {
-        if (z.klasorYol) await fsp.rm(z.klasorYol, { recursive: true, force: true }).catch(() => {})
-        await fsp.rm(indirilen.yol, { force: true }).catch(() => {})
+        if (z.klasorYol) await this.temizle(z.klasorYol, { recursive: true, force: true })
+        await this.temizle(indirilen.yol, { force: true })
         throw new IndirHatasi(
           'zip_bombasi',
           `Zip açılınca sınırı aşıyor (toplam ${this.ayar.zipEnCokAcikBayt} bayt); zip ve açılanlar silindi.`,
@@ -234,7 +234,7 @@ export class Indirici {
         signal,
       )
       if (YONLENDIRME.has(res.status)) {
-        res.body?.cancel().catch(() => {})
+        res.body?.cancel().catch(() => { /* cleanup: response body already abandoned; a failed cancel leaves nothing open */ })
         if (atlama >= this.ayar.enCokYonlendirme)
           throw new IndirHatasi('cok_yonlendirme', `En çok ${this.ayar.enCokYonlendirme} yönlendirme izlenir.`)
         const yer = res.headers.get('location')
@@ -251,10 +251,23 @@ export class Indirici {
         continue
       }
       if (res.status < 200 || res.status > 299) {
-        res.body?.cancel().catch(() => {})
+        res.body?.cancel().catch(() => { /* cleanup: response body already abandoned; a failed cancel leaves nothing open */ })
         throw new IndirHatasi(`http_${res.status}`, `Sunucu ${res.status} döndü.`)
       }
       return res
+    }
+  }
+
+  /** Cleanup removal: never throws, but a file that could not be removed is logged (an undeleted zip bomb can fill the disk). */
+  private async temizle(yol: string, secenek: { recursive?: boolean; force: boolean }): Promise<void> {
+    try {
+      await fsp.rm(yol, secenek)
+    } catch (e) {
+      try {
+        this.yaz({ t: 'indir_temizlik_hata', yol: goreliYaz(this.kok, yol), kod: (e as NodeJS.ErrnoException)?.code })
+      } catch {
+        /* the log sink is the caller's; cleanup must not throw */
+      }
     }
   }
 
@@ -263,7 +276,7 @@ export class Indirici {
     const sinir = this.ayar.enCokBayt
     const cl = res.headers.get('content-length')
     if (cl !== null && /^\s*\d+\s*$/.test(cl) && Number(cl) > sinir) {
-      res.body?.cancel().catch(() => {})
+      res.body?.cancel().catch(() => { /* cleanup: response body already abandoned; a failed cancel leaves nothing open */ })
       throw new IndirHatasi('boyut_asimi', `Dosya ${Number(cl)} bayt; sınır ${sinir}.`)
     }
     const okuyucu = res.body ? res.body.getReader() : null
@@ -312,16 +325,16 @@ export class Indirici {
       try {
         await diskte(() => yenidenAdlandir(d.part!, hedef))
       } catch (e) {
-        await fsp.rm(hedef, { force: true }).catch(() => {})
+        await this.temizle(hedef, { force: true })
         throw e
       }
       d.bitti = true
       return { yol: hedef, boyut: d.toplam, sha256: hash.digest('hex') }
     } finally {
       if (!d.bitti) {
-        okuyucu?.cancel().catch(() => {})
-        if (d.fh) await d.fh.close().catch(() => {})
-        if (d.part) await fsp.rm(d.part, { force: true }).catch(() => {})
+        okuyucu?.cancel().catch(() => { /* cleanup: the reader is already abandoned; a failed cancel leaves nothing open */ })
+        if (d.fh) await d.fh.close().catch(() => { /* cleanup: the handle may already be closed; the .part removal below does not depend on it */ })
+        if (d.part) await this.temizle(d.part, { force: true })
       }
     }
   }

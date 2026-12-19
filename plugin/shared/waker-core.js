@@ -34,17 +34,93 @@
 //     retryMaxMs, and at once when the next event comes in; an event the MCP delivered meanwhile is dropped by the
 //     claim (MCMATE_WAKER_GIVE_UP_DROP=1 = the first form of this fix: dropped here after the last retry).
 //   - A stop/now event another consumer holds a lease on stays urgent when it is asked for again.
-//   - serviceSpawn() does not hand the harness's secrets to the mcmate CLI (MCMATE_SERVICE_HOOK_FULL_ENV=1 = whole env).
+//   - serviceSpawn() does not hand the harness's secrets to the mcmate CLI.
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 
 export const SESSION_TITLE = 'mcmate'
-export const KEY_HEADER = 'x-mcai-olay'
+export const KEY_HEADER = 'x-mcmate-event-key'
+/** Görev 31: the key header's name before the rename. Sent too for one release, so a hub one release older accepts the request. */
+export const LEGACY_KEY_HEADER = 'x-mcai-olay'
+const keyHeaders = (key) => ({ [KEY_HEADER]: key, [LEGACY_KEY_HEADER]: key })
 /** Görev 25: marks a poll from a waker that delivers events as prompts (value: the harness id). */
 export const WAKER_HEADER = 'x-mcmate-waker'
 const ROLES = new Set(['owner', 'friend', 'guest'])
-// Same words as the MCP's isStopRequest (minecraft-agent-mcp/src/plugin-mode.ts; tools/test/g20-w11.test.mjs checks).
-const STOP_WORDS = /(?:^|[^\p{L}\p{N}_])(stop|halt|freeze|stop playing|dur|durdur|duur|bırak|birak|kes)(?=$|[^\p{L}\p{N}_])/iu
+// Görev 31 M1: the voice bridge's model-free stop rule (reference: ses/src/stop.js), a twin copy (this file has no
+// dependency). The same rule is in the MCP (minecraft-agent-mcp/src/plugin-mode-events.ts isStopRequest) and the supervisor
+// (supervisor/src/status.ts durIstegiMi): the word lists must be the same text and all four decide
+// ses/test/stop-corpus.json the same way (tools/test/g31-dur-stop-rule.test.mjs). Before, any short message holding
+// "kes", "bırak" or "dur" was a stop here ("ağacı kes"), and "iptal" / "yeter" were missed.
+function durKatla(metin) {
+  return String(metin ?? '')
+    .toLocaleLowerCase('tr-TR')
+    .replace(/[ıİ]/g, 'i').replace(/ş/g, 's').replace(/ç/g, 'c').replace(/ğ/g, 'g').replace(/ö/g, 'o').replace(/ü/g, 'u')
+    .replace(/[^a-z0-9\s]+/g, ' ')
+    .split(/\s+/)
+    .filter(Boolean)
+}
+const DUR_BOT = /^bot(?:um|a|cum|cugum|cigim)?$/
+const AD_EKI = /^(?:im|cim|cigim|e|a|i|in|um|ya|ye|yi)$/
+const DUR_DOLGU = ['hey', 'ey', 'ya', 'yahu', 'abi', 'kanka', 'lan', 'be', 'tamam', 'lutfen', 'hemen', 'artik', 'simdi', 'hadi', 'oglum', 'dostum']
+const DUR_DOLGU_EK = ['please', 'it', 'playing', 'now', 'ok', 'okay', 'right', 'just', 'that', 'pls', 'no']
+const DUR_SOZ = /^(?:dur+|dursana|durun|durunuz|durdur|durdurun|stop|halt|freeze|iptal|birak|yeter|kes|vazgec|cancel|abort)$/
+const DOLGU = new Set([...DUR_DOLGU, ...DUR_DOLGU_EK])
+// Görev 33 (D03): explicit action cancels and short waits are stops too. A short wait: stop/wait words with only a
+// duration ("dur bir dakika", "biraz bekle", "wait a minute", "hold on"). An action cancel: a Turkish verbal noun of a
+// known action before bırak/kes/durdur/vazgeç ("kazmayı bırak", "ağaç kesmeyi bırak", "kazmaktan vazgeç"), or
+// stop/quit before an English -ing verb ("stop mining", "stop following me"). Still not a stop: "sakın durma",
+// "don't stop", "kazmayı bırakma", "elmayı bırak", "beni bekle", "kazmayı bırak ve gel".
+const BEKLE_SOZ = /^(?:bekle|bekleyin|beklesene|wait)$/
+const SURE_SOZ = /^(?:bir|bi|biraz|birazcik|dakika|dakka|saniye|sn|a|one|minute|min|sec|second|moment|bit)$/
+const TUT_SOZ = /^(?:hold|hang)$/
+const EYLEM_ISIM = /^(?:kaz|kes|kir|yap|kos|saldir|topla|ara|yuru|zipla|avla|savas|dovus|oyna|yik|boz|kovala|et|gez|dolas|tasi|koy|izle|ilerle|yuz|tirman|vur|ye|ic)(?:mayi|meyi|maktan|mekten)$/
+const EYLEM_BIRAK = /^(?:birak|birakin|kes|durdur|durdurun|vazgec)$/
+const GERUND = /^[a-z]{2,}ing$/
+const GERUND_DEGIL = /^(?:thing|nothing|something|anything|everything|king|ring|wing|spring|string|sing|swing|bring|sting|ceiling|morning|evening|ping)$/
+
+/**
+ * @param {readonly string[]} kalan
+ * The words left after names and filler: a plain stop, a short wait or an explicit action cancel (Görev 33 D03).
+ */
+function durKalaniMi (kalan) {
+  if (!kalan.length || kalan.length > 4) return false
+  if (kalan.length <= 3 && kalan.every((t) => DUR_SOZ.test(t))) return true
+  let cekirdek = 0
+  let bekleme = true
+  for (let i = 0; i < kalan.length; i++) {
+    const t = kalan[i]
+    if (DUR_SOZ.test(t) || BEKLE_SOZ.test(t)) { cekirdek++; continue }
+    if (TUT_SOZ.test(t) && (kalan[i + 1] === 'on' || kalan[i + 1] === 'up')) { cekirdek++; i++; continue }
+    if (SURE_SOZ.test(t)) continue
+    bekleme = false
+    break
+  }
+  if (bekleme && cekirdek > 0) return true
+  if (kalan.length >= 2 && EYLEM_BIRAK.test(kalan[kalan.length - 1]) && EYLEM_ISIM.test(kalan[kalan.length - 2])) return true
+  return kalan.length >= 2 && (kalan[0] === 'stop' || kalan[0] === 'quit') && GERUND.test(kalan[1]) && !GERUND_DEGIL.test(kalan[1])
+}
+
+/** Short explicit stop: wake names (`names`, with suffixes), "bot"/"botum" and filler aside, only stop words remain. */
+export function isStopText(text, names = []) {
+  // A repeated stop word counts once ("STOP STOP STOP STOP", "dur dur dur dur"), before the length limit.
+  const tok = durKatla(text).filter((t, i, a) => !(i > 0 && t === a[i - 1] && DUR_SOZ.test(t)))
+  if (!tok.length || tok.length > 7) return false
+  const kaliplar = names.map((a) => durKatla(a)).filter((p) => p.join('').length >= 3).sort((x, y) => y.length - x.length)
+  const kalan = []
+  for (let i = 0; i < tok.length; i++) {
+    const t = tok[i]
+    let n = 0
+    for (const k of kaliplar) {
+      if (k.length > 1) { if (k.every((p, j) => tok[i + j] === p)) { n = k.length; break } continue }
+      if (t === k[0] || (t.startsWith(k[0]) && AD_EKI.test(t.slice(k[0].length)))) { n = 1; break }
+    }
+    if (n) { i += n - 1; continue }
+    if (DUR_BOT.test(t) || DOLGU.has(t)) continue
+    if (t === 'et' && kalan[kalan.length - 1] === 'iptal') continue
+    kalan.push(t)
+  }
+  return durKalaniMi(kalan)
+}
 
 export function roleOf(e) {
   if (ROLES.has(e?.role)) return e.role
@@ -53,11 +129,13 @@ export function roleOf(e) {
 
 export const fromMcp = (e) => e?.source === 'game' || e?.source === 'system'
 
-/** A verified owner's/friend's short "stop" (voice/Discord/chat), or the MCP's own "stopped" notice (game chat stop). */
-export function isStop(e) {
+/**
+ * A verified owner's/friend's short "stop" (voice/Discord/chat), or the MCP's own "stopped" notice (game chat stop).
+ * `names`: wake names to skip (optional; the voice bridge already sends a recognised stop as the plain word "dur").
+ */
+export function isStop(e, names = []) {
   if (fromMcp(e)) return e.source === 'system' && e.kind === 'stopped'
-  const text = String(e?.text ?? '').trim()
-  return roleOf(e) !== 'guest' && text.length > 0 && text.length <= 80 && STOP_WORDS.test(text)
+  return roleOf(e) !== 'guest' && isStopText(e?.text, names)
 }
 
 /** "stop" | "now" | "later" | "next" */
@@ -458,7 +536,7 @@ export function pollHub({ url, keyFile, onEvent, fetchImpl = fetch, waitMs = 25_
         let key = ''
         try { key = keyFile ? fs.readFileSync(keyFile, 'utf8').trim() : '' } catch {}
         const known = withEpoch && epoch !== undefined ? `&epoch=${encodeURIComponent(epoch)}` : ''
-        const r = await fetchImpl(`${url}/events?after=${after}&waitMs=${waitMs}${known}`, { headers: { [KEY_HEADER]: key, ...wakerHeader }, signal: controller.signal })
+        const r = await fetchImpl(`${url}/events?after=${after}&waitMs=${waitMs}${known}`, { headers: { ...keyHeaders(key), ...wakerHeader }, signal: controller.signal })
         if (!r.ok) throw new Error(`hub ${r.status}`)
         const body = await r.json()
         const changed = typeof body.epoch === 'string' && body.epoch !== epoch
@@ -522,7 +600,7 @@ export function hubClaimer({ url, keyFile, fetchImpl = fetch, enabled = dedupeEn
     try { const f = value(keyFile); key = f ? fs.readFileSync(f, 'utf8').trim() : '' } catch {}
     const r = await fetchImpl(`${value(url)}/claim`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', [KEY_HEADER]: key },
+      headers: { 'content-type': 'application/json', ...keyHeaders(key) },
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(timeoutMs),
     })
@@ -601,16 +679,14 @@ export function serviceSpawn(service, platform = process.platform, base = proces
 // the harness on its own and cannot import it); tools/test/g26-hub-env.test.mjs keeps the three values
 // below equal to that module's SECRET_NAME, NOT_SECRET and KNOWN_SECRETS.
 export const SECRET_NAME = /API[_-]?KEY|KEYS?$|(?:^|_)KEYS?_|TOKEN(?!S|IZ)|SECRET|PASSWORD|PASSWD|CREDENTIAL|(?:^|_)PAT(?:_|$)|ANAHTAR|(?:^|_)(?:SIFRE|PAROLA)|^ANTHROPIC_AUTH|^CLAUDE_CODE_OAUTH/i
-export const NOT_SECRET = new Set(['MCMATE_SAY_REQUIRE_KEY', 'MCMATE_EVENT_NO_KEY', 'MCMATE_EVENT_HUB_KEY_FILE', 'MCMATE_SECRETS_FILE', 'SERVER_LOGIN_PASSWORD_FILE'])
-export const KNOWN_SECRETS = new Set(['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN', 'OPENAI_API_KEY', 'OPENROUTER_API_KEY', 'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GOOGLE_TTS_API_KEY', 'ELEVENLABS_API_KEY', 'DEEPSEEK_API_KEY', 'GROQ_API_KEY', 'MISTRAL_API_KEY', 'XAI_API_KEY', 'DISCORD_TOKEN', 'MCMATE_TELEGRAM_TOKEN', 'MCMATE_LOGIN_PASSWORD', 'MCMATE_HARNESS_MCP_TOKEN', 'MCAI_OLAY_ANAHTARI', 'MCAI_IPTAL_ANAHTARI', 'HF_TOKEN', 'HUGGING_FACE_HUB_TOKEN', 'GITHUB_TOKEN', 'GH_TOKEN', 'NPM_TOKEN', 'AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'AWS_SESSION_TOKEN'])
+export const NOT_SECRET = new Set(['MCMATE_EVENT_HUB_KEY_FILE', 'MCMATE_SECRETS_FILE', 'SERVER_LOGIN_PASSWORD_FILE'])
+export const KNOWN_SECRETS = new Set(['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN', 'OPENAI_API_KEY', 'OPENROUTER_API_KEY', 'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GOOGLE_TTS_API_KEY', 'ELEVENLABS_API_KEY', 'DEEPSEEK_API_KEY', 'GROQ_API_KEY', 'MISTRAL_API_KEY', 'XAI_API_KEY', 'DISCORD_TOKEN', 'MCMATE_TELEGRAM_TOKEN', 'MCMATE_LOGIN_PASSWORD', 'MCMATE_HARNESS_MCP_TOKEN', 'MCMATE_EVENT_KEY', 'MCMATE_CANCEL_KEY', 'MCAI_OLAY_ANAHTARI', 'MCAI_IPTAL_ANAHTARI', 'HF_TOKEN', 'HUGGING_FACE_HUB_TOKEN', 'GITHUB_TOKEN', 'GH_TOKEN', 'NPM_TOKEN', 'AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'AWS_SESSION_TOKEN'])
 
 /**
  * Environment of the service hook's child: the harness's environment without secrets (names shaped like one, and
  * the known provider/channel key names). Switches and key-file paths that only look like a secret (NOT_SECRET) stay.
- * Old behaviour (everything is inherited): MCMATE_SERVICE_HOOK_FULL_ENV=1 in the harness's environment.
  */
 export function serviceHookEnv(base = process.env) {
-  if (base?.MCMATE_SERVICE_HOOK_FULL_ENV === '1') return { ...base }
   const out = {}
   for (const [k, v] of Object.entries(base ?? {})) {
     if (v === undefined || v === null) continue

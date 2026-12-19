@@ -29,7 +29,7 @@ RUN mkdir -p /app/data/logs /app/.runtime /app/packages/.runtime /app/packages/b
 # for a process that does not receive these variables). The session summaries follow the supervisor log:
 # /app/data/logs/sessions (tools/paths.cjs); /app/loglar is their fallback folder.
 ENV NODE_ENV=production MCMATE_ROOT=/app MCMATE_CONFIG=/app/data/config.json \
-    MCMATE_SUPERVISOR_LOG=/app/data/logs/supervisor MCAI_LOG_DIR=/app/data/logs/mcp
+    MCMATE_SUPERVISOR_LOG=/app/data/logs/supervisor MCMATE_LOG_DIR=/app/data/logs/mcp
 USER node
 VOLUME ["/app/data", "/app/packages/bot/data"]
 ENTRYPOINT ["node", "tools/cli.mjs"]

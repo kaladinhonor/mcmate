@@ -280,7 +280,7 @@ export class CodexDriver implements HarnessDriver {
     const bearers = new Set(Object.values(s.mcp).map((e) => e.bearer))
     if (bearers.size > 1) throw new ProviderError('other', 'codex: all MCP endpoints must share one gateway key')
     const args = [...(this.o.prefixArgs ?? []), ...codexConfigArgs(s.mcp), 'app-server', ...(this.o.args ?? [])]
-    const child = spawnHarness(this.o.command ?? 'codex', args, { cwd: s.cwd, stdin: 'pipe', extraEnv: bearers.size ? { [CODEX_MCP_TOKEN_ENV]: [...bearers][0] } : {} })
+    const child = spawnHarness(this.o.command ?? 'codex', args, { cwd: s.cwd, stdin: 'pipe', extraEnv: bearers.size ? { [CODEX_MCP_TOKEN_ENV]: [...bearers][0]! } : {} })
     const rpc = new JsonRpcStdio(child)
     const timeout = (this.o.startupTimeoutSec ?? 60) * 1000
     try {

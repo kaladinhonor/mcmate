@@ -3,6 +3,7 @@
 import type { Bot } from 'mineflayer'
 import { Vec3 as McVec3 } from 'vec3'
 import { lavaExitCells } from '../lava-avoid.js'
+import { classifyActionError, classifyPathError } from '../mcp-guards.js'
 import type { PrimitiveAction, SkillResult } from '../contracts.js'
 import type { MineflayerBody } from '../mineflayer-body.js'
 import { now, liquidCost, Movements, goals, v } from './shared.js'
@@ -346,12 +347,22 @@ export async function runMovementPrimitive(body: MineflayerBody, bot: Bot, actio
             'goto_with_scaffold'
           )
         }
+      } catch (error) {
+        // G31 M10: the dispatcher turns a throw into a failure without evidence, so the scaffold placed so far
+        // would be lost and never cleaned up. Same classification as the dispatcher, plus the placed record.
+        const evidence = { placedScaffolds: placed }
+        if (signal.aborted || body.isAbortError(error)) {
+          return body.fail(startedAt, 'ACTION_CANCELLED', signal.reason instanceof Error ? signal.reason.message : String(signal.reason ?? 'Action cancelled'), false, evidence)
+        }
+        const known = classifyPathError(error) ?? classifyActionError(error)
+        if (known) return body.fail(startedAt, known.code, known.message, known.retryable, evidence)
+        return body.fail(startedAt, 'EXECUTION_ERROR', error instanceof Error ? error.message : String(error), true, { ...evidence, primitive: action.type })
       } finally {
         ;(bot as any).removeListener('blockPlaced', onPlaced)
       }
       const remaining = bot.entity.position.distanceTo(target)
       if (remaining > tolerance + 0.5) {
-        return body.fail(startedAt, 'PATH_GOAL_NOT_REACHED', `Scaffold path stopped ${remaining.toFixed(2)} blocks from target`, true)
+        return body.fail(startedAt, 'PATH_GOAL_NOT_REACHED', `Scaffold path stopped ${remaining.toFixed(2)} blocks from target`, true, { placedScaffolds: placed })
       }
       return { ok: true, code: 'OK', message: 'goto_with_scaffold executed', startedAt, endedAt: now(), evidence: { placedScaffolds: placed }, retryable: false }
     }

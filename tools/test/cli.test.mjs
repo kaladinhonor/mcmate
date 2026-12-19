@@ -90,7 +90,7 @@ test('routing: every English flag of a delegated command is mapped by the bridge
 })
 
 test('commands: the English command set is fixed (no aliases)', () => {
-  assert.deepEqual(Object.keys(COMMANDS).sort(), ['colab', 'config', 'create', 'doctor', 'help', 'knowledge', 'login', 'logs', 'mcp', 'models', 'plugin', 'service', 'setup', 'start', 'status', 'stop', 'test', 'watch'])
+  assert.deepEqual(Object.keys(COMMANDS).sort(), ['colab', 'config', 'create', 'doctor', 'help', 'knowledge', 'login', 'logs', 'mcp', 'models', 'plugin', 'service', 'setup', 'start', 'status', 'stop', 'test', 'update', 'watch'])
   for (const [c, spec] of Object.entries(COMMANDS)) {
     assert.match(c, /^[a-z]+$/)
     for (const f of Object.keys(spec.flags)) assert.match(f, /^--[a-z]+(-[a-z]+)*$/, `${c} ${f}`)
@@ -270,6 +270,7 @@ test('setup (interactive, scripted): subscription warning gate, hidden key, defa
     '', // bot name (default = username)
     'Owner', '', 'Alice', '', '', '', '', // owner (no Discord id), one friend (display, discord, role), done
     'n', 'n', // discord, voice
+    '', // idle play (Görev 34): Enter = yes
   ]
   const shown = [], secrets = []
   const prompter = {
@@ -291,6 +292,20 @@ test('setup (interactive, scripted): subscription warning gate, hidden key, defa
   assert.deepEqual(config.budgets, { player: { maxCallsPerHour: 400 } })
   assert.equal(config.roles.player.provider, 'anthropic')
   assert.deepEqual(Object.keys(s), ['ANTHROPIC_API_KEY'])
+  assert.ok(shown.some((l) => /Play on its own when nobody/.test(l) && l.includes('(y/n)')), 'idle play is asked')
+  assert.deepEqual(config.autonomy, { enabled: true }, 'Enter = yes')
+})
+
+test('setup: idle play (autonomy.enabled), Görev 34: wizard default yes, answers file without the key = on; false kept; bad value refused', () => {
+  const base = { providers: ['anthropic'], server: { username: 'MateBot' }, owner: { minecraftName: 'Owner' } }
+  assert.deepEqual(buildConfig(base).config.autonomy, { enabled: true })
+  assert.deepEqual(buildConfig({ ...base, autonomy: false }).config.autonomy, { enabled: false })
+  assert.deepEqual(buildConfig({ ...base, autonomy: { enabled: false } }).config.autonomy, { enabled: false })
+  assert.deepEqual(buildConfig({ ...base, autonomy: { enabled: true } }).config.autonomy, { enabled: true })
+  assert.throws(() => buildConfig({ ...base, autonomy: 'yes' }), (e) => e instanceof SetupError && e.code === 'autonomy')
+  assert.throws(() => buildConfig({ ...base, autonomy: { enabled: 'no' } }), (e) => e instanceof SetupError && e.code === 'autonomy')
+  // Codex 6 B02: a value that is written must be valid; only a missing key means on
+  for (const bad of [null, {}, { enable: false }, { enabled: false, idleSec: 5 }]) assert.throws(() => buildConfig({ ...base, autonomy: bad }), (e) => e instanceof SetupError && e.code === 'autonomy', JSON.stringify(bad))
 })
 
 // ---------------------------------------------------------------- config, models, create plugin

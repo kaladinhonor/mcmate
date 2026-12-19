@@ -43,7 +43,7 @@ async function sahteUc(cevap: (req: http.IncomingMessage) => { kod: number; govd
     let b = ''
     req.on('data', (c) => (b += c))
     req.on('end', () => {
-      gelen.push({ yol: req.url ?? '', anahtar: req.headers['x-mcai-iptal'] as string | undefined, govde: b, an: Date.now() })
+      gelen.push({ yol: req.url ?? '', anahtar: req.headers['x-mcmate-cancel-key'] as string | undefined, govde: b, an: Date.now() })
       const c = cevap(req)
       res.writeHead(c.kod, { 'content-type': 'application/json' })
       res.end(c.govde === undefined ? '' : JSON.stringify(c.govde))
@@ -69,17 +69,25 @@ test('I1 setback_storm: iki tabloda da model:baglam (tur açmaz), routeGameEvent
   assert.equal(q!.shouldQuery, false)
 })
 
-test('I1 setback_storm: mcpEnv MCAI_SETBACK_OLAY=1 verir; profil değeri korunur; süreç ortamı 0 kapatır', () => {
-  const eski = process.env.MCAI_SETBACK_OLAY
+test('I1 setback_storm: mcpEnv MCMATE_SETBACK_EVENT=1 verir; profil değeri korunur; süreç ortamı 0 kapatır', () => {
+  const eski = { n: process.env.MCMATE_SETBACK_EVENT, o: process.env.MCAI_SETBACK_OLAY }
   try {
+    delete process.env.MCMATE_SETBACK_EVENT
     delete process.env.MCAI_SETBACK_OLAY
-    assert.equal(mcpEnv({}, BOT_DIR).MCAI_SETBACK_OLAY, '1')
-    assert.equal(mcpEnv({ MCAI_SETBACK_OLAY: '0' }, BOT_DIR).MCAI_SETBACK_OLAY, '0')
+    assert.equal(mcpEnv({}, BOT_DIR).MCMATE_SETBACK_EVENT, '1')
+    assert.equal(mcpEnv({}, BOT_DIR).MCAI_SETBACK_OLAY, '1', 'G31: eski ad da yazılır (bir sürüm)')
+    assert.equal(mcpEnv({ MCMATE_SETBACK_EVENT: '0' }, BOT_DIR).MCMATE_SETBACK_EVENT, '0')
+    assert.equal(mcpEnv({ MCAI_SETBACK_OLAY: '0' }, BOT_DIR).MCMATE_SETBACK_EVENT, '0', 'G31: profildeki eski ad hâlâ geçerli')
+    process.env.MCMATE_SETBACK_EVENT = '0'
+    assert.equal(mcpEnv({}, BOT_DIR).MCMATE_SETBACK_EVENT, '0')
+    delete process.env.MCMATE_SETBACK_EVENT
     process.env.MCAI_SETBACK_OLAY = '0'
-    assert.equal(mcpEnv({}, BOT_DIR).MCAI_SETBACK_OLAY, '0')
+    assert.equal(mcpEnv({}, BOT_DIR).MCMATE_SETBACK_EVENT, '0', 'G31: süreç ortamındaki eski ad hâlâ geçerli')
   } finally {
-    if (eski === undefined) delete process.env.MCAI_SETBACK_OLAY
-    else process.env.MCAI_SETBACK_OLAY = eski
+    if (eski.n === undefined) delete process.env.MCMATE_SETBACK_EVENT
+    else process.env.MCMATE_SETBACK_EVENT = eski.n
+    if (eski.o === undefined) delete process.env.MCAI_SETBACK_OLAY
+    else process.env.MCAI_SETBACK_OLAY = eski.o
   }
 })
 
@@ -189,7 +197,7 @@ test('I1 E2: zamanlayıcı bekçiyi çalıştırır: SDK failed + uç cevapsız 
   const dir2 = tmp('mcai-i1-e2b-')
   const durumDosyasi = path.join(dir2, 'baglanti.json')
   fs.writeFileSync(durumDosyasi, JSON.stringify({ state: 'stopped_duplicate_login', permanent: true }))
-  const s2 = sup({ STATUS_PORT: String(port), MCAI_STATE_FILE: durumDosyasi }, dir2)
+  const s2 = sup({ STATUS_PORT: String(port), MCMATE_STATE_FILE: durumDosyasi }, dir2)
   const yeniden2: string[] = []
   ;(s2 as any).q = {
     mcpServerStatus: async () => [{ name: 'minecraft', status: 'failed' }],

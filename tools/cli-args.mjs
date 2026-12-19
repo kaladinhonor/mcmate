@@ -33,12 +33,17 @@ export const COMMANDS = Object.freeze({
   mcp: { flags: { '--profile': 'NAME', '--no-connect': null, '--dry-run': null } },
   plugin: { subs: ['build', 'validate', 'service', 'install'], flags: { '--harness': 'LIST', '--launcher': 'KIND', '--out': 'DIR', '--fetch-schemas': null, '--voice': null, '--no-bridge': null, '--quiet': null, '--json': null, '--dry-run': null } },
   colab: {
-    subs: ['run', 'save', 'restore', 'status'],
+    subs: ['run', 'save', 'restore', 'status', 'remote'],
     flags: {
       '--state-dir': 'DIR', '--save-min': 'N', '--max-hours': 'H', '--answers': 'FILE', '--keep': 'N', '--no-restore': null,
       '--force-restore': null, '--no-build': null, '--real': null, '--stdin-guard': null, '--json': null,
+      // Görev 32 (`colab remote`):
+      '--session': 'NAME', '--high-mem': null, '--interval': 'TIME', '--source': 'KIND', '--repo': 'URL', '--ref': 'REF', '--foreground': null,
+      // Görev 35 (`colab remote stop --force`: close the machine even without a verified last save):
+      '--force': null,
     },
   },
+  update: { flags: { '--yes': null, '--json': null } },
   help: { positional: true, flags: {} },
 })
 

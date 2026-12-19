@@ -1,10 +1,9 @@
 // mcmate CLI alt komutları: start/stop/status, doctor, logs, setup, config, models, login, service, create, mcp, plugin (cli.mjs'ten bölündü).
 import fs from 'node:fs'
 import path from 'node:path'
-import { spawn } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
 import { createI18n } from './i18n.mjs'
-import { ENV_FILE_NAME, SECRET_KEY, envAclResult, flatten, getPath, loadInstallEnv, loadSchema, parseValue, readConfig, secretPathIn, setPath, writeConfig } from './mcmate/config-store.mjs'
+import { ENV_FILE_NAME, SECRET_KEY, codeFile, codeRootFor, envAclResult, flatten, getPath, loadInstallEnv, loadSchema, parseValue, readConfig, secretPathIn, setPath, writeConfig } from './mcmate/config-store.mjs'
 import { PROVIDER_PRESETS, RISK_PHRASE, findPreset, providerEntry, riskAccepted } from './mcmate/providers.mjs'
 import { askAnswers, createPrompter, readAnswers, voiceSetupNotes, writeSetup } from './mcmate/setup.mjs'
 import { applyPlan, commandLine, servicePlan } from './mcmate/service.mjs'
@@ -21,7 +20,10 @@ import { HARNESSES, HARNESS_MODULES, LAUNCHERS, PluginBuildError, buildPlugins }
 import { fetchSchemas, validatePlugins } from './plugin-validate.mjs'
 import { HERE, COMMANDS, suggest, UsageError, supervisorArgs } from './cli-args.mjs'
 import { childEnv } from './child-env.mjs'
+import { ENV_WARNED_MARKER } from './env-compat.mjs'
 import { knowledgeStatus, knowledgeVersion, runKnowledgeCli } from './mcmate/knowledge.mjs'
+import { checkForUpdate, recordAttempt, spawnRefresh, startNotice } from './mcmate/update-check.mjs'
+import { updateContext } from './mcmate/update.mjs'
 
 /**
  * Release fix 26 (class 3): environment of a helper process the CLI runs and waits for (a private tool script, npm,
@@ -35,7 +37,16 @@ const helperEnv = (ctx) => childEnv('helper', ctx.env, { platform: ctx.platform 
  * component the secrets of its role (it must see the keys to do that), and `test` can run the live suite with real keys.
  */
 const FULL_ENV_DELEGATES = new Set(['start', 'test'])
-const delegateEnv = (ctx, command) => (FULL_ENV_DELEGATES.has(command) ? ctx.env : helperEnv(ctx))
+/**
+ * Görev 31 fix: the names this CLI already warned about (tools/env-compat.mjs ENV_WARNED_MARKER) go along to a child
+ * that writes to the same terminal and runs the same migration (the private launcher, the foreground supervisor), so
+ * each name is warned once. Not for `test`: a test run gets the environment as it is.
+ */
+const warnedMarker = (ctx) => (ctx.warnedEnv?.size ? { [ENV_WARNED_MARKER]: [...ctx.warnedEnv].join(',') } : {})
+const delegateEnv = (ctx, command) => {
+  const env = FULL_ENV_DELEGATES.has(command) ? ctx.env : helperEnv(ctx)
+  return command === 'test' ? env : { ...env, ...warnedMarker(ctx) }
+}
 
 export async function loadDelegates() {
   try {
@@ -87,7 +98,7 @@ export async function runDelegate(ctx, command, args) {
     return r.status ?? 1
   }
   switch (command) {
-    case 'start': return ossStart(ctx, args)
+    case 'start': startUpdateNotice(ctx, args.flags); return ossStart(ctx, args)
     case 'stop': return ossStop(ctx, args)
     case 'status': return ossStatus(ctx, args)
   }
@@ -104,6 +115,45 @@ export async function runDelegate(ctx, command, args) {
   return 1
 }
 
+// ---------------------------------------------------------------- Görev 30: update notice (open-source release only)
+
+/** Options of the automatic update notice; the install's .env may switch it off too (MCMATE_NO_UPDATE_CHECK). */
+function noticeOptions(ctx) {
+  const u = updateContext(ctx)
+  let env = ctx.env
+  try { env = loadInstallEnv(ctx.root, ctx.env) } catch {}
+  return { ...u, root: ctx.root, kind: u.baseKind, env, now: ctx.now }
+}
+
+/**
+ * `status` and `doctor`: the update result, asking the network when the cache is stale (bounded by the 2 s timeout).
+ * Resolves to null in the private layout (nothing is shown); never rejects.
+ */
+function waitedUpdate(ctx) {
+  try {
+    const o = noticeOptions(ctx)
+    if (!o.version) return Promise.resolve(null)
+    return checkForUpdate({ ...o, wait: true }).catch(() => null)
+  } catch {
+    return Promise.resolve(null)
+  }
+}
+
+/**
+ * `start`: never waits for the network. A newer release already in the cache gives one line; a stale cache is
+ * refreshed by a detached, unreferenced helper process (not with --dry-run).
+ */
+function startUpdateNotice(ctx, flags = {}) {
+  try {
+    const o = noticeOptions(ctx)
+    const n = startNotice(o)
+    if (!n) return
+    if (n.available) ctx.out(ctx.t('update.notice', { current: n.current, latest: n.latest }))
+    // The attempt is recorded first (one request per 24 hours also when two starts come in quick succession).
+    if (n.refresh && !flags['--dry-run'] && recordAttempt({ root: ctx.root, source: n.source, version: n.current, now: o.now })) spawnRefresh({ spawnImpl: ctx.spawn, execPath: ctx.execPath, root: ctx.root, source: n.source, version: n.current, env: helperEnv(ctx) })
+  } catch {}
+}
+
 // ---------------------------------------------------------------- open-source layout: start / stop / status
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -115,7 +165,7 @@ function eventPort(ctx) {
 /** Open-source start. Also used by `mcmate colab run` (tools/mcmate/colab.mjs), which passes its own ctx.signals. */
 export async function ossStart(ctx, { flags, raw }) {
   const { t } = ctx
-  const sup = path.join(ctx.root, 'packages', 'supervisor', 'dist', 'index.js')
+  const sup = codeFile(ctx.root, 'packages/supervisor/dist/index.js')
   if (!fs.existsSync(sup)) { ctx.err(t('start.notBuilt', { file: sup })); return 1 }
   const rec = readProcesses(ctx.root).supervisor
   if (rec) {
@@ -142,7 +192,7 @@ export async function ossStart(ctx, { flags, raw }) {
   // C04: the supervisor reads no .env itself; it gets the environment doctor checked (shell wins over .env).
   // Release fix 26 (Y03/B1): .env and shell are merged first, then the `supervisor` role selects: the provider keys
   // of the configured roles pass; chat tokens, voice keys, unused provider keys and host markers do not.
-  // MCMATE_START_FULL_ENV=1 restores the old full inheritance. An unreadable config gives no key (fail closed).
+  // An unreadable config gives no key (fail closed).
   let startConfig = null
   try { startConfig = readConfigOrNull(ctx.configFile) } catch {}
   const env = supervisorChildEnv({ root: ctx.root, baseEnv: ctx.env, config: startConfig, extra: { MCMATE_ROOT: ctx.root, MCMATE_CONFIG: ctx.configFile } })
@@ -175,7 +225,9 @@ export async function ossStart(ctx, { flags, raw }) {
     return 1
   }
   // Foreground: output stays in this terminal; the record lets `mcmate stop` / `status` find the process.
-  const child = ctx.spawn(ctx.execPath, argv, { cwd, env, stdio: 'inherit' })
+  // The supervisor writes to this terminal: it does not repeat the warnings this CLI printed (a name only in .env,
+  // which the CLI has not read, is still warned there).
+  const child = ctx.spawn(ctx.execPath, argv, { cwd, env: { ...env, ...warnedMarker(ctx) }, stdio: 'inherit' })
   // Release fix 26 (Y04/C06): the exit listeners are attached in the same tick as the spawn, before the first await.
   // A supervisor that exited while the bridge was starting used to be missed: the CLI ended with code 0, the
   // supervisor record stayed and the bridge kept running without an owner.
@@ -249,7 +301,7 @@ async function ossStartBridge(ctx, { shouldStop, ownerPid } = {}) {
 }
 
 /**
- * C40-c: clears a persisted connection stop (MCP connection-state contract: MCAI_STATE_FILE, else
+ * C40-c: clears a persisted connection stop (MCP connection-state contract: MCMATE_STATE_FILE (older name MCAI_STATE_FILE), else
  * <AGENT_DB>.baglanti.json of the selected profile; relative paths against the install root) so the next start may
  * log in again. Same rule as tools/profile.cjs baglantiDosyasi.
  */
@@ -265,7 +317,7 @@ function resetConnection(ctx, { real, dryRun }) {
     if (config?.server && CONNECTION?.useSettingsServerDefault(layout.oss, ctx.env)) {
       try { env = CONNECTION.connectionPlan({ profiles, server: config.server, real, useSettingsServer: true, root: layout.installRoot, approvalFile: ctx.configFile, env: ctx.env }).env } catch {}
     }
-    const p = env.MCAI_STATE_FILE || ctx.env.MCAI_STATE_FILE || (env.AGENT_DB ? `${env.AGENT_DB}.baglanti.json` : null)
+    const p = env.MCMATE_STATE_FILE || env.MCAI_STATE_FILE || ctx.env.MCMATE_STATE_FILE || ctx.env.MCAI_STATE_FILE || (env.AGENT_DB ? `${env.AGENT_DB}.baglanti.json` : null)
     if (p) file = path.resolve(layout.installRoot, p)
   } catch {}
   if (!file) { ctx.out(t('start.resetNoPath', { file: layout.profiles })); return }
@@ -292,9 +344,16 @@ async function ossStop(ctx, { flags }) {
 }
 
 async function ossStatus(ctx, { flags }) {
+  const update = waitedUpdate(ctx)
   const s = await gatherStatus({ root: ctx.root, configFile: ctx.configFile, procs: ctx.procs, fetchImpl: ctx.fetch })
+  // Görev 30: the update result is a field in JSON and one line (only when a newer release exists) for people.
+  const u = await update
+  if (u) s.update = u
   if (flags['--json']) ctx.out(JSON.stringify(s, null, 2))
-  else for (const l of formatStatus(ctx.t, s)) ctx.out(l)
+  else {
+    for (const l of formatStatus(ctx.t, s)) ctx.out(l)
+    if (u?.available) ctx.out(ctx.t('update.notice', { current: u.current, latest: u.latest }))
+  }
   return 0
 }
 
@@ -311,7 +370,14 @@ function doctorOptions(ctx, { quick, real }) {
 
 export async function cmdDoctor(ctx, { flags, raw }) {
   const { t } = ctx
-  const report = await runDoctor(doctorOptions(ctx, { quick: Boolean(flags['--quick']), real: Boolean(flags['--real']) }))
+  // Görev 30: install kind and roots, update line (private layout: none), voice native modules.
+  const u = updateContext(ctx)
+  const report = await runDoctor({
+    ...doctorOptions(ctx, { quick: Boolean(flags['--quick']), real: Boolean(flags['--real']) }),
+    install: { kind: u.baseKind, root: ctx.root, codeRoot: u.codeRoot, version: u.version },
+    update: waitedUpdate(ctx),
+    voiceNative: ctx.update?.voiceNative ?? true,
+  })
   let code = report.ok ? 0 : 1
   // Private checkout: the existing doctor adds its deep checks (profiles, real-server lock, growth, ...).
   const tr = privateBridge(ctx, 'doctor', raw)
@@ -344,7 +410,7 @@ export async function cmdLogs(ctx, { flags }) {
     if (!Number.isFinite(days) || days < 0) throw new UsageError('logs.daysInvalid', { value: flags['--days'] })
     const tr = privateBridge(ctx, 'logs', ['--delete', ...(flags['--days'] !== undefined ? ['--days', String(flags['--days'])] : [])])
     if (tr) return ctx.spawnSync(ctx.execPath, [tr.script, ...tr.argv], { stdio: 'inherit', cwd: ctx.root, env: delegateEnv(ctx, 'logs') }).status ?? 1
-    // Release fix 26: log folders moved with MCAI_LOG_DIR / MCMATE_SUPERVISOR_LOG (shell or the install's .env) are cleaned too.
+    // Release fix 26: log folders moved with MCMATE_LOG_DIR / MCMATE_SUPERVISOR_LOG (shell or the install's .env) are cleaned too.
     const deleted = deleteOldLogs(ctx.root, { days, now: ctx.now().getTime(), env: logEnv })
     ctx.out(t('logs.deleted', { count: deleted.length, days }))
     return 0
@@ -538,7 +604,7 @@ export async function cmdModels(ctx, { positionals, flags }) {
   const entries = Object.entries(cfg?.providers ?? {}).filter(([id]) => !only || id === only)
   if (!entries.length) { ctx.err(t('models.noProviders')); return 1 }
   let catalog
-  for (const f of [path.join(ctx.root, 'supervisor', 'dist', 'provider', 'catalog.js'), path.join(ctx.root, 'packages', 'supervisor', 'dist', 'provider', 'catalog.js')]) {
+  for (const f of [...new Set([ctx.root, codeRootFor(ctx.root)])].flatMap((r) => [path.join(r, 'supervisor', 'dist', 'provider', 'catalog.js'), path.join(r, 'packages', 'supervisor', 'dist', 'provider', 'catalog.js')])) {
     if (!fs.existsSync(f)) continue
     try { catalog = await import(pathToFileURL(f).href); break } catch {}
   }
@@ -680,7 +746,7 @@ export async function cmdMcp(ctx, { flags }) {
   const { t } = ctx
   let plan
   try {
-    plan = mcpLaunchPlan({ root: ctx.root, config: readConfigOrNull(ctx.configFile), env: ctx.env, execPath: ctx.execPath, profile: flags['--profile'], noConnect: Boolean(flags['--no-connect']) })
+    plan = mcpLaunchPlan({ root: ctx.root, config: readConfigOrNull(ctx.configFile), env: ctx.env, execPath: ctx.execPath, profile: flags['--profile'], noConnect: Boolean(flags['--no-connect']), envWarnings: false })
   } catch (e) {
     if (e instanceof McpLaunchError) { ctx.err(t(e.code, e.vars)); return 1 }
     throw e

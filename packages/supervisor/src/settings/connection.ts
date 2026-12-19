@@ -5,7 +5,7 @@
 // Open-source layout: settings.server overrides the base profile of bot/mcp-profiles.json (host, port, auth, user
 // name, version, server rules profile, Microsoft token folder). A non-loopback host needs ALL of: the --real flag,
 // server.ownerPermission confirmed for that host, the public_strict rules profile and a settings file to record the
-// approval (the MCP real-server lock MCAI_GERCEK_IZIN points at it). The private layout keeps the profile-only
+// approval (the MCP real-server lock MCMATE_REAL_SERVER_PERMIT points at it). The private layout keeps the profile-only
 // behaviour ('gercek' profile + bot/GERCEK-IZIN.txt) unless MCMATE_SETTINGS_SERVER=1.
 // Old behaviour in the open-source layout (profile only, settings.server ignored): MCMATE_PROFILE_ONLY=1.
 import path from 'node:path'

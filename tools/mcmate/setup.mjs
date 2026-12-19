@@ -10,7 +10,7 @@ import readline from 'node:readline/promises'
 import { Writable } from 'node:stream'
 import { ENV_NAME, GATEWAY_PLAYER_ADAPTERS, HARNESS_CHOICES, PROVIDER_PRESETS, RISK_PHRASE, findPreset, providerEntry, riskAccepted } from './providers.mjs'
 import { isLoopbackHostName } from './mcp-launch.mjs'
-import { ENV_FILE_NAME, loadSchema, readConfig, writeConfig, writeEnvSecrets } from './config-store.mjs'
+import { ENV_FILE_NAME, ensureRoot, loadSchema, readConfig, writeConfig, writeEnvSecrets } from './config-store.mjs'
 import { voiceChecks } from './doctor.mjs'
 
 export const SETUP_ROLES = Object.freeze(['player', 'advisor'])
@@ -48,6 +48,17 @@ const str = (v) => (typeof v === 'string' ? v.trim() : v === undefined || v === 
  * secrets: { ENV_NAME: value | undefined } (undefined = add an empty line for the user to fill in).
  * logins: provider ids that still need `mcmate login --provider <id>`.
  */
+/**
+ * Görev 34 / Codex 6 B02: the idle-play answer. Missing (undefined) = on; otherwise only true, false or
+ * { "enabled": true|false } (no other key). Anything else (null, {}, { "enable": false }, "false", 0) is refused.
+ */
+export function autonomyFromAnswers(au) {
+  if (au === undefined) return true
+  if (typeof au === 'boolean') return au
+  if (isObj(au) && Object.keys(au).length === 1 && typeof au.enabled === 'boolean') return au.enabled
+  throw new SetupError('autonomy', { value: JSON.stringify(au) })
+}
+
 export function buildConfig(answers, { now = () => new Date() } = {}) {
   if (!isObj(answers)) throw new SetupError('answersObject')
   const language = str(answers.language) || 'en'
@@ -174,6 +185,11 @@ export function buildConfig(answers, { now = () => new Date() } = {}) {
     }
   }
 
+  // Görev 34: idle play (autonomy.enabled). Without it the bot acts only on events (a message, a finished job), so
+  // alone on a server it waits. The wizard asks with yes as the default (Enter keeps it on);
+  // an answers file without the key means on. Turn it off later with `mcmate config set autonomy.enabled false`.
+  config.autonomy = { enabled: autonomyFromAnswers(answers.autonomy) }
+
   // Bot name
   if (str(answers.botName)) config.botName = str(answers.botName)
 
@@ -281,6 +297,8 @@ export async function writeSetup(answers, { root, configFile, force = false, now
     const issues = schema.validate(built.config)
     if (issues.length) throw new SetupError('schema', { issues: issues.join('; ') })
   }
+  // Görev 30: a packaged install's root (the user's data folder) may not exist yet: setup is its first writer.
+  if (root && !fs.existsSync(root)) ensureRoot(root)
   const envFile = path.join(root, ENV_FILE_NAME)
   const secretNames = Object.keys(built.secrets).length ? writeEnvSecrets(envFile, built.secrets) : []
   writeConfig(configFile, built.config)
@@ -607,6 +625,11 @@ export async function askAnswers({ prompter: p, makeT, initialLanguage = 'en', r
     // Görev 26 Y15: the voice choice is only a preference; say now which local parts are not installed yet.
     for (const line of await voiceSetupNotes({ t, config: { voice: {}, ...(answers.discord?.voiceChannelId ? { channels: { discord: { voiceChannelId: answers.discord.voiceChannelId } } } : {}) }, root, env: voiceEnv })) p.say(line)
   }
+
+  // 10. Idle play (Görev 34): shown as yes; Enter keeps it on.
+  p.say(`
+${t('setup.section.autonomy')}`)
+  answers.autonomy = { enabled: await yesNo(t('setup.ask.autonomy'), true) }
   return answers
 }
 

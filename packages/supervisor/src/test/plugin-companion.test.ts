@@ -6,7 +6,7 @@ import { FakeProvider } from '../provider/fake.js'
 import { IdleNudger, PluginAdvisor, createPluginAdvisor, nudgeSettings, resolvePluginAdvisor, type PluginState } from '../plugin-companion.js'
 import { durtuIpucu } from '../status.js'
 
-const PLAN = JSON.stringify({ hedef: 'odun ve kazma', gerekce: 'kazma yok', adimlar: [{ beceri: 'resource.harvest_connected_tree', parametre: {}, basari: '8 log' }, { beceri: 'danisman_iste', parametre: {} }], birakma: ['gece'] })
+const PLAN = JSON.stringify({ hedef: 'odun ve kazma', gerekce: 'kazma yok', adimlar: [{ beceri: 'resource.harvest_connected_tree', parametre: {}, basari: '8 log' }, { beceri: 'ask_advisor', parametre: {} }], birakma: ['gece'] })
 const SETTINGS = { enabled: true, budgetPerHour: 2, minIntervalSec: 0, timeoutSec: 5, model: 'fake-advisor', effort: 'medium' as const }
 
 test('resolvePluginAdvisor: roles.advisor, then roles.player; auto model needs claude-agent', () => {
@@ -32,7 +32,7 @@ test('PluginAdvisor: plan from the fake provider, sanitised, cost counted; call 
   const r = await adv.ask({ question: 'build a house at 100, 64, -200', from: 'OwnerMc', state: { connected: true, activity: 'idle', health: 20, food: 18 }, events: ['friend joined'] })
   assert.equal(r.ok, true)
   if (!r.ok) return
-  assert.equal(r.plan.adimlar.length, 1, 'danisman_iste is dropped by the sanitiser')
+  assert.equal(r.plan.adimlar.length, 1, 'ask_advisor is dropped by the sanitiser')
   assert.equal(r.dropped > 0, true)
   assert.equal(r.usd, 0.01)
   assert.match(r.text, /resource\.harvest_connected_tree/)

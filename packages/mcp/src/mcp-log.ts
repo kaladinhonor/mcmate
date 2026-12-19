@@ -12,6 +12,7 @@ import { monitorEventLoopDelay } from 'node:perf_hooks'
 import { format } from 'node:util'
 import { maskSecrets } from './secrets.js'
 import { repoRoot } from './patch-integrity.js'
+import { dataRoot, isPackagedCode } from './knowledge/paths.js'
 
 export type LogLevel = 'info' | 'warn' | 'error'
 
@@ -30,30 +31,36 @@ export interface FileLogOptions {
   renameSync?: (from: string, to: string) => void
   /**
    * Görev 7 §10-8: process/session tag on every line (`oturum`), so test processes and supervisor sessions
-   * are not mixed (12-15: 135 MCP starts, 3 supervisor sessions). Default: MCAI_OTURUM_ETIKETI (supervisor
+   * are not mixed (12-15: 135 MCP starts, 3 supervisor sessions). Default: MCMATE_SESSION_LABEL (older name MCAI_OTURUM_ETIKETI; supervisor
    * passes sup-<pid>), otherwise mcp-<pid>.
    */
   session?: string
 }
 
 export function sessionTag(env: NodeJS.ProcessEnv = process.env, pid = process.pid): string {
-  const raw = env.MCAI_OTURUM_ETIKETI?.trim()
+  const raw = (env.MCMATE_SESSION_LABEL ?? env.MCAI_OTURUM_ETIKETI)?.trim()
   return raw && /^[A-Za-z0-9_.:-]{1,40}$/.test(raw) ? raw : `mcp-${pid}`
 }
 
 /**
  * Default log folder: `loglar/mcp` next to this package, i.e. `<install root>/loglar/mcp` in the private checkout and
  * `<install root>/packages/loglar/mcp` in the open-source layout (this package is `packages/mcp` there). It follows
- * the package location, not MCMATE_ROOT. MCAI_LOG_DIR moves it (absolute, or relative to the working directory;
+ * the package location, not MCMATE_ROOT. MCMATE_LOG_DIR (older name MCAI_LOG_DIR) moves it (absolute, or relative to the working directory;
  * the launcher resolves a profile's relative value against the install root); 0/off/false/no turns the file log off.
+ * Görev 30: a packaged install (npm/npx) never writes into its package folder: there the default is
+ * `<data root>/data/logs/mcp` (data root: MCMATE_ROOT, else the user's data folder).
  */
-export const DEFAULT_LOG_DIR = resolve(repoRoot, '..', 'loglar', 'mcp')
+export function defaultLogDir(env: NodeJS.ProcessEnv = process.env, packaged = isPackagedCode(), pkgDir = repoRoot): string {
+  return packaged ? join(dataRoot(env, pkgDir), 'data', 'logs', 'mcp') : resolve(pkgDir, '..', 'loglar', 'mcp')
+}
+
+export const DEFAULT_LOG_DIR = defaultLogDir()
 
 const localDay = (date: Date): string =>
   `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
 
 export function resolveLogDir(env: NodeJS.ProcessEnv = process.env): string | undefined {
-  const raw = env.MCAI_LOG_DIR?.trim()
+  const raw = (env.MCMATE_LOG_DIR ?? env.MCAI_LOG_DIR)?.trim()
   if (raw && ['0', 'off', 'false', 'no'].includes(raw.toLowerCase())) return undefined
   return raw ? resolve(raw) : DEFAULT_LOG_DIR
 }

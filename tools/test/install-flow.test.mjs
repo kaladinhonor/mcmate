@@ -115,6 +115,7 @@ test('A45-1: the wizard re-asks an invalid base URL, Discord id, token env name 
     'y', 'bad name', 'DISCORD_TOKEN', // discord: token env re-asked
     'abc', '100000000000002', '', '', // guild id re-asked, voice/text channel empty
     'n', // voice
+    'n', // idle play off
   ]
   const shown = []
   const prompter = {
@@ -125,6 +126,7 @@ test('A45-1: the wizard re-asks an invalid base URL, Discord id, token env name 
   }
   const answers = await askAnswers({ prompter, makeT: (l) => createI18n(l), initialLanguage: 'en', root })
   assert.equal(replies.length, 0)
+  assert.deepEqual(answers.autonomy, { enabled: false }, 'idle play answered no')
   assert.equal(answers.providers[0].baseUrl, 'http://127.0.0.1:11434/v1')
   assert.equal(answers.roles.player.model, 'qwen3:8b')
   assert.equal(answers.discord.tokenEnv, 'DISCORD_TOKEN')

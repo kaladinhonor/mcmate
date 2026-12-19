@@ -2,9 +2,9 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawn, type ChildProcess } from 'node:child_process'
-import { installSettings } from './config.js'
+import { CODE_ROOT, PACKAGED, installSettings } from './config.js'
 import { eventStream } from './event-queue.js'
-import { createBotServer } from './bot-tools.js'
+import { createBotServer, sayToolDescription } from './bot-tools.js'
 import { playerQuery } from './provider/harness/index.js'
 import { guvenliCikis } from './safe-exit.js'
 import { SupervisorJobs } from './supervisor/jobs.js'
@@ -37,8 +37,10 @@ export class Supervisor extends SupervisorJobs {
       istekId: () => this.aktifOlay?.istekId,
       // Görev 20 C14 / A37(2a): cevap hedefi olay başına (istekId + sohbet replyTo; reply-targets.ts).
       hedef: (to) => this.sayHedefi(to),
-      // Görev 7 B': danisman_iste yalnız danışman açıkken (A kolunda araç yok, istem eski haliyle).
+      // Görev 7 B': ask_advisor yalnız danışman açıkken (A kolunda araç yok, istem eski haliyle).
       ekAraclar: this.ekBotAraclari(),
+      // Görev 37 B2: Discord'suz kurulumda say açıklaması kanalları doğru anlatır (Discord açıkken eski metin).
+      sayDescription: sayToolDescription(installSettings().settings),
     })
     const aralik = this.cfg.yerlerAraligiMs ?? 3600_000
     if (aralik > 0) {
@@ -135,7 +137,7 @@ export class Supervisor extends SupervisorJobs {
       await this.q?.interrupt()
     } catch {}
     // E1 (Görev 7): MCP sürecini kapatmadan önce güvenli çıkış (savaş etiketi bitene kadar ≤ maxBekleSn bekler).
-    // Hata/404/zaman aşımında normal kapanışa devam; MCAI_GUVENLI_CIKIS=0 atlar.
+    // Hata/404/zaman aşımında normal kapanışa devam; MCMATE_SAFE_QUIT=0 (eski adı MCAI_GUVENLI_CIKIS) atlar.
     const gc = await guvenliCikis({
       mcpProfilli: this.mcpProfilli,
       port: this.statusPort,
@@ -167,8 +169,9 @@ export class Supervisor extends SupervisorJobs {
     const profil = this.cfg.mcp && 'profil' in this.cfg.mcp ? this.cfg.mcp.profil.ad : undefined
     const ayar = process.env.MCMATE_SESSION_SUMMARY
     if (ayar === '0' || !profil || (profil !== 'gercek' && ayar !== '1')) return Promise.resolve(null)
-    const arac = path.join(installSettings().root, 'tools', 'session-summary.cjs')
-    if (!fs.existsSync(arac)) return Promise.resolve(null)
+    // Görev 30: the tool is a program file; a packaged install root holds none, so the code checkout's copy is used.
+    const arac = [installSettings().root, ...(PACKAGED ? [CODE_ROOT] : [])].map((r) => path.join(r, 'tools', 'session-summary.cjs')).find((f) => fs.existsSync(f))
+    if (!arac) return Promise.resolve(null)
     this.write({ t: 'oturum_ozeti', faz: 'basla', profil })
     const p = this.yardimciSurec(process.execPath, [arac, '--profil', profil, '--bas', new Date(this.baslangic).toISOString(), '--sup-log', this.logDir, '--yaz'], installSettings().root)
     return zamanliSurecBekle(p, 40_000)

@@ -113,9 +113,9 @@ test('C13 gate rules: closed by a stop; opened by the end of the turn, a new tur
   assert.deepEqual(g.closedBy, STOP)
 
   // Action tools, and anything unknown, are refused; observation, chat, notes and stopping tools are not.
-  for (const t of [RUN, 'mcp__minecraft__mark_location', 'mcp__minecraft__grant_permission', 'mcp__minecraft__inspect_container', 'mcp__minecraft__inspect_villager', 'mcp__bot__sema_insa', 'mcp__bot__danisman_iste', 'Agent', 'mcp__minecraft__some_new_tool'])
+  for (const t of [RUN, 'mcp__minecraft__mark_location', 'mcp__minecraft__grant_permission', 'mcp__minecraft__inspect_container', 'mcp__minecraft__inspect_villager', 'mcp__bot__schematic_build', 'mcp__bot__ask_advisor', 'Agent', 'mcp__minecraft__some_new_tool'])
     assert.match(g.refusal(t) ?? '', /Alice said stop/, t)
-  for (const t of ['mcp__minecraft__quick_status', 'mcp__minecraft__query_inventory', 'mcp__minecraft__cancel_action', 'mcp__minecraft__revoke_permission', 'mcp__bot__say', 'mcp__bot__notes_edit', 'mcp__bot__sema_iptal', 'mcp__discord__send_message'])
+  for (const t of ['mcp__minecraft__quick_status', 'mcp__minecraft__query_inventory', 'mcp__minecraft__cancel_action', 'mcp__minecraft__revoke_permission', 'mcp__bot__say', 'mcp__bot__notes_edit', 'mcp__bot__schematic_cancel', 'mcp__discord__send_message'])
     assert.equal(g.refusal(t), null, t)
   // Every free tool is one the supervisor offers at all (no stale names in the list).
   for (const t of STOP_GATE_FREE_TOOLS) assert.ok(isToolAllowed(t, {}), `free tool is a known tool: ${t}`)
@@ -137,12 +137,12 @@ test('C13 gate rules: closed by a stop; opened by the end of the turn, a new tur
   assert.equal(g.turnEnded(), undefined, 'nothing to open')
   assert.equal(g.refusal(RUN), null)
 
-  // MCMATE_STOP_GATE=0: old behaviour.
+  // Görev 31: MCMATE_STOP_GATE=0 was removed; set or not, the gate works.
   assert.equal(stopGateEnabled({}), true)
-  assert.equal(stopGateEnabled({ MCMATE_STOP_GATE: '0' }), false)
+  assert.equal(stopGateEnabled({ MCMATE_STOP_GATE: '0' }), true)
   const kapali = new StopGate(() => ({ MCMATE_STOP_GATE: '0' }))
-  assert.equal(kapali.close(STOP), false)
-  assert.equal(kapali.refusal(RUN), null)
+  assert.equal(kapali.close(STOP), true)
+  assert.match(kapali.refusal(RUN) ?? '', /Alice said stop/)
 
   // The "an action just passed" memory used for the second cancel.
   assert.equal(g.actionAllowedWithin(2000, 5000), false)
@@ -165,7 +165,7 @@ test('C13: verified stop while a turn is open -> action tools refused in that tu
       assert.equal(r.karar, 'deny', JSON.stringify(input))
       assert.match(r.neden, /Alice said stop/)
     }
-    for (const t of ['mcp__minecraft__mark_location', 'mcp__minecraft__grant_permission', 'mcp__bot__sema_insa', 'mcp__bot__danisman_iste'])
+    for (const t of ['mcp__minecraft__mark_location', 'mcp__minecraft__grant_permission', 'mcp__bot__schematic_build', 'mcp__bot__ask_advisor'])
       assert.match((await hook(s, t, {})).neden, /said stop/, t)
     // Observation, chat and stopping stay available.
     for (const t of ['mcp__minecraft__quick_status', 'mcp__minecraft__cancel_action', 'mcp__minecraft__revoke_permission', 'mcp__minecraft__query_inventory'])
@@ -247,14 +247,14 @@ test('C13: a guest saying stop does not close the gate (the stop permission rule
   assert.equal(lines(s.logDir).some((x) => x.t === 'stop_gate'), false)
 })
 
-test('C13: MCMATE_STOP_GATE=0 restores the old behaviour (the open turn may act after a stop)', async () => {
+test('C13 (Görev 31): a set MCMATE_STOP_GATE=0 is ignored (the open turn still may not act after a stop)', async () => {
   await withEnv({ MCMATE_STOP_GATE: '0' }, async () => {
     const s = sup()
     try {
       openTurn(s, 1000)
       await stop(s, 2000)
-      assert.equal(s.stopGate.closedBy, undefined)
-      assert.equal((await hook(s, RUN, MINE)).karar, 'allow')
+      assert.ok(s.stopGate.closedBy)
+      assert.match((await hook(s, RUN, MINE)).neden, /said stop/)
     } finally {
       await s.stop()
       clearHumanRequests()
@@ -282,7 +282,7 @@ test('C13: harness and gateway players run the same chain (sdkToolGuard over the
   }
 })
 
-test('C13: "leave the game" and the legacy stop-to-model path close the gate as well', async () => {
+test('C13: "leave the game" closes the gate as well; a set MCMATE_STOP_TO_MODEL=1 is ignored (Görev 31)', async () => {
   const s = sup()
   try {
     s.acilCikisKancasi = () => {}
@@ -298,16 +298,18 @@ test('C13: "leave the game" and the legacy stop-to-model path close the gate as 
   await withEnv({ MCMATE_STOP_TO_MODEL: '1' }, async () => {
     const s2 = sup()
     try {
-      // Idle: the stop itself is handed to the model for a short acknowledgement; that turn may not act.
+      // The removed stop-to-model path handed the stop to the model for an acknowledgement turn. Now, flag or not, the
+      // stop is model-free: the gate closes and the model gets a context-only note (no turn).
       const r = s2.pushEvent(parseEvent({ source: 'discord_text', discordId: ALICE_DISCORD, text: 'dur' }, 3000))
-      assert.notEqual(r.modelsizDur, true)
+      assert.equal(r.modelsizDur, true)
+      await s2.sonModelsizDur
       assert.ok(s2.stopGate.closedBy)
-      s2.modeleVerildi(s2.queue.shift()!)
-      assert.equal(s2.state, 'busy')
+      const note = s2.queue.shift()!
+      assert.equal(note.shouldQuery, false)
+      s2.modeleVerildi(note)
+      assert.equal(s2.state, 'idle', 'no model turn for the stop')
       assert.match((await hook(s2, RUN, MINE)).neden, /said stop/)
       assert.equal((await hook(s2, 'mcp__bot__say', { text: 'durdum' })).karar, 'allow')
-      ;(s2 as any).handle(RESULT)
-      assert.equal((await hook(s2, RUN, MINE)).karar, 'allow')
     } finally {
       await s2.stop()
       clearHumanRequests()
@@ -364,8 +366,10 @@ test('K3: after a stop, a greeting from another verified friend does not re-open
       assert.match((await hook(s, RUN, MINE)).neden, /Alice said stop/, text)
     }
     // Second review: an acknowledgement, the bot's name alone and a stop phrase the stop matcher does not know
-    // are not requests either.
-    for (const text of ['please stop', 'stop it', 'Botley stop it now', 'tamam', 'evet', 'ok', 'yes', 'haha', 'Botley']) {
+    // are not requests either. (Görev 31 M7: "please stop" and "stop it" became model-free stops of their own, so the
+    // unknown stop phrases here are longer ones; V-FIX-UYUM: "just stop now" and "stop it now" became model-free stops
+    // too, so these keep a word the stop matcher does not take as filler, "there".)
+    for (const text of ['stop right there', 'just stop right there', 'Botley stop it right there', 'tamam', 'evet', 'ok', 'yes', 'haha', 'Botley']) {
       bobSays(s, text, (t += 100))
       assert.equal(s.stopGate.closedBy?.by, 'Alice', `gate still closed after "${text}"`)
     }
@@ -407,7 +411,7 @@ test('K3: another stop (or "leave the game") from someone who may command but no
   }
 })
 
-test('K3: a greeting still opens a NEW turn after an idle stop (unchanged), and MCMATE_STOP_GATE_ANY_MESSAGE_OPENS=1 restores the old rule', async () => {
+test('K3: a greeting still opens a NEW turn after an idle stop (unchanged); a set MCMATE_STOP_GATE_ANY_MESSAGE_OPENS=1 is ignored (Görev 31)', async () => {
   const s = sup()
   try {
     // Idle stop: the gate holds "until that turn has ended"; with no turn open the next turn-opening event starts fresh.
@@ -427,8 +431,8 @@ test('K3: a greeting still opens a NEW turn after an idle stop (unchanged), and 
       openTurn(s2, 1000)
       await stop(s2, 2000)
       bobSays(s2, 'selam Botley', 3000)
-      assert.equal(s2.stopGate.closedBy, undefined, 'old behaviour: any message of a verified commander opens the gate')
-      assert.equal((await hook(s2, RUN, MINE)).karar, 'allow')
+      assert.ok(s2.stopGate.closedBy, 'a greeting inside the stopped turn does not open the gate, flag or not')
+      assert.match((await hook(s2, RUN, MINE)).neden, /said stop/)
     } finally {
       await s2.stop()
       clearHumanRequests()

@@ -137,6 +137,12 @@ export async function cmdColab(ctx, { positionals, flags }) {
   const subs = COMMANDS.colab.subs
   const [sub, extra] = positionals
   if (!sub) throw new UsageError('colab.subRequired', { list: subs.join(', ') })
+  if (sub === 'remote') {
+    // Görev 32: drive a Colab machine from this device (tools/mcmate/colab-remote.mjs).
+    if (privateDelegates(ctx)) { ctx.err(t('colab.privateLayout', { root: ctx.root })); return 1 }
+    const { cmdColabRemote } = await import('./colab-remote.mjs')
+    return cmdColabRemote(ctx, { positionals: positionals.slice(1), flags })
+  }
   if (!subs.includes(sub)) {
     const s = suggest(sub, subs)
     throw new UsageError(s ? 'cli.unknownSubSuggest' : 'cli.unknownSub', { command: 'colab', sub, suggestion: s, list: subs.join(', ') })

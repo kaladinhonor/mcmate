@@ -12,7 +12,7 @@
 // - aclik <= 3: zararli yiyecekler de (once cig tavuk, sonra curuk et ...);
 // - cig et: pisirilebiliyorsa (firin + yakit) ve acil degilse once pisir; degilse hazir yiyecek yoksa cig ye
 //   (cig tavuk haric); degerliler (altin elma/havuc) normalde yenmez.
-// Eski davranis: MCAI_YEMEK_ESKI=1.
+// Eski davranis: MCMATE_FOOD_LEGACY=1 (eski adi MCAI_YEMEK_ESKI).
 
 export interface FoodInfo { points: number; saturation: number }
 
@@ -63,7 +63,7 @@ export const foodPolicyDefaults = {
 }
 export type FoodPolicyOptions = typeof foodPolicyDefaults
 
-export const foodLegacy = (): boolean => process.env.MCAI_YEMEK_ESKI === '1'
+export const foodLegacy = (): boolean => (process.env.MCMATE_FOOD_LEGACY ?? process.env.MCAI_YEMEK_ESKI) === '1'
 
 export type FoodMode = 'emergency' | 'starving' | 'critical' | 'heal' | 'normal'
 export interface FoodContext {
@@ -219,7 +219,7 @@ function biggestOption(inventory: InventoryEntry[], choice: FoodChoice): number 
   return best
 }
 
-/** Old (pre-Gorev-7) safe-moment rule, kept for MCAI_YEMEK_ESKI=1 and the simulation comparison. */
+/** Old (pre-Gorev-7) safe-moment rule, kept for MCMATE_FOOD_LEGACY=1 and the simulation comparison. */
 export function legacyHungry(food: number, health: number): boolean {
   return food < 14 || (health < 20 && food < 18)
 }

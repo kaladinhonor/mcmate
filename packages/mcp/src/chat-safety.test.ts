@@ -56,6 +56,8 @@ test('A46(1): Turkish and namespaced auth commands, event keys and api keys are 
     ['/giris Abc12345', /Abc12345/],
     ['/sifre eski123 yeni456', /eski123|yeni456/],
     ['/authme:login Secret99', /Secret99/],
+    ['x-mcmate-event-key: 0123456789abcdef0123456789abcdef', /0123456789abcdef/],
+    ['x-mcmate-cancel-key: 0123456789abcdef0123456789abcdef', /0123456789abcdef/],
     ['x-mcai-olay: 0123456789abcdef0123456789abcdef', /0123456789abcdef/],
     ['api_' + 'key=sk-test-abcdefghijkl', /sk-test/],
     ['{"api' + 'Key":"sk-abcdefghijkl"}', /sk-abcdef/]

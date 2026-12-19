@@ -83,7 +83,7 @@ Bazı sağlayıcılar API anahtarı yerine kendi sohbet aboneliğinle de kullan�
 
 > Bu, sağlayıcının kullanım koşullarını ihlal edebilir. Risk sana aittir. Aboneliği paylaşma ve aşırı kullanma.
 
-Giriş yalnız `I understand` yazdıktan sonra açılır. mcmate `providers.<id>.subscriptionLogin: { "acceptedRisk": true, "acceptedAt": "<zaman>" }` kaydını yazar. Token'lar yalnız sahibinin okuyabileceği izinle yerel bir dosyada kalır (düz metin, şifreli değil); loglarda hiç görünmez, `mcmate doctor` yalnız var olup olmadığını söyler. 7/24 ya da çok kullanıcılı kullanım için API anahtarı önerilir. Bu ön ayarlar deneysel olarak işaretlidir.
+Giriş yalnız `I understand` yazdıktan sonra açılır. mcmate `providers.<id>.subscriptionLogin: { "acceptedRisk": true, "acceptedAt": "<zaman>" }` kaydını yazar. Token'lar yalnız sahibinin okuyabileceği izinle yerel bir dosyada kalır (düz metin, şifreli değil); mcmate onları bilerek loglara yazmaz, ama log filtreleri desen tabanlıdır ve mutlak bir engel değildir (bkz. [Korumaların sınırları](setup.tr.md#korumaların-sınırları)); `mcmate doctor` yalnız var olup olmadığını söyler. 7/24 ya da çok kullanıcılı kullanım için API anahtarı önerilir. Bu ön ayarlar deneysel olarak işaretlidir.
 
 | Ön ayar | Giriş | Adaptör |
 |---|---|---|
@@ -101,7 +101,7 @@ npx mcmate login --provider claude-subscription   # yalnız Claude Code girişin
 
 Giriş henüz açık değilse komut önce uyarıyı gösterir ve `I understand` yazmanı ister (betikler `--accept-risk "I understand"` verebilir). Bundan önce sağlayıcıya hiçbir şey gönderilmez. Giriş için etkileşimli bir terminalde olman gerekir; terminal yoksa yalnız onayın kaydedilir.
 
-Token'lar kurulum klasöründe `secrets/subscriptions.json` dosyasında düz metin olarak tutulur (git dışı, yalnız sahibinin okuyabileceği izin; başka bir yol için `MCMATE_SECRETS_FILE` ayarla). Bu dosyayı okuyabilen herkes girişleri kullanabilir. Dosya bozulursa mcmate onu `subscriptions.json.corrupt-<zaman>` adıyla saklar ve yenisini başlatır; yeniden giriş yaparsın. Hata mesajları yalnız HTTP durumunu ve bilinen bir hata kodunu taşır; token ya da sağlayıcının yanıt metni asla yer almaz. Abonelik çağrıları fiyat bildirmez (`costSource: "unknown"`), bu yüzden yalnız çağrı sınırları geçerlidir.
+Token'lar kurulum klasöründe `secrets/subscriptions.json` dosyasında düz metin olarak tutulur (git dışı, yalnız sahibinin okuyabileceği izin; başka bir yol için `MCMATE_SECRETS_FILE` ayarla). Bu dosyayı okuyabilen herkes girişleri kullanabilir. Dosya bozulursa mcmate onu `subscriptions.json.corrupt-<zaman>` adıyla saklar ve yenisini başlatır; yeniden giriş yaparsın. Hata mesajları yalnız HTTP durumunu ve bilinen bir hata kodunu taşıyacak biçimde kurulur; token ya da sağlayıcının yanıt metni yer almaz. Abonelik çağrıları fiyat bildirmez (`costSource: "unknown"`), bu yüzden yalnız çağrı sınırları geçerlidir.
 
 ### Sign in with ChatGPT
 

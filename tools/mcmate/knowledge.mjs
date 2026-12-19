@@ -8,6 +8,7 @@ import path from 'node:path'
 import { createRequire } from 'node:module'
 import { spawn } from 'node:child_process'
 import { childEnv } from '../child-env.mjs'
+import { PACKAGED, codeRootFor, ensureRoot } from './config-store.mjs'
 
 const require = createRequire(import.meta.url)
 const PATHS = require('../paths.cjs')
@@ -22,8 +23,9 @@ export function knowledgeDirFor(root, env = process.env) {
   return raw ? path.resolve(root, raw) : path.join(root, 'data', 'knowledge')
 }
 
-export function knowledgeCliFor(root) {
-  return path.join(PATHS.layout(root).MCP, 'dist', 'knowledge', 'cli.js')
+/** The MCP package's knowledge CLI. Görev 30: a packaged install root has no program files; the code folder's copy. */
+export function knowledgeCliFor(root, opts = {}) {
+  return path.join(PATHS.layout(codeRootFor(root, opts)).MCP, 'dist', 'knowledge', 'cli.js')
 }
 
 /** Game version for the knowledge pack: --version, else the server version saved by setup, else the default (said). */
@@ -94,7 +96,11 @@ export function runKnowledgeCli(root, args, { env = process.env, platform = proc
   const cli = knowledgeCliFor(root)
   if (!fs.existsSync(cli)) return Promise.resolve({ code: 1, skipped: 'notBuilt', cli })
   const childEnvVars = childEnv('helper', env, { platform })
-  if (env.MCMATE_KNOWLEDGE_DIR) childEnvVars.MCMATE_KNOWLEDGE_DIR = knowledgeDirFor(root, env)
+  // Görev 30: a packaged install names the library folder explicitly (its root may come from --root; the MCP package
+  // would otherwise work the data root out again).
+  if (env.MCMATE_KNOWLEDGE_DIR || PACKAGED) childEnvVars.MCMATE_KNOWLEDGE_DIR = knowledgeDirFor(root, env)
+  // The child runs in the install root; a packaged one may not exist before the first command that writes there.
+  if (!fs.existsSync(root)) ensureRoot(root)
   return new Promise((resolve) => {
     const child = spawnImpl(execPath, [cli, ...args], { cwd: root, env: childEnvVars, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
     const pipe = (stream, name) => {

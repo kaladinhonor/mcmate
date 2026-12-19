@@ -1,6 +1,6 @@
 // Release fix 26 (A14a, class 8c/8d): the hub companion's replies to the voice/chat bridge.
 //   - POST /say to the bridge carries the bridge's key header; the key comes from the same place the bridge checks
-//     it against (the install's newest key file, else MCAI_OLAY_ANAHTARI).
+//     it against (the install's newest key file, else MCMATE_EVENT_KEY).
 //   - Without a readable key the reply goes without the header; a 401 becomes a clear answer for the model and a
 //     line in the hub log (never the key).
 //   - reply_to names a hub event id together with the hub start (replyEpoch): an id from before a hub restart is
@@ -38,12 +38,14 @@ async function fakeBridge(key) {
 }
 
 test('A14a: the header name is the bridge\'s; the key is the newest valid key file, else the environment', () => {
-  assert.equal(SAY_KEY_HEADER, 'x-mcai-olay')
+  assert.equal(SAY_KEY_HEADER, 'x-mcmate-event-key')
   assert.equal(SAY_KEY_HEADER, KEY_HEADER, 'the same header the event API uses')
   const root = fs.mkdtempSync(path.join(dir, 'root-'))
   assert.equal(bridgeSayKey({ root, env: {} }), null, 'no file, no variable: no key')
-  assert.equal(bridgeSayKey({ root, env: { MCAI_OLAY_ANAHTARI: KEY_B } }), KEY_B)
-  assert.equal(bridgeSayKey({ root, env: { MCAI_OLAY_ANAHTARI: 'short' } }), null, 'a malformed value is not a key')
+  assert.equal(bridgeSayKey({ root, env: { MCMATE_EVENT_KEY: KEY_B } }), KEY_B)
+  assert.equal(bridgeSayKey({ root, env: { MCAI_OLAY_ANAHTARI: KEY_B } }), KEY_B, 'Görev 31: the old name still works for one release')
+  assert.equal(bridgeSayKey({ root, env: { MCMATE_EVENT_KEY: KEY_A, MCAI_OLAY_ANAHTARI: KEY_B } }), KEY_A, 'the new name wins')
+  assert.equal(bridgeSayKey({ root, env: { MCMATE_EVENT_KEY: 'short' } }), null, 'a malformed value is not a key')
   const main = path.join(root, '.runtime', 'olay-anahtari')
   const legacy = path.join(root, 'packages', '.runtime', 'olay-anahtari')
   fs.mkdirSync(path.dirname(main), { recursive: true })
@@ -51,7 +53,7 @@ test('A14a: the header name is the bridge\'s; the key is the newest valid key fi
   fs.writeFileSync(legacy, `${KEY_B}\n`)
   fs.utimesSync(legacy, new Date(Date.now() - 60_000), new Date(Date.now() - 60_000))
   fs.writeFileSync(main, `${KEY_A}\n`)
-  assert.equal(bridgeSayKey({ root, env: { MCAI_OLAY_ANAHTARI: KEY_B } }), KEY_A, 'the newer file wins over the older one and over the variable')
+  assert.equal(bridgeSayKey({ root, env: { MCMATE_EVENT_KEY: KEY_B } }), KEY_A, 'the newer file wins over the older one and over the variable')
   fs.utimesSync(legacy, new Date(Date.now() + 60_000), new Date(Date.now() + 60_000))
   assert.equal(bridgeSayKey({ root, env: {} }), KEY_B, 'newest by modification time, like the bridge')
   fs.writeFileSync(legacy, 'not a key\n')
@@ -93,7 +95,7 @@ test('A14a: a refused key is a clear answer for the model and one log line (no k
     assert.match(r.body.message, /refused the reply key \(HTTP 401\)/)
     assert.equal(logs.length, 1)
     assert.match(logs[0], /POST \/say key could not be read, sent without it \(HTTP 401\)/)
-    assert.match(logs[0], /MCMATE_SAY_REQUIRE_KEY=0/)
+    assert.doesNotMatch(logs[0], /REQUIRE_KEY/, 'the removed switch is not suggested')
     await say({ text: 'again' })
     assert.equal(logs.length, 1, 'at most one line a minute')
     at += 61_000
@@ -118,6 +120,7 @@ test('A14a: companionFromConfig wires the install\'s key file to the bridge send
   const r = await companion.routes['POST /say']({ text: 'hello' })
   assert.equal(r.body.ok, true)
   assert.equal(sent[0].headers[SAY_KEY_HEADER], KEY_A)
+  assert.equal(sent[0].headers['x-mcai-olay'], KEY_A, 'Görev 31: the old header name too for one release (a bridge one release older)')
   // The key file is read for each reply: after a service restart the new key is used at once.
   fs.writeFileSync(keyFile, `${KEY_B}\n`)
   await companion.routes['POST /say']({ text: 'again' })
@@ -126,6 +129,7 @@ test('A14a: companionFromConfig wires the install\'s key file to the bridge send
   fs.rmSync(keyFile)
   await companion.routes['POST /say']({ text: 'third' })
   assert.equal(SAY_KEY_HEADER in sent[2].headers, false)
+  assert.equal('x-mcai-olay' in sent[2].headers, false)
 })
 
 test('8c: reply_to from before a hub restart is refused; with the current epoch (or none, as older MCP servers send) it is routed', async () => {

@@ -7,10 +7,10 @@ import { childEnv, isLoginSwitch, isSecretName, pickNames, stripHostMarkers, HOS
 
 const SYSTEM = { PATH: '/synthetic/bin', SYSTEMROOT: 'S:\\Windows', TEMP: '/synthetic/tmp', HOME: '/synthetic/home', USERPROFILE: 'S:\\Profiles\\synthetic', APPDATA: 'S:\\AppData', LANG: 'en_US.UTF-8', LC_ALL: 'C', TZ: 'UTC', HTTPS_PROXY: 'http://127.0.0.1:9' }
 /** Synthetic secrets nobody asked for. */
-const SECRETS = { PROVIDER_CREDENTIAL: 'syn-1', DISCORD_TOKEN: 'syn-2', ELEVENLABS_API_KEY: 'syn-3', GEMINI_API_KEY: 'syn-4', OPENAI_API_KEY: 'syn-5', MCMATE_TELEGRAM_TOKEN: 'syn-6', BOT_KEY: 'syn-7', X_SECRET: 'syn-8', ANTHROPIC_API_KEY: 'syn-9', DB_PASSWORD: 'syn-10', HF_TOKEN: 'syn-11', MCMATE_PRIVATE_TOKEN: 'syn-12', MCAI_OZEL_KEY: 'syn-13', ZZ_UNRELATED_TOKEN: 'syn-14', MCAI_OLAY_ANAHTARI: 'syn-15', MCAI_IPTAL_ANAHTARI: 'syn-16' }
-/** The only secrets a role receives without opts.allow. */
-const ROLE_SECRETS = { supervisor: ['MCAI_OLAY_ANAHTARI'], 'event-hub': ['MCAI_OLAY_ANAHTARI'], 'voice-bridge': ['DISCORD_TOKEN', 'MCMATE_TELEGRAM_TOKEN', 'MCAI_OLAY_ANAHTARI'], mcp: ['MCAI_OLAY_ANAHTARI', 'MCAI_IPTAL_ANAHTARI'] }
-const SWITCHES = { MCMATE_SAY_REQUIRE_KEY: '1', MCMATE_EVENT_NO_KEY: '1', MCMATE_EVENT_HUB_KEY_FILE: '/synthetic/hub.key' }
+const SECRETS = { PROVIDER_CREDENTIAL: 'syn-1', DISCORD_TOKEN: 'syn-2', ELEVENLABS_API_KEY: 'syn-3', GEMINI_API_KEY: 'syn-4', OPENAI_API_KEY: 'syn-5', MCMATE_TELEGRAM_TOKEN: 'syn-6', BOT_KEY: 'syn-7', X_SECRET: 'syn-8', ANTHROPIC_API_KEY: 'syn-9', DB_PASSWORD: 'syn-10', HF_TOKEN: 'syn-11', MCMATE_PRIVATE_TOKEN: 'syn-12', MCAI_OZEL_KEY: 'syn-13', ZZ_UNRELATED_TOKEN: 'syn-14', MCAI_OLAY_ANAHTARI: 'syn-15', MCAI_IPTAL_ANAHTARI: 'syn-16', MCMATE_EVENT_KEY: 'syn-17', MCMATE_CANCEL_KEY: 'syn-18' }
+/** The only secrets a role receives without opts.allow (G31: the new key names and, for one release, the old ones). */
+const ROLE_SECRETS = { supervisor: ['MCMATE_EVENT_KEY', 'MCAI_OLAY_ANAHTARI'], 'event-hub': ['MCMATE_EVENT_KEY', 'MCAI_OLAY_ANAHTARI'], 'voice-bridge': ['DISCORD_TOKEN', 'MCMATE_TELEGRAM_TOKEN', 'MCMATE_EVENT_KEY', 'MCAI_OLAY_ANAHTARI'], mcp: ['MCMATE_EVENT_KEY', 'MCMATE_CANCEL_KEY', 'MCAI_OLAY_ANAHTARI', 'MCAI_IPTAL_ANAHTARI'] }
+const SWITCHES = { MCMATE_EVENT_HUB_KEY_FILE: '/synthetic/hub.key' }
 const FLAGS = { MCMATE_ROOT: '/synthetic/root', MCMATE_WAIT_LEGACY: '1', MCAI_PATHFINDER_GOTO_LEGACY: '1', MCMATE_GATEWAY_MAX_TOKENS: '512' }
 const HOST = { CLAUDE_CODE_ENTRYPOINT: 'claude-desktop', CLAUDE_CODE_REMOTE: 'true', CLAUDE_CODE_REMOTE_SESSION_ID: 'r1', CLAUDECODE: '1', CLAUDE_CODE_SESSION_ID: 's1', CLAUDE_CODE_CHILD_INDEX: '2', CLAUDE_CODE_MESSAGING_SOCKET: '/synthetic/sock', CLAUDE_CODE_EXECPATH: '/synthetic/claude', CLAUDE_CODE_STARTER_KIND: 'x', CLAUDE_PID: '1', CLAUDE_EFFORT: 'high' }
 const HOST_KEPT = { CLAUDE_CODE_GIT_BASH_PATH: 'S:\\git\\bash.exe', CLAUDE_CODE_AUTO_COMPACT_WINDOW: '100000', CLAUDE_CODE_PROMPT_CACHE_TTL: '5m' }
@@ -77,8 +77,8 @@ test('child-env: opts.allow, opts.secretNames and opts.extra', () => {
     assert.equal(childEnv('sdk-child', odd, { platform }).MY_OPENROUTER, 'syn-odd')
     assert.equal('MY_OPENROUTER' in childEnv('sdk-child', odd, { platform, secretNames: ['MY_OPENROUTER'] }), false)
     assert.equal(childEnv('supervisor', odd, { platform, secretNames: ['MY_OPENROUTER'], allow: ['MY_OPENROUTER'] }).MY_OPENROUTER, 'syn-odd')
-    const mcp = childEnv('mcp', FULL, { platform, extra: { MCAI_OLAY_ANAHTARI: 'syn-own', ANTHROPIC_API_KEY: '', GONE: undefined } })
-    assert.equal(mcp.MCAI_OLAY_ANAHTARI, 'syn-own')
+    const mcp = childEnv('mcp', FULL, { platform, extra: { MCMATE_EVENT_KEY: 'syn-own', ANTHROPIC_API_KEY: '', GONE: undefined } })
+    assert.equal(mcp.MCMATE_EVENT_KEY, 'syn-own')
     assert.equal(mcp.ANTHROPIC_API_KEY, '')
     assert.equal('GONE' in mcp, false)
   }
@@ -103,9 +103,10 @@ test('child-env: host markers are removed; sdk-child writes its own entry point'
     assert.equal('CLAUDE_CONFIG_DIR' in sdk, false)
     assert.equal(childEnv('mcp', FULL, { platform }).CLAUDECODE, '1')
   }
-  // rollback switch: markers stay, the entry point is not rewritten, secrets still stay out
+  // Görev 31: MCMATE_CHILD_HOST_ENV=inherit was removed; defined or not, the markers are stripped and the entry point is written
   const inherit = childEnv('sdk-child', { ...FULL, MCMATE_CHILD_HOST_ENV: 'inherit' }, { platform: 'linux' })
-  for (const [k, v] of Object.entries(HOST)) assert.equal(inherit[k], v, k)
+  for (const k of Object.keys(HOST)) if (k !== 'CLAUDE_CODE_ENTRYPOINT') assert.equal(k in inherit, false, k)
+  assert.equal(inherit.CLAUDE_CODE_ENTRYPOINT, 'sdk-ts')
   assert.equal('OPENAI_API_KEY' in inherit, false)
   const stripped = stripHostMarkers(FULL, 'linux')
   for (const k of Object.keys(HOST)) assert.equal(k in stripped, false, k)
@@ -126,8 +127,8 @@ test('child-env: sdk-child and harness-cli drop everything the earlier filters d
   const OLD_SDK = [/^ANTHROPIC_API_KEY$/i, /^ANTHROPIC_AUTH_TOKEN$/i, /^CLAUDE_CODE_OAUTH_TOKEN$/i, /^ANTHROPIC_BASE_URL$/i, /^CLAUDE_CONFIG_DIR$/i, /^DISCORD_TOKEN$/i, /TOKEN$/i, /SECRET/i, /PASSWORD/i, /^MCAI_.*ANAHTAR/i, /(?:^|_)API_?KEY$/i, /_KEY$/i]
   const OLD_CLI = [/API[_-]?KEY/i, /(^|_)KEY$/i, /TOKEN/i, /SECRET/i, /PASSWORD/i, /CREDENTIAL/i, /^ANTHROPIC_/i, /^OPENAI_/i, /^CLAUDE_CODE_OAUTH/i, /^MCAI_/i, /^MCMATE_/i, /^DISCORD_/i]
   const corpus: Record<string, string> = { ...FULL, MCMATE_SECRETS_FILE: '/synthetic/.env', OPENAI_BASE_URL: 'u', ANTHROPIC_MODEL: 'm', DISCORD_GUILD: 'g', MY_SECRET_THING: 's', CLIENTSECRET: 's', GITHUB_TOKEN_FILE: 'f', npm_config_authtoken: 't', APIKEY: 'k', KEY: 'k' }
-  // Deliberate differences: switches that must reach our own processes, and limits that only contain the word TOKENS.
-  const SDK_NOW_PASSES = new Set(['MCMATE_SAY_REQUIRE_KEY', 'MCMATE_EVENT_NO_KEY'])
+  // Deliberate differences: limits that only contain the word TOKENS.
+  const SDK_NOW_PASSES = new Set<string>()
   const CLI_NOW_PASSES = new Set(['MAX_THINKING_TOKENS'])
   for (const platform of PLATFORMS) {
     const sdk = childEnv('sdk-child', corpus, { platform, extra: {} })
@@ -160,9 +161,9 @@ test('child-env: provider and login switches do not reach the Agent SDK child', 
     assert.equal(sdk.CLAUDE_CODE_ENTRYPOINT, 'sdk-ts')
   }
   assert.ok(LOGIN_SWITCHES.prefixes.includes('CLAUDE_CODE_USE_'))
-  // rollback: MCMATE_CHILD_HOST_ENV=inherit (the same switch as the host markers)
+  // the removed MCMATE_CHILD_HOST_ENV=inherit does not bring them back
   const inherit = childEnv('sdk-child', { ...FULL, ...LOGIN, MCMATE_CHILD_HOST_ENV: 'inherit' }, { platform: 'linux' })
-  for (const [k, v] of Object.entries(LOGIN)) assert.equal(inherit[k], v, k)
+  for (const k of Object.keys(LOGIN)) assert.equal(k in inherit, false, k)
   // the caller's deliberate value still arrives
   assert.equal(childEnv('sdk-child', FULL, { platform: 'linux', extra: { CLAUDE_CODE_USE_BEDROCK: '1' } }).CLAUDE_CODE_USE_BEDROCK, '1')
 })

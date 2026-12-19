@@ -1,3 +1,4 @@
+// @ts-check
 // Task 26 (B17b): the short fixed things the bridge says without the model, by language. Turkish is the original
 // wording (and keeps its cached WAV file names); every other language falls back to English.
 import { voiceLanguage } from './settings.js';

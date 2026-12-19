@@ -33,20 +33,20 @@ const WITH_KEYS = parseSettings({
 })
 
 test('unit: stdioUpstreamEnv drops the configured key names, keeps the role own keys, flags and the spec env', () => {
-  const base = { PATH: '/synthetic/bin', [PREFIXED]: 'syn-1', [CHANNEL]: 'syn-2', [PLAIN_FLAG]: '1', MINECRAFT_HOST: '127.0.0.1', MCAI_OLAY_ANAHTARI: 'syn-3' }
+  const base = { PATH: '/synthetic/bin', [PREFIXED]: 'syn-1', [CHANNEL]: 'syn-2', [PLAIN_FLAG]: '1', MINECRAFT_HOST: '127.0.0.1', MCMATE_EVENT_KEY: 'syn-3' }
   const names = configuredSecretNames(WITH_KEYS)
   assert.ok(names.includes(PREFIXED) && names.includes(CHANNEL), names.join(','))
-  const out = stdioUpstreamEnv({ MCAI_IPTAL_ANAHTARI: 'syn-4' }, base, names)
+  const out = stdioUpstreamEnv({ MCMATE_CANCEL_KEY: 'syn-4' }, base, names)
   assert.equal(PREFIXED in out, false, 'a provider key under a project-prefixed name reached the MCP server')
   assert.equal(CHANNEL in out, false, 'a channel token under a project-prefixed name reached the MCP server')
   assert.equal(out[PLAIN_FLAG], '1')
   assert.equal(out.MINECRAFT_HOST, '127.0.0.1')
-  assert.equal(out.MCAI_OLAY_ANAHTARI, 'syn-3', 'the role own key is not affected by the list')
-  assert.equal(out.MCAI_IPTAL_ANAHTARI, 'syn-4', 'the spec env is applied last')
+  assert.equal(out.MCMATE_EVENT_KEY, 'syn-3', 'the role own key is not affected by the list')
+  assert.equal(out.MCMATE_CANCEL_KEY, 'syn-4', 'the spec env is applied last')
   // Control: without the list (the call before this fix) the value passes. This is the defect.
   assert.equal(stdioUpstreamEnv({}, base, [])[PREFIXED], 'syn-1')
-  // Rollback: the whole environment.
-  assert.equal(stdioUpstreamEnv({}, { ...base, MCMATE_MCP_ENV_LEGACY: '1' }, names)[PREFIXED], 'syn-1')
+  // Görev 31: the removed MCMATE_MCP_ENV_LEGACY=1 is not a way back.
+  assert.equal(PREFIXED in stdioUpstreamEnv({}, { ...base, MCMATE_MCP_ENV_LEGACY: '1' }, names), false)
 })
 
 /** Runs the real McpGateway against the reporting fake and returns which of `names` the child saw. */
@@ -79,8 +79,8 @@ test('real stdio child: the gateway reads the key names from the settings in use
   const env = { [PREFIXED]: 'syn-1', [CHANNEL]: 'syn-2', [PLAIN_FLAG]: '1' }
   setInstallSettings(WITH_KEYS)
   assert.deepEqual(await childReport(env, probe), { [PLAIN_FLAG]: 'set' })
-  // Rollback switch: full inheritance again.
-  assert.deepEqual(await childReport({ ...env, MCMATE_MCP_ENV_LEGACY: '1' }, probe), { [PREFIXED]: 'set', [CHANNEL]: 'set', [PLAIN_FLAG]: 'set' })
+  // The removed MCMATE_MCP_ENV_LEGACY=1: the same selection.
+  assert.deepEqual(await childReport({ ...env, MCMATE_MCP_ENV_LEGACY: '1' }, probe), { [PLAIN_FLAG]: 'set' })
   // Control: settings that do not name these variables. They are ordinary project-prefixed settings then, and pass.
   setInstallSettings(TEST_SETTINGS)
   assert.deepEqual(await childReport(env, probe), { [PREFIXED]: 'set', [CHANNEL]: 'set', [PLAIN_FLAG]: 'set' })

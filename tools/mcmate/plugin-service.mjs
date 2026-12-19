@@ -12,8 +12,8 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { forgetProcess, getHealth, makeRecord, readProcesses, recordProcess, runtimeDir, runtimeLogDir, verifyOwned, DEFAULT_EVENT_PORT } from './runtime.mjs'
 import { HUB_KEY_FILE, mcpLayout } from './mcp-launch.mjs'
-import { KEY_HEADER, SERVICE_NAME } from './event-hub.mjs'
-import { ENV_FILE_NAME, readEnvFile } from './config-store.mjs'
+import { keyHeaders, SERVICE_NAME } from './event-hub.mjs'
+import { ENV_FILE_NAME, PACKAGED, codeRootFor, readEnvFile } from './config-store.mjs'
 import { BRIDGE_STATE_FILE } from './plugin-companion.mjs'
 import { findPreset } from './providers.mjs'
 import { childEnv } from '../child-env.mjs'
@@ -32,13 +32,17 @@ export const bridgeOwnerFileFor = (bridgeStateFile) => path.join(path.dirname(br
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
-/** Where the bridge script can be: the open-source layout first, then the private checkout's folder. */
-export function voiceBridgeCandidates(root) {
-  return [path.join(root, 'packages', 'voice', 'src', 'bridge.js'), path.join(root, 'ses', 'src', 'bridge.js')]
+/**
+ * Where the bridge script can be: the open-source layout first, then the private checkout's folder. Görev 30: a
+ * packaged install root holds no program files: the code folder's places follow (codeRootFor; a checkout is unchanged).
+ */
+export function voiceBridgeCandidates(root, exists = fs.existsSync, opts = {}) {
+  const code = codeRootFor(root, { exists, ...opts })
+  return [...new Set([root, code])].flatMap((r) => [path.join(r, 'packages', 'voice', 'src', 'bridge.js'), path.join(r, 'ses', 'src', 'bridge.js')])
 }
 
-export function voiceBridgeScript(root, exists = fs.existsSync) {
-  for (const p of voiceBridgeCandidates(root)) if (exists(p)) return p
+export function voiceBridgeScript(root, exists = fs.existsSync, opts = {}) {
+  for (const p of voiceBridgeCandidates(root, exists, opts)) if (exists(p)) return p
   return null
 }
 
@@ -46,9 +50,20 @@ export function voiceBridgeScript(root, exists = fs.existsSync) {
  * Görev 20 C07: the bridge's dependencies are installed either in its own package (private checkout: ses/node_modules)
  * or hoisted by npm workspaces to the install root (open-source layout: <root>/node_modules/discord.js).
  */
-export function bridgeDepsInstalled(root, script, exists = fs.existsSync) {
+export function bridgeDepsInstalled(root, script, exists = fs.existsSync, opts = {}) {
   const pkg = path.dirname(path.dirname(script))
-  return exists(path.join(pkg, 'node_modules')) || exists(path.join(root, 'node_modules', 'discord.js'))
+  // Görev 30: a packaged install keeps its dependencies in the code folder (<package>/node_modules), not in the data root.
+  if (exists(path.join(pkg, 'node_modules')) || [...new Set([root, codeRootFor(root, { exists, ...opts })])].some((r) => exists(path.join(r, 'node_modules', 'discord.js')))) return true
+  // Görev 30 review: npx and a project install (`npm i mcmate`) hoist the dependencies beside the package
+  // (<...>/node_modules/discord.js next to <...>/node_modules/mcmate). The bridge finds them the way Node does, walking
+  // up from its folder; a checkout keeps the rule above.
+  if (!(opts.packaged ?? PACKAGED)) return false
+  for (let dir = pkg; ;) {
+    if (exists(path.join(dir, 'node_modules', 'discord.js'))) return true
+    const up = path.dirname(dir)
+    if (up === dir) return false
+    dir = up
+  }
 }
 
 /** Env var names that hold a non-empty value (process env or the install's .env; values are not kept). */
@@ -67,17 +82,17 @@ const LEGACY_DISCORD_TOKEN_FILE = ['gizli', 'discord.env']
  * Görev 18: which channels the bridge can run and why not. Nothing is read beyond file existence and env var NAMES.
  * Returns { start, channels: [...], discord: bool, reasons: [...], reason }.
  */
-export function bridgePlan({ root, config, env = process.env, voice = false, bridge = true, exists = fs.existsSync }) {
+export function bridgePlan({ root, config, env = process.env, voice = false, bridge = true, exists = fs.existsSync, code = {} }) {
   const reasons = []
   const ch = config?.channels ?? {}
   if (bridge === false || env.MCMATE_PLUGIN_BRIDGE === '0') return { start: false, channels: [], discord: false, reasons: ['turned off (--no-bridge or MCMATE_PLUGIN_BRIDGE=0)'], reason: 'turned off (--no-bridge or MCMATE_PLUGIN_BRIDGE=0)' }
-  const script = voiceBridgeScript(root, exists)
+  const script = voiceBridgeScript(root, exists, code)
   if (!script) {
     // Release fix 26: name the path this install looks at first, not a folder of another layout.
-    const reason = `bridge not installed (${voiceBridgeCandidates(root)[0]})`
+    const reason = `bridge not installed (${voiceBridgeCandidates(root, exists, code)[0]})`
     return { start: false, channels: [], discord: false, reasons: [reason], reason }
   }
-  if (!bridgeDepsInstalled(root, script, exists)) {
+  if (!bridgeDepsInstalled(root, script, exists, code)) {
     const reason = `bridge dependencies not installed (${path.join(path.dirname(path.dirname(script)), 'node_modules')}; run npm install)`
     return { start: false, channels: [], discord: false, reasons: [reason], reason }
   }
@@ -106,10 +121,13 @@ export function bridgePlan({ root, config, env = process.env, voice = false, bri
   return { start, channels, discord, reasons, reason: start ? (channels.length ? `channels: ${channels.join(', ')}` : 'forced with --voice') : `no channel ready: ${reasons.join('; ')}` }
 }
 
-/** What `start` would do; nothing is started. */
-export function servicePlan({ root, configFile, config, execPath = process.execPath, voice = false, bridge = true, env = process.env, exists = fs.existsSync }) {
+/**
+ * What `start` would do; nothing is started. `code` (Görev 30, tests): { packaged, codeRoot } for the code folder rule
+ * (config-store.mjs codeRootFor); default: this install.
+ */
+export function servicePlan({ root, configFile, config, execPath = process.execPath, voice = false, bridge = true, env = process.env, exists = fs.existsSync, code = {} }) {
   const port = config?.eventApi?.port ?? DEFAULT_EVENT_PORT
-  const layout = mcpLayout(root, exists)
+  const layout = mcpLayout(root, exists, code)
   const keyFile = path.join(layout.installRoot, HUB_KEY_FILE)
   const bridgeStateFile = path.join(layout.installRoot, BRIDGE_STATE_FILE)
   const bridgeOwnerFile = bridgeOwnerFileFor(bridgeStateFile)
@@ -118,14 +136,14 @@ export function servicePlan({ root, configFile, config, execPath = process.execP
     command: execPath,
     args: [HUB_SCRIPT, '--port', String(port), '--key-file', keyFile, ...(configFile && exists(configFile) ? ['--config', configFile] : []), '--root', root, '--bridge-state', bridgeStateFile, ...(exists(envFile) ? ['--env-file', envFile] : [])],
   }
-  const bp = bridgePlan({ root, config, env, voice, bridge, exists })
-  const script = voiceBridgeScript(root, exists)
+  const bp = bridgePlan({ root, config, env, voice, bridge, exists, code })
+  const script = voiceBridgeScript(root, exists, code)
   return {
     port,
     keyFile,
     bridgeStateFile,
     bridgeOwnerFile,
-    bridgeEnvNames: env.MCMATE_BRIDGE_FULL_ENV === '1' ? null : bridgeEnvNames(config, { voice }),
+    bridgeEnvNames: bridgeEnvNames(config, { voice }),
     // Release fix 26 (class 3): every configured secret NAME (never a value), so a key stored under a name that does
     // not look like a secret is still kept out of the processes that do not use it.
     secretNames: configuredSecretNames(config),
@@ -213,7 +231,7 @@ async function withStartLock(root, io, fn) {
 /**
  * Görev 20 A35(1): which secret names the bridge may receive: the channel token variables (channels.*.tokenEnv plus the
  * defaults the bridge falls back to) and the keys of the SELECTED cloud voice provider. Provider API keys and every
- * other secret stay out of the bridge process. MCMATE_BRIDGE_FULL_ENV=1 restores the old behaviour.
+ * other secret stay out of the bridge process.
  * Release fix 26: the cloud-free keys pass only with voice.cloud.acceptFreeTierDataUse === true (the bridge refuses the
  * free tier without that consent, so the keys are not needed before it).
  */
@@ -309,12 +327,11 @@ function mergedEnv(root, baseEnv) {
 /**
  * Child env of the bridge. Release fix 26 (B4a/Y03/A35): the install's .env and the caller's environment are merged
  * FIRST and the role selection runs on the result, so a secret exported in the shell (or inherited from a harness) is
- * filtered exactly like one in .env. `names` = bridgeEnvNames(config); null (MCMATE_BRIDGE_FULL_ENV=1) keeps the old
- * full inheritance. MCMATE_ROOT/MCMATE_CONFIG (`planEnv`) are written last.
+ * filtered exactly like one in .env. `names` = bridgeEnvNames(config) (none given: no secret passes).
+ * MCMATE_ROOT/MCMATE_CONFIG (`planEnv`) are written last.
  */
-export function bridgeChildEnv({ root, baseEnv = process.env, planEnv, names, secretNames = [], platform }) {
+export function bridgeChildEnv({ root, baseEnv = process.env, planEnv, names = [], secretNames = [], platform }) {
   const merged = mergedEnv(root, baseEnv)
-  if (!names || merged.MCMATE_BRIDGE_FULL_ENV === '1') return { ...merged, ...(planEnv ?? {}) }
   const out = childEnv('voice-bridge', merged, { allow: names, secretNames, extra: planEnv ?? {}, ...(platform ? { platform } : {}) })
   // Release fix 29 (Y03): the role table always lets the two default chat token names through; they stay only when an
   // enabled channel names them (bridgeEnvNames), so web-only / Discord-only runs do not carry the other channel's token.
@@ -331,21 +348,19 @@ export function bridgeChildEnv({ root, baseEnv = process.env, planEnv, names, se
 /**
  * Child env of the event hub (Y03 + B1): it hosts the plugin-mode advisor, so it gets the advisor provider's key and
  * no other secret, and no host markers (a hub started from an editor or desktop session would otherwise make the
- * advisor's Claude child use the host's login). MCMATE_HUB_FULL_ENV=1 restores the old full inheritance.
+ * advisor's Claude child use the host's login).
  */
 export function hubChildEnv({ root, baseEnv = process.env, names = [], secretNames = [], platform }) {
   const merged = mergedEnv(root, baseEnv)
-  if (merged.MCMATE_HUB_FULL_ENV === '1') return merged
   return childEnv('event-hub', merged, { allow: names, secretNames, ...(platform ? { platform } : {}) })
 }
 
 /**
  * Child env of the standalone supervisor (`mcmate start`, Y03 + B1): provider keys of the configured roles only; chat
- * and voice secrets stay with the bridge. MCMATE_START_FULL_ENV=1 restores the old full inheritance (.env + shell).
+ * and voice secrets stay with the bridge.
  */
 export function supervisorChildEnv({ root, baseEnv = process.env, config, extra = {}, platform }) {
   const merged = mergedEnv(root, baseEnv)
-  if (merged.MCMATE_START_FULL_ENV === '1') return { ...merged, ...extra }
   return childEnv('supervisor', merged, { allow: supervisorKeyNames(config), secretNames: configuredSecretNames(config), extra, ...(platform ? { platform } : {}) })
 }
 
@@ -458,6 +473,9 @@ export async function serviceStart({ root, configFile, config, voice = false, br
     // Release fix 26 (Y03/B1): the hub no longer inherits the caller's whole environment. The hub itself selects
     // what it loads from --env-file (event-hub.mjs), with the same role.
     const hubEnv = hubChildEnv({ root, baseEnv: io.env ?? process.env, names: plan.hubEnvNames ?? [], secretNames: plan.secretNames ?? [] })
+    // Görev 30: the hub's companion (compiled supervisor) finds the install root from MCMATE_ROOT; a packaged install
+    // hands over the resolved root (it may come from --root, or from the user's data folder).
+    if (PACKAGED) hubEnv.MCMATE_ROOT = root
     const { child, log } = spawnDetached({ spawn: io.spawn, command: plan.hub.command, args: plan.hub.args, cwd: root, root, name: 'event-hub', now: io.now, env: hubEnv })
     recordProcess(root, HUB_RECORD, makeRecord({ pid: child.pid, execPath: plan.hub.command, script: HUB_SCRIPT, log, port: plan.port, now: io.now() }))
     const t0 = Date.now()
@@ -493,7 +511,7 @@ export async function serviceStop({ root, config, io }) {
       const keyFile = path.join(mcpLayout(root).installRoot, HUB_KEY_FILE)
       let key = ''
       try { key = fs.readFileSync(keyFile, 'utf8').trim() } catch {}
-      try { await io.fetch(`http://127.0.0.1:${rec.port ?? config?.eventApi?.port ?? DEFAULT_EVENT_PORT}/shutdown`, { method: 'POST', headers: { [KEY_HEADER]: key }, signal: AbortSignal.timeout(2000) }) } catch {}
+      try { await io.fetch(`http://127.0.0.1:${rec.port ?? config?.eventApi?.port ?? DEFAULT_EVENT_PORT}/shutdown`, { method: 'POST', headers: keyHeaders(key), signal: AbortSignal.timeout(2000) }) } catch {}
       const t0 = Date.now()
       while (io.procs.isAlive(rec.pid) && Date.now() - t0 < (io.graceMs ?? 3_000)) await sleep(io.pollMs ?? 100)
     }

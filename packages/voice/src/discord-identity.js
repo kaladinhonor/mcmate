@@ -1,3 +1,4 @@
+// @ts-check
 // Discord kimliği (A06-1): kim olduğu görünen addan DEĞİL, Discord ID -> ayarlardaki people[].discordId eşlemesinden çıkar.
 // Eşleşen arkadaş: user = MC adı. Eşleşmeyen herkes: user = "misafir", görünen ad ayrı alanda (displayName).
 // Görünen ad herkes tarafından değiştirilebilir (ör. takma adını bir arkadaşın adı yapan yabancı); kimlik için kullanılmaz.

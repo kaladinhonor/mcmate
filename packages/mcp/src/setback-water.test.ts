@@ -63,7 +63,7 @@ test('acil hareket kurali: lav hep, su yalniz hava < 4 kabarcikta; eski kural ba
   assert.equal(emergencyMoveAllowed('escape_water', 9, {}), false, "B': hava 9 iken breathe ziplamasi tutmayi delmez")
   assert.equal(emergencyMoveAllowed('escape_water', undefined, {}), false)
   assert.equal(emergencyMoveAllowed('retreat', 0, {}), false)
-  assert.equal(emergencyMoveAllowed('escape_water', 15, { MCAI_SETBACK_SU_REFLEKS_ESKI: '1' }), true)
+  assert.equal(emergencyMoveAllowed('escape_water', 15, { MCMATE_SETBACK_WATER_REFLEX_LEGACY: '1' }), true)
 })
 
 test('nefes kapisi: tutmada jump yok, hava kritikse (< 4) istisna', () => {
@@ -175,9 +175,9 @@ test('bekci suda: firtinada kiyiya kisa cikis (ileri, kosu yok), cikinca durur; 
   assert.equal(bot.controlState.forward, true)
 })
 
-test('bekci suda, cikis kapali (MCAI_SETBACK_SU_CIKIS=0) ya da kiyi yok: duz tutma', () => {
+test('bekci suda, cikis kapali (MCMATE_SETBACK_WATER_EXIT=0) ya da kiyi yok: duz tutma', () => {
   assert.equal(setbackWaterExitEnabled({}), true, 'varsayilan acik')
-  assert.equal(setbackWaterExitEnabled({ MCAI_SETBACK_SU_CIKIS: '0' }), false)
+  assert.equal(setbackWaterExitEnabled({ MCMATE_SETBACK_WATER_EXIT: '0' }), false)
   for (const [blockAt, exitOn, expected] of [[pond(), false, 'off'], [pond({ noShore: true }), true, 'no_target']] as const) {
     const c = clock()
     const d = new SetbackStormDetector({}, c.now)

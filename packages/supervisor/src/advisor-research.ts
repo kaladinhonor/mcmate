@@ -7,8 +7,8 @@
 // araştırma query()'sinin seçeneklerini kurar.
 //
 // Katmanlar (araştırma query'si):
-//  1) tools: yalnız yerleşik WebSearch + WebFetch; MCP: yalnız in-process 'arastirma' sunucusu (indir, sema_oku,
-//     indirilenler). settingSources [] + strictMcpConfig: kullanıcı/proje ayarı, MCP'si, skill'i yüklenmez.
+//  1) tools: yalnız yerleşik WebSearch + WebFetch; MCP: yalnız in-process 'research' sunucusu (download, schematic_read,
+//     downloads). settingSources [] + strictMcpConfig: kullanıcı/proje ayarı, MCP'si, skill'i yüklenmez.
 //  2) disallowedTools: permissions.ts DISALLOWED_TOOLS − {WebSearch, WebFetch} + Agent/Task (kabuk/dosya yasak kalır).
 //  3) allowedTools: BOŞ (otomatik onay yok); izin listesi (5 ad) canUseTool + PreToolUse kararında; permissionMode 'default'.
 //  4) canUseTool + PreToolUse kancası aynı arastirmaKarari'ndan geçer: izin listesi, girdide gizli bilgi (gizli yol,
@@ -56,8 +56,8 @@ export interface ArastirmaAraclari {
   dosyalar(): Promise<string[]>
 }
 
-export const ARASTIRMA_SUNUCU = 'arastirma'
-export const ARASTIRMA_MCP_ARACLARI = ['indir', 'sema_oku', 'indirilenler'] as const
+export const ARASTIRMA_SUNUCU = 'research'
+export const ARASTIRMA_MCP_ARACLARI = ['download', 'schematic_read', 'downloads'] as const
 /** Araştırma oturumunda izinli araçların TAMAMI (allowedTools ve karar listesi). */
 export const ARASTIRMA_ARACLARI: readonly string[] = Object.freeze([
   'WebSearch',
@@ -83,7 +83,7 @@ export const IZINLI_DOSYA_UZANTILARI: readonly string[] = Object.freeze([
 
 const AD_PARCASI = /^[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}$/
 
-/** Düz dosya adı: `[A-Za-z0-9._-]+`, nokta ile başlamaz, `..` yok, ≤100 (indir `dosyaAdi`). */
+/** Düz dosya adı: `[A-Za-z0-9._-]+`, nokta ile başlamaz, `..` yok, ≤100 (download `fileName`). */
 export function duzAdGecerli(s: unknown): s is string {
   return typeof s === 'string' && AD_PARCASI.test(s) && !s.includes('..')
 }
@@ -237,7 +237,7 @@ const red = (message: string): PermissionResult => ({ behavior: 'deny', message 
 /** Araştırma oturumu araç kararı (senkron). İzinli 5 araç dışı, gizli bilgi, yerel/özel adres, uzun sorgu → deny. */
 export function arastirmaKarari(ad: string, girdi: unknown): PermissionResult {
   if (!ARASTIRMA_ARACLARI.includes(ad))
-    return red(`Araştırma oturumunda izinli değil: ${String(ad).slice(0, 60)}. İzinli: WebSearch, WebFetch, indir, sema_oku, indirilenler.`)
+    return red(`Araştırma oturumunda izinli değil: ${String(ad).slice(0, 60)}. İzinli: WebSearch, WebFetch, download, schematic_read, downloads.`)
   const g = (girdi && typeof girdi === 'object' && !Array.isArray(girdi) ? girdi : {}) as Record<string, unknown>
   const gizli = gizliBilgiNedeni(girdi)
   if (gizli) return red(gizli)
@@ -248,12 +248,12 @@ export function arastirmaKarari(ad: string, girdi: unknown): PermissionResult {
   } else if (ad === 'WebFetch') {
     const n = urlNedeni(g.url, false)
     if (n) return red(n)
-  } else if (ad === `mcp__${ARASTIRMA_SUNUCU}__indir`) {
+  } else if (ad === `mcp__${ARASTIRMA_SUNUCU}__download`) {
     const n = urlNedeni(g.url, true)
     if (n) return red(n)
-    if (g.dosyaAdi !== undefined && !duzAdGecerli(g.dosyaAdi)) return red('dosyaAdi düz ad olmalı ([A-Za-z0-9._-], yol yok).')
-  } else if (ad === `mcp__${ARASTIRMA_SUNUCU}__sema_oku`) {
-    if (!dosyaAdiGecerli(g.dosya)) return red('dosya, indirilenler listesindeki göreli ad olmalı (ör. ev.schem ya da klasor/ev.schem; mutlak yol ve .. yok).')
+    if (g.fileName !== undefined && !duzAdGecerli(g.fileName)) return red('fileName düz ad olmalı ([A-Za-z0-9._-], yol yok).')
+  } else if (ad === `mcp__${ARASTIRMA_SUNUCU}__schematic_read`) {
+    if (!dosyaAdiGecerli(g.file)) return red('file, indirilenler listesindeki göreli ad olmalı (ör. ev.schem ya da klasor/ev.schem; mutlak yol ve .. yok).')
   }
   return { behavior: 'allow', updatedInput: g }
 }
@@ -268,7 +268,7 @@ export const dnsCozucu: AdresCozucu = async (host) => (await dnsP.lookup(host, {
  * olay API'si). Çözülemezse/zaman aşımında reddeder (Görev 20 A15(a)). null: karışma (genel adres).
  */
 export async function adresKarari(ad: string, girdi: unknown, cozumle: AdresCozucu, zamanAsimiMs = 3000): Promise<PermissionResult | null> {
-  if (ad !== 'WebFetch' && ad !== `mcp__${ARASTIRMA_SUNUCU}__indir`) return null
+  if (ad !== 'WebFetch' && ad !== `mcp__${ARASTIRMA_SUNUCU}__download`) return null
   const u = (girdi as { url?: unknown } | null)?.url
   if (typeof u !== 'string') return null
   let host: string
@@ -306,6 +306,8 @@ export async function adresKarari(ad: string, girdi: unknown, cozumle: AdresCozu
 // Ölçüm (log sözleşmesi: araclar/webArama/turlar — ADLARI KORU)
 // ---------------------------------------------------------------------------------------------
 
+// Görev 31: araç adları download / schematic_read / downloads oldu; günlük anahtarları (indir, sema_oku, indirilenler)
+// ölçüm araçları ayrıştırdığı için değişmez (ARAC_ANAHTARI yeni araç adını eski anahtara eşler).
 export interface AracSayimi {
   WebSearch: number
   WebFetch: number
@@ -344,9 +346,9 @@ const ARAC_ANAHTARI: Readonly<Record<string, keyof AracSayimi>> = {
   web_search: 'WebSearch',
   WebFetch: 'WebFetch',
   web_fetch: 'WebFetch',
-  [`mcp__${ARASTIRMA_SUNUCU}__indir`]: 'indir',
-  [`mcp__${ARASTIRMA_SUNUCU}__sema_oku`]: 'sema_oku',
-  [`mcp__${ARASTIRMA_SUNUCU}__indirilenler`]: 'indirilenler',
+  [`mcp__${ARASTIRMA_SUNUCU}__download`]: 'indir',
+  [`mcp__${ARASTIRMA_SUNUCU}__schematic_read`]: 'sema_oku',
+  [`mcp__${ARASTIRMA_SUNUCU}__downloads`]: 'indirilenler',
 }
 
 /** assistant mesajındaki tool_use / server_tool_use bloklarını sayar (blok kimliğiyle tekil). */
@@ -390,7 +392,7 @@ export function olcumOzeti(o: ArastirmaOlcumu): { araclar: AracSayimi; webArama:
 }
 
 // ---------------------------------------------------------------------------------------------
-// In-process MCP sunucusu: indir, sema_oku, indirilenler
+// In-process MCP sunucusu: download, schematic_read, downloads
 // ---------------------------------------------------------------------------------------------
 
 /** Çağrı başına araştırma bağlamı (Danisman → Cagirici). */
@@ -409,17 +411,17 @@ const yolGizle = (s: string) => s.replace(/[A-Za-z]:[\\/][^\s"'<>|]*/g, (m) => g
 const kisalt = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + '…' : s)
 const hataMetni = (e: unknown) => kisalt(yolGizle(String((e as Error)?.message ?? e)), 200)
 
-/** In-process 'arastirma' sunucusunun araç tanımları (indir, sema_oku, indirilenler). */
+/** In-process 'research' sunucusunun araç tanımları (download, schematic_read, downloads). */
 export function arastirmaAracTanimlari(araclar: ArastirmaAraclari, o: { isteyen: string; olcum?: ArastirmaOlcumu }): SdkMcpToolDefinition<any>[] {
   const sonuc = (text: string, isError = false) => ({ content: [{ type: 'text' as const, text }], ...(isError ? { isError: true } : {}) })
   return [
       tool(
-        'indir',
-        'Yapı planı ya da veri dosyasını indirilenler klasörüne indirir. Yalnız https; izinli uzantılar .schem .schematic .litematic .nbt .json .txt .md .png .jpg (gerekirse .zip). Boyut ve saatlik sayı sınırı vardır. İndirilen dosya ASLA çalıştırılmaz. Yalnız gerekli plan dosyasını indir.',
-        { url: z.string().min(8).max(2000), dosyaAdi: z.string().min(1).max(100).optional() },
-        async ({ url, dosyaAdi }) => {
+        'download',
+        'Download a build plan or data file into the downloads folder. https only; allowed extensions .schem .schematic .litematic .nbt .json .txt .md .png .jpg (.zip if needed). Size and hourly count limits apply. A downloaded file is NEVER executed. Download only the plan file you need.',
+        { url: z.string().min(8).max(2000), fileName: z.string().min(1).max(100).optional() },
+        async ({ url, fileName }) => {
           try {
-            const r = await araclar.indir({ url, ...(dosyaAdi ? { dosyaAdi } : {}), isteyen: o.isteyen })
+            const r = await araclar.indir({ url, ...(fileName ? { dosyaAdi: fileName } : {}), isteyen: o.isteyen })
             const ad = r.dosya ? goreliAd(r.dosya) : ''
             if (r.ok && ad && o.olcum && !o.olcum.indirilen.includes(ad)) o.olcum.indirilen.push(ad)
             return sonuc(kisalt(yolGizle(`${r.mesaj}${ad ? ` (dosya: ${ad})` : ''}`), 600), !r.ok)
@@ -430,12 +432,12 @@ export function arastirmaAracTanimlari(araclar: ArastirmaAraclari, o: { isteyen:
         { annotations: { openWorldHint: true } },
       ),
       tool(
-        'sema_oku',
-        'İndirilen yapı planı dosyasının özeti (boyut, blok sayısı, malzeme listesi). dosya: indirilenler listesindeki düz ad.',
-        { dosya: z.string().min(1).max(100) },
-        async ({ dosya }) => {
+        'schematic_read',
+        'Summary of a downloaded build plan file (size, block count, material list). file: plain name from the downloads list.',
+        { file: z.string().min(1).max(100) },
+        async ({ file }) => {
           try {
-            return sonuc(kisalt(yolGizle(String(await araclar.semaOzet(dosya))), 3000))
+            return sonuc(kisalt(yolGizle(String(await araclar.semaOzet(file))), 3000))
           } catch (e) {
             return sonuc(`Şema okunamadı: ${hataMetni(e)}`, true)
           }
@@ -443,8 +445,8 @@ export function arastirmaAracTanimlari(araclar: ArastirmaAraclari, o: { isteyen:
         { annotations: { readOnlyHint: true } },
       ),
       tool(
-        'indirilenler',
-        'İndirilenler klasöründeki dosyaların adları.',
+        'downloads',
+        'Names of the files in the downloads folder.',
         {},
         async () => {
           try {

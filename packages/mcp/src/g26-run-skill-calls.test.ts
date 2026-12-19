@@ -325,11 +325,11 @@ test('G26 B5: guardToolName says chat only when the server runs exactly one soci
   assert.equal(guardToolName('run_skill', { steps: [CHAT] }), 'run_skill')
   assert.equal(guardToolName('run_skill', { skillId: 'chat', params: { message: 'x' } }), 'run_skill')
   assert.equal(guardToolName('quick_status', CHAT), 'quick_status')
-  // Old behaviour switch.
+  // Görev 31: the old behaviour switch was removed; set or not, nested steps keep the call an action.
   const before = process.env.MCMATE_PLUGIN_GUARD_STEPS_LEGACY
   process.env.MCMATE_PLUGIN_GUARD_STEPS_LEGACY = '1'
   try {
-    assert.equal(guardToolName('run_skill', { skillId: 'social.chat', params: { steps: [CHAT, GUI] } }), 'social_chat')
+    assert.equal(guardToolName('run_skill', { skillId: 'social.chat', params: { steps: [CHAT, GUI] } }), 'run_skill')
   } finally {
     if (before === undefined) delete process.env.MCMATE_PLUGIN_GUARD_STEPS_LEGACY
     else process.env.MCMATE_PLUGIN_GUARD_STEPS_LEGACY = before

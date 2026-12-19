@@ -66,10 +66,14 @@ test('waker core: decide() for idle and busy sessions', () => {
 })
 
 test('waker core: stop words equal the voice/MCP list, research hint names the host tools', () => {
-  for (const s of ['dur', 'durdur', 'STOP', 'halt', 'kes', 'birak']) assert.equal(core.isStop({ text: s, role: 'owner' }), true, s)
+  for (const s of ['dur', 'durdur', 'STOP', 'halt', 'kes', 'birak', 'iptal', 'yeter']) assert.equal(core.isStop({ text: s, role: 'owner' }), true, s)
   for (const s of ['durum', 'kesmek', 'stopper', '']) assert.equal(core.isStop({ text: s, role: 'owner' }), false, s)
-  assert.equal(core.isStop({ text: 'x '.repeat(30) + 'dur', role: 'owner' }), true)
+  // Görev 31 M1: the voice bridge's rule (ses/src/stop.js): only stop words besides wake names and filler. A sentence
+  // that merely holds a stop word ("ağacı kes", "x x ... dur") is a request, not a stop (it used to be one up to 80 chars).
+  assert.equal(core.isStop({ text: 'x '.repeat(30) + 'dur', role: 'owner' }), false, 'a stop word inside other words is not a stop')
+  assert.equal(core.isStop({ text: 'ağacı kes', role: 'owner' }), false)
   assert.equal(core.isStop({ text: 'x '.repeat(50) + 'dur', role: 'owner' }), false, 'long messages are not a stop')
+  assert.equal(core.isStop({ text: 'Botley dur', role: 'owner' }, ['Botley']), true, 'wake names are skipped')
   const ask = { source: 'discord', role: 'friend', text: 'internetten araştır: sniffer' }
   assert.equal(core.needsResearch(ask), true)
   assert.equal(core.needsResearch({ ...ask, role: 'guest' }), false)

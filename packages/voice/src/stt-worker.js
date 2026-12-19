@@ -1,3 +1,4 @@
+// @ts-check
 // STT iş parçacığı (A07-3): sherpa çözümlemesi ana olay döngüsünü tıkamasın (@discordjs/voice 20 ms ses döngüsü).
 // Ana taraf: stt-client.js (SttIsci). Mesajlar:
 //   -> {t:'besle', id, f: Float32Array}   16 kHz mono parça (akış yoksa açılır)

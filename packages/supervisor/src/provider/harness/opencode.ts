@@ -125,7 +125,7 @@ export class OpenCodeServer {
         const m = /listening on (http:\/\/127\.0\.0\.1:\d+)/.exec(out)
         if (m) {
           clearTimeout(t)
-          resolve(m[1])
+          resolve(m[1]!)
         }
       })
       child.stderr!.on('data', (d: Buffer) => {

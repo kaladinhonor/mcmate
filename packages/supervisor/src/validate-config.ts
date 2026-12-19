@@ -6,7 +6,7 @@ import fs from 'node:fs'
 import { ProviderSettingsSchema, bridgeUrlProblem, cloudEndpointProblem, type Settings } from './settings/schema.js'
 import path from 'node:path'
 import { z } from 'zod'
-import { BOT_DIR, forbiddenAccounts, installSettings } from './config.js'
+import { BOT_DIR, botDosyasi, forbiddenAccounts, installSettings } from './config.js'
 import { parseTablo } from './notifications.js'
 import { playerRoleNotice, playerRoleProblem, resolveRoles } from './provider/roles.js'
 import { harnessBinaryProblem } from './provider/harness/index.js'
@@ -230,11 +230,9 @@ export function settingsNotices(s: Pick<Settings, 'session' | 'voice'>, env: Nod
     out.push('voice.bridge.url is plain http to a non-loopback host (allowed by MCMATE_BRIDGE_URL_ALLOW_HTTP=1): the bridge key and what the bot says travel unencrypted')
   // Second review: an inherited cloud-provider switch is removed from the Claude child's environment without a
   // word; someone who set it on purpose would land on the configured login unnoticed. Names only, never values.
-  if (env.MCMATE_CHILD_HOST_ENV !== 'inherit') {
-    const cloud = Object.keys(env).filter((k) => /^CLAUDE_CODE_USE_(?:BEDROCK|VERTEX|FOUNDRY)$/i.test(k) && String(env[k] ?? '').trim() !== '' && env[k] !== '0')
-    if (cloud.length)
-      out.push(`${cloud.sort().join(', ')} is set in the environment but is not passed to the Claude process of the player or the advisor: they use the provider and login from the settings (MCMATE_CHILD_HOST_ENV=inherit passes the host's variables through)`)
-  }
+  const cloud = Object.keys(env).filter((k) => /^CLAUDE_CODE_USE_(?:BEDROCK|VERTEX|FOUNDRY)$/i.test(k) && String(env[k] ?? '').trim() !== '' && env[k] !== '0')
+  if (cloud.length)
+    out.push(`${cloud.sort().join(', ')} is set in the environment but is not passed to the Claude process of the player or the advisor: they use the provider and login from the settings`)
   const tz = timeZoneProblem(env)
   if (tz) out.push(tz)
   return out
@@ -332,7 +330,7 @@ export function dogrulaHepsi(
   }
   else if (kisi.hata) hatalar.push(`bot/kisiler.json: ${kisi.hata}`)
   else hatalar.push(...zodHatalari('kisiler.json', KisilerSemasi.safeParse(kisi.veri)))
-  const bil = oku(path.join(dir, 'notifications.json'))
+  const bil = oku(botDosyasi('notifications.json', dir))
   if (bil.yok) uyarilar.push('bot/notifications.json: dosya yok (varsayılan tablo)')
   else if (bil.hata) hatalar.push(`bot/notifications.json: ${bil.hata}`)
   else
@@ -341,7 +339,7 @@ export function dogrulaHepsi(
     } catch (e: any) {
       hatalar.push(String(e?.message ?? e).replace(/^notifications\.json/, 'bot/notifications.json'))
     }
-  const prof = oku(path.join(dir, 'mcp-profiles.json'))
+  const prof = oku(botDosyasi('mcp-profiles.json', dir))
   if (prof.yok) hatalar.push('bot/mcp-profiles.json: dosya yok')
   else if (prof.hata) hatalar.push(`bot/mcp-profiles.json: ${prof.hata}`)
   else hatalar.push(...zodHatalari('mcp-profiles.json', ProfillerSemasi.safeParse(prof.veri)))

@@ -28,6 +28,7 @@ const TAIL = [
   '', // bot name
   'Owner', '', '', // owner (no Discord id), no friend
   'n', 'n', // discord, voice
+  '', // idle play: Enter = yes
 ]
 
 test('setup (interactive): player mode "installed harness" → OpenCode, concrete model, effort medium/high', async () => {

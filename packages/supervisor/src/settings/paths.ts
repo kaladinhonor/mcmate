@@ -1,6 +1,7 @@
 // Install paths in one place (TASARIM §4). No drive letters or user names are hard-coded: everything is
-// derived from the install root, which is MCMATE_ROOT or the checkout that contains this file.
-//   MCMATE_ROOT    install root (repository checkout)
+// derived from the install root, which is MCMATE_ROOT or the checkout that contains this file (Görev 30: a packaged
+// install, `npm i -g mcmate` / `npx mcmate`, uses the user's data folder instead; see defaultRoot below).
+//   MCMATE_ROOT    install root (repository checkout, or any data folder)
 //   MCMATE_CONFIG  explicit config file; when set it is the only candidate and must exist
 import fs from 'node:fs'
 import os from 'node:os'
@@ -57,9 +58,66 @@ export function packageRoot(checkout: string, exists: (p: string) => boolean = f
   return isOssLayout(checkout, exists) ? path.join(checkout, 'packages') : checkout
 }
 
+// ---------------------------------------------------------------------------------------------
+// Görev 30: install kind and the default install (data) root. Same rule as tools/install-kind.mjs (a contract test,
+// tools/test/g30-data-root-contract.test.mjs, compares every copy): a checkout keeps its data in the checkout; a
+// packaged install (`npm i -g mcmate`, `npx mcmate`: code inside node_modules, no .git) never writes into its own
+// folder and uses the user's data folder. MCMATE_ROOT always wins.
+// ---------------------------------------------------------------------------------------------
+
+export const APP_DIR_NAME = 'mcmate'
+export type InstallKind = 'git' | 'npx' | 'npm' | 'source'
+
+export interface RootProbe {
+  codeRoot?: string
+  exists?: (p: string) => boolean
+  realpath?: (p: string) => string
+  platform?: NodeJS.Platform | string
+  env?: NodeJS.ProcessEnv
+  home?: string
+}
+
+/** The user's data folder for mcmate (Windows %APPDATA%\mcmate, macOS Application Support, Linux XDG data home). */
+export function userDataRoot({ platform = process.platform, env = process.env, home = os.homedir() }: RootProbe = {}): string {
+  const p = platform === 'win32' ? path.win32 : path.posix
+  const abs = (v: unknown): string => {
+    const s = String(v ?? '').trim()
+    return s && p.isAbsolute(s) ? s : ''
+  }
+  if (platform === 'win32') return p.join(abs(env.APPDATA) || p.join(home, 'AppData', 'Roaming'), APP_DIR_NAME)
+  if (platform === 'darwin') return p.join(home, 'Library', 'Application Support', APP_DIR_NAME)
+  return p.join(abs(env.XDG_DATA_HOME) || p.join(home, '.local', 'share'), APP_DIR_NAME)
+}
+
+/** How the code folder was installed: git clone (also `npm link`), npx cache, npm install, or a plain source tree. */
+export function installKind({ codeRoot = findCheckoutRoot(fileURLToPath(import.meta.url)), exists = fs.existsSync, realpath = (p: string) => fs.realpathSync.native(p) }: RootProbe = {}): InstallKind {
+  let real = codeRoot
+  try { real = realpath(codeRoot) } catch {}
+  if (exists(path.join(real, '.git')) || exists(path.join(codeRoot, '.git'))) return 'git'
+  const parts = real.split(/[\\/]+/)
+  if (!parts.includes('node_modules')) return 'source'
+  return parts.includes('_npx') ? 'npx' : 'npm'
+}
+
+export function isPackagedKind(kind: string): boolean {
+  return kind === 'npm' || kind === 'npx'
+}
+
+/** Root used without MCMATE_ROOT: the checkout itself, or the user data folder when the code is packaged. */
+export function defaultRoot(probe: RootProbe = {}): string {
+  const codeRoot = probe.codeRoot ?? findCheckoutRoot(fileURLToPath(import.meta.url))
+  if (!isPackagedKind(installKind({ ...probe, codeRoot }))) return codeRoot
+  return userDataRoot(probe)
+}
+
+/** True when the code that runs is a packaged install (npm / npx): data then lives under the install root only. */
+export function isPackagedCode(probe: RootProbe = {}): boolean {
+  return isPackagedKind(installKind({ ...probe, codeRoot: probe.codeRoot ?? findCheckoutRoot(fileURLToPath(import.meta.url)) }))
+}
+
 export function rootDir(env: NodeJS.ProcessEnv = process.env, here: string = fileURLToPath(import.meta.url)): string {
   const e = env.MCMATE_ROOT?.trim()
-  return e ? path.resolve(e) : findCheckoutRoot(here)
+  return e ? path.resolve(e) : defaultRoot({ codeRoot: findCheckoutRoot(here) })
 }
 
 export function installPaths(env: NodeJS.ProcessEnv = process.env, here?: string): InstallPaths {

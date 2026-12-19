@@ -9,7 +9,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
-import { ROOT, MCP_DIST, importSup, importVoice } from './layout.mjs'
+import { MCP_DIST, importSup, importVoice } from './layout.mjs'
 import { createEventHub, writeKeyFile, verifySender, chatPersonFor as hubChatPersonFor } from '../mcmate/event-hub.mjs'
 import { HUB_KEY_FILE } from '../mcmate/mcp-launch.mjs'
 import { makeRecord, recordProcess, stopOwned } from '../mcmate/runtime.mjs'
@@ -23,7 +23,6 @@ const { channelEventError } = await importVoice('channels/contract.js')
 const require = createRequire(import.meta.url)
 const sendEvent = require('../send-event.cjs')
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'mcmate-contract-'))
-const KEY = 'k'.repeat(8) + 'A1b2C3d4E5f6G7h8I9j0K1l2'
 
 /** Loopback-only fetch (the tests must not reach any other address). */
 const localFetch = (url, opts) => {
@@ -150,6 +149,8 @@ test('contract (b): the key the hub / supervisor writes is the key the bridge, s
     const shutdown = seen.find((s) => s.url.endsWith('/shutdown'))
     assert.ok(shutdown, 'stop called /shutdown')
     assert.equal(shutdown.headers[api.OLAY_BASLIK], hub.key, 'mcmate stop sends the key from the key file')
+    // Görev 31: and under the older header name for one release (a supervisor one release older still running).
+    assert.equal(shutdown.headers[api.ESKI_OLAY_BASLIK], hub.key)
   } finally {
     await hub.close()
   }
@@ -190,7 +191,7 @@ test('contract (c): events built by the bridge (chat, discord) are accepted by t
   const hub = createEventHub({ port: 0, people: [] })
   const { port } = await hub.listen()
   try {
-    const r = await localFetch(`http://127.0.0.1:${port}/event`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-mcai-olay': hub.key }, body: JSON.stringify({ ...body, istekId: 'req-1234' }) })
+    const r = await localFetch(`http://127.0.0.1:${port}/event`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-mcmate-event-key': hub.key }, body: JSON.stringify({ ...body, istekId: 'req-1234' }) })
     assert.equal(r.status, 202)
     const ev = hub.events()[0]
     assert.equal(ev.source, 'chat')
@@ -210,7 +211,7 @@ test('contract (d): the MCP HubClient follows the hub epoch; the first message a
   const { HubClient } = await import(pathToFileURL(file).href)
   const root = tmp()
   const keyFile = path.join(root, '.runtime', 'olay-anahtari')
-  const post = (port, key, text) => localFetch(`http://127.0.0.1:${port}/event`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-mcai-olay': key }, body: JSON.stringify({ source: 'chat', channel: 'web', userRef: 'web:panel', text }) })
+  const post = (port, key, text) => localFetch(`http://127.0.0.1:${port}/event`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-mcmate-event-key': key }, body: JSON.stringify({ source: 'chat', channel: 'web', userRef: 'web:panel', text }) })
 
   const hub1 = createEventHub({ port: 0, people: [] })
   const { port } = await hub1.listen()
@@ -312,6 +313,44 @@ test('contract (e): web:panel when nobody claims a web identity is decided the s
   // Whatever the decision is (owner or guest), all three must make the same one: the bridge uses it for the modelless
   // stop path and the panel's "not verified" message, the supervisor / hub for permissions.
   assert.deepEqual({ b: r.bridge, h: r.hub }, { b: r.supervisor, h: r.supervisor }, `web:panel owner fallback differs: ${JSON.stringify(r)}`)
+})
+
+// Görev 31 (2c): a role that is not owner, trusted or friend (a typo such as "Guest", or "admin") is a guest everywhere;
+// the bridge already used this allow list, the hub, mcmate mcp and the supervisor counted such a person as a friend.
+test('contract (e) G31 2c: a wrong role is a guest for bridge, supervisor and hub (Discord too)', async (t) => {
+  const eq = await importSup('event-queue.js')
+  if (!eq) return t.skip('supervisor not built')
+  const people = [
+    { minecraftName: 'Owner', role: 'owner', identities: { telegram: '555' } },
+    { minecraftName: 'Typo', role: 'Guest', discordId: '100000000000002', identities: { telegram: '556' } },
+    { minecraftName: 'Admin', role: 'admin', identities: { telegram: '558' } },
+    { minecraftName: 'NoRole', discordId: '100000000000003', identities: { telegram: '777' } },
+  ]
+  const rows = await decisions({ people }, eq)
+  const by = Object.fromEntries(rows.map((r) => [r.ref, r]))
+  assert.deepEqual(by['telegram:556'], { ref: 'telegram:556', bridge: null, supervisor: null, hub: null })
+  assert.deepEqual(by['telegram:558'], { ref: 'telegram:558', bridge: null, supervisor: null, hub: null })
+  assert.deepEqual(by['telegram:777'], { ref: 'telegram:777', bridge: 'NoRole', supervisor: 'NoRole', hub: 'NoRole' })
+  assert.equal(verifySender({ source: 'discord_text', discordId: '100000000000002', text: 'hi' }, people).verifiedFriend, false, 'Discord: a wrong role is a guest')
+  assert.equal(verifySender({ source: 'discord_text', discordId: '100000000000003', text: 'hi' }, people).verifiedFriend, true, 'no role = friend')
+})
+
+// Görev 31 (7e): MCMATE_WEB_PANEL_OWNER_FALLBACK=0 was read by the bridge only; the supervisor and the hub kept the
+// owner fallback, so the same panel message was a guest for one and the owner for the others.
+test('contract (e) G31 7e: MCMATE_WEB_PANEL_OWNER_FALLBACK=0 is applied by bridge, supervisor and hub alike', async (t) => {
+  const eq = await importSup('event-queue.js')
+  if (!eq) return t.skip('supervisor not built')
+  const people = [{ minecraftName: 'Owner', role: 'owner' }, { minecraftName: 'Alice', role: 'friend' }]
+  const saved = process.env.MCMATE_WEB_PANEL_OWNER_FALLBACK
+  try {
+    delete process.env.MCMATE_WEB_PANEL_OWNER_FALLBACK
+    assert.deepEqual((await decisions({ people }, eq)).find((x) => x.ref === 'web:panel'), { ref: 'web:panel', bridge: 'Owner', supervisor: 'Owner', hub: 'Owner' })
+    process.env.MCMATE_WEB_PANEL_OWNER_FALLBACK = '0'
+    assert.deepEqual((await decisions({ people }, eq)).find((x) => x.ref === 'web:panel'), { ref: 'web:panel', bridge: null, supervisor: null, hub: null })
+  } finally {
+    if (saved === undefined) delete process.env.MCMATE_WEB_PANEL_OWNER_FALLBACK
+    else process.env.MCMATE_WEB_PANEL_OWNER_FALLBACK = saved
+  }
 })
 
 test('contract (e): the hub chatPersonFor export is the rule verifySender uses', () => {

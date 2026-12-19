@@ -167,7 +167,8 @@ export async function stopOwned({ root, procs, fetchImpl, graceMs, pollMs = 250,
         // Görev 20 A14(1a): /shutdown requires the per-start event key (<root>/.runtime/olay-anahtari).
         let key = ''
         try { key = fs.readFileSync(path.join(root, '.runtime', 'olay-anahtari'), 'utf8').trim() } catch {}
-        await fetchImpl(`http://127.0.0.1:${port}/shutdown`, { method: 'POST', headers: key ? { 'x-mcai-olay': key } : {}, signal: AbortSignal.timeout(3000) })
+        // Görev 31: both key header names for one release (the running supervisor may be one release older).
+        await fetchImpl(`http://127.0.0.1:${port}/shutdown`, { method: 'POST', headers: key ? { 'x-mcmate-event-key': key, 'x-mcai-olay': key } : {}, signal: AbortSignal.timeout(3000) })
       } catch {}
     }
     let asked = Boolean(health && health.pid === rec.pid)

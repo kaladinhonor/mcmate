@@ -6,10 +6,35 @@
 
 ## Gereksinimler
 
-- Node.js 24 ya da üstü ve Git. Discord ses kanalı Node.js 24.17 ya da üstünü ister (bkz. [Yerel ses ön koşulları](#yerel-ses-ön-koşulları)).
+- Node.js 24 ya da üstü. Git yalnız [kaynaktan kurulum](#kaynaktan-kurulum-geliştiriciler-için) için gerekir. Discord ses kanalı Node.js 24.17 ya da üstünü ister (bkz. [Yerel ses ön koşulları](#yerel-ses-ön-koşulları)).
+- Windows, Linux ya da macOS.
 - Bot çalıştırmana izin verilen bir Minecraft: Java Edition sunucusu (ilk deneme için en iyisi kendi yerel sunucun).
 - Bot için ayrı bir Minecraft hesabı. Ana hesabını asla kullanma.
 - En az bir model sağlayıcısı: API anahtarı, yerel Ollama ya da isteğe bağlı bir abonelik girişi (bkz. [Sağlayıcılar ve modeller](providers.tr.md)).
+
+## npm ile kurulum
+
+```sh
+npx mcmate setup          # sihirbazı çalıştırır; npm'in önbellek kopyası dışında kalıcı bir şey kurulmaz
+```
+
+ya da mcmate'i kurulu tut:
+
+```sh
+npm i -g mcmate
+mcmate setup
+mcmate start
+```
+
+Bu kılavuzun geri kalanındaki komutlar `npx mcmate ...` biçiminde yazılmıştır; bu biçim kaynak checkout'unda ve `npx` ile çalışır. `npm i -g mcmate` sonrasında bunun yerine `mcmate ...` yaz.
+
+- **Tek paket.** `mcmate`, sıkıştırılmış yaklaşık 17 MB'lık (açılınca yaklaşık 160 MB) tek bir npm paketidir. Yamalı Minecraft 26.3 protokol yığını zaten içindedir: bilgisayarında hiçbir şey derlenmez ve mcmate'in kendi kurulum betiği yoktur. Yalnız Java Edition verisi dahildir.
+- **Paket klasörüne hiçbir şey yazılmaz.** Ayarlar, günlükler ve veriler kullanıcı veri klasörüne gider (bkz. [npm ya da npx kurulumunun veri klasörü](#npm-ya-da-npx-kurulumunun-veri-klasörü)).
+- **Ses modülleri isteğe bağlıdır.** Ses için iki yerel modül (`@discordjs/opus`, `sherpa-onnx-node`) isteğe bağlı bağımlılıktır. Biri kurulamazsa mcmate yine kurulur, ses kapalı kalır ve `mcmate doctor` bunu söyler. `@discordjs/opus` ikilisini bir kurulum betiğiyle indirir ve yeni npm sürümleri bağımlılıkların kurulum betiklerini engelleyebilir (npm 11.21 yalnız uyarır); sesi kullanacaksan `npm i -g mcmate --allow-scripts=@discordjs/opus` ile kur ya da her kurulum ve güncelleme için bir kez izin ver: `npm config set allow-scripts=@discordjs/opus --location=user`.
+
+## Kaynaktan kurulum (geliştiriciler için)
+
+mcmate'in kendisi üzerinde çalışacaksan ya da yayımlanmamış bir commit'i çalıştıracaksan bunu kullan. Her şey checkout'ta kalır.
 
 ```sh
 git clone https://github.com/kaladinhonor/mcmate.git
@@ -20,7 +45,7 @@ npm run build
 npx mcmate setup
 ```
 
-`npm run bootstrap`, `vendor:stack`, `npm ci --include=dev` ve `npm run build` adımlarını tek seferde çalıştırır. Yamalı Minecraft 26.3 protokol yığını kaynaktan derlendiği için 0.1.0'da npm kayıt defterinden kurulum desteklenmiyor.
+`npm run bootstrap`, `vendor:stack`, `npm ci --include=dev` ve `npm run build` adımlarını tek seferde çalıştırır. Yamalı Minecraft 26.3 protokol yığını burada kaynaktan derlenir. Klonun içinde `npx mcmate` klonun kendi CLI'sini çalıştırır ve hiçbir şey indirmez. Ses yüklenemezse `npm rebuild @discordjs/opus` çalıştır.
 
 ## Sihirbazı çalıştır
 
@@ -28,18 +53,19 @@ npx mcmate setup
 
 ### Sorular
 
-1. **Dil**: `en` ya da `tr`. Sihirbazın, komut satırının ve botun sohbet dilini belirler.
+1. **Dil**: `en` ya da `tr`. Sihirbazın, komut satırının ve botun sohbet dilini belirler; ayrıca modelsiz "dur" cevabının, MCP sunucusunun oyun olayı metinlerinin ve süpervizörün modelsiz bildirimlerinin dilidir.
 2. **Sağlayıcılar**: listeden bir ya da birkaçını seç. Her API anahtarlı sağlayıcı için ortam değişkeninin *adını* (ör. `ANTHROPIC_API_KEY`) verirsin, istersen anahtarı yapıştırırsın. Abonelik girişleri risk uyarısıyla gösterilir ve `I understand` yazmanı ister.
 3. **Rol başına model**: *oyuncu* oyunda hareket eder, *danışman* büyük işleri planlar. Önbellekteki model listesinden seç, bir model kimliği yaz ya da `auto` bırak (önerilen model seçilir).
 4. **Saatlik bütçe**: saatte en çok model çağrısı (varsayılan 400) ve isteğe bağlı olarak saatte en çok USD (`budgets.player`). Sınırda bot saat penceresinin kalanında kendi başına hareket etmeyi bırakır; doğrulanmış arkadaşların istekleri sınırın 1,5 katına kadar yanıtlanır, sonra her şey bekler (bkz. [Bütçeler ve sınırlar](#bütçeler-ve-sınırlar)).
 5. **Sunucu**: adres, port, Minecraft sürümü (boş = bağlanırken algıla), hesap türü (`offline` ya da `microsoft`) ve offline modda botun kullanıcı adı.
    - **Microsoft hesabı**: sihirbaz hemen giriş yapmayı önerir (bkz. [Microsoft girişi](#microsoft-girişi)).
-   - **Giriş eklentisi**: sunucu AuthMe ya da benzeri bir `/login` eklentisi kullanıyorsa botun şifresini tutacak ortam değişkeninin *adını* ver (varsayılan `MCMATE_LOGIN_PASSWORD`). Sihirbaz şifreyi asla sormaz; doldurman için `.env` dosyasına boş bir satır ekler.
+   - **Giriş eklentisi**: sunucu AuthMe ya da benzeri bir `/login` eklentisi kullanıyorsa botun şifresini tutacak ortam değişkeninin *adını* ver (varsayılan `MCMATE_LOGIN_PASSWORD`). Sihirbaz şifreyi asla sormaz; doldurman için `.env` dosyasına boş bir satır ekler. mcmate bu ayarı henüz uygulamıyor: MCP sunucusu giriş şifresini yalnız profilindeki `SERVER_LOGIN_PASSWORD_FILE` ile adı verilen dosyadan okur (bkz. [Henüz uygulanmayan ayarlar](#henüz-uygulanmayan-ayarlar)).
    - **Sahibin izni**: kendi makinende olmayan bir sunucu için, orada bot çalıştırmak üzere sunucu sahibinin iznine sahip olduğunu onaylamak için sunucu adresini yeniden yaz. Onay zaman damgasıyla kaydedilir (`server.ownerPermission`). Onay yoksa `mcmate doctor` uyarır, `mcmate doctor --real` hata bildirir.
 6. **Bot adı**: botun seslenildiği ad.
 7. **Sahip ve arkadaşlar**: senin Minecraft adın (bot bu hesapla asla bağlanmaz) ve arkadaşlarının adları; isteğe bağlı görünen ad ve Discord kullanıcı kimliği.
 8. **Discord** (isteğe bağlı): bot token'ının değişken adı, token'ın kendisi (gizli) ve sunucu ile kanal kimlikleri.
 9. **Ses** (isteğe bağlı): ses dili, konuşmadan yazıya modeli ve yazıdan konuşmaya motoru.
+10. **Boşta oyun** (varsayılan evet, Enter ile geçilir): `autonomy.enabled`, kimse bir şey istemediğinde bot kendi başına oynar. Kapalıyken bot yalnız mesajlara ve oyun olaylarına tepki verir; sunucuda yalnızken bekler. Boşta oyun daha çok model çağrısı demektir; saatlik bütçe yine geçerlidir. Kapatmak için: `mcmate config set autonomy.enabled false` ya da cevap dosyasında `"autonomy": false`.
 
 Sonunda sihirbaz sıradaki adımları söyler: `mcmate doctor`, sonra `mcmate start`. Microsoft hesabıyla sihirbazda giriş yapmadıysan botu bir kez `mcmate login --microsoft` ile giriş yaptır.
 
@@ -71,6 +97,7 @@ Betikler ve testler için cevapları bir JSON dosyasına yaz:
   "owner": { "minecraftName": "Owner" },
   "friends": [{ "minecraftName": "Alice" }],
   "voice": { "enabled": false },
+  "autonomy": true,
   "budget": { "maxCallsPerHour": 400, "maxUsdPerHour": 2 }
 }
 ```
@@ -107,16 +134,39 @@ Bilgi paketi, sunucunun Minecraft sürümüne ait oyun verisi ve minecraft.wiki'
 
 ## Ayarlar nerede saklanır
 
+Ayarlar ve veriler kurulumun **kök klasöründe** durur. Kökün nerede olduğu mcmate'in nasıl kurulduğuna bağlıdır:
+
+| Kurulum | Kök klasör |
+|---|---|
+| Kaynak checkout'u (git clone) | Her zamanki gibi checkout'un kendisi. |
+| `npm i -g mcmate` ya da `npx mcmate` | Kullanıcı veri klasörün ([aşağıya](#npm-ya-da-npx-kurulumunun-veri-klasörü) bak). |
+| İkisi de, `--root` ya da `MCMATE_ROOT` ile | Adını verdiğin klasör. |
+
 | Dosya | İçerik |
 |---|---|
 | `config.json` | Tüm ayarlar, İngilizce anahtarlar, `"version": 1`. Anahtarları tutan değişkenlerin yalnız *adlarını* içerir. |
 | `config.local.json` | İsteğe bağlı yerel geçersiz kılma; varsa `config.json` yerine kullanılır. |
 | `.env` | Gizli değerler (API anahtarları, Discord token'ı). Yalnız sahibinin okuyabileceği izinle yazılır: Linux ve macOS'ta mod 600; Windows'ta mcmate dosyanın erişim listesini `icacls` ile yalnız geçerli kullanıcıya indirmeyi dener (en iyi çaba: bu adım başarısız olursa `mcmate setup` uyarı yazar ve dosya klasörünün izinleriyle kalır). Asla commit'leme. |
-| `.runtime/` | Model kataloğu önbelleği, süreç durumu. |
-| `data/` | Bot notları ve yerel veritabanları. |
+| `.runtime/` | Model kataloğu önbelleği, süreç durumu, güncelleme denetiminin önbelleği (`update-check.json`). |
+| `data/` | Bot notları ve yerel veritabanları, harcama defteri, Microsoft giriş önbelleği ve botun oyun adı. |
 | `data/knowledge/` | Minecraft bilgi kütüphanesi: senin bilgisayarında indirilen ya da üretilen oyun verisi ve wiki sayfaları (bkz. [Minecraft bilgi kütüphanesi](knowledge.tr.md)). Silebilirsin; `mcmate knowledge update` yeniden indirir. |
+| `data/logs/` | Günlükler: `supervisor/`, `mcp/` ve `sessions/` (oturum özetleri). |
+| `data/voice/` | Ses modelleri, önbellek ve kayıtlar, seslendirme Python ortamı ve günlüğü. |
+| `bot/` | Botun çalışma klasörü ve hafıza veritabanı. Buraya koyduğun kendi `CLAUDE.md`, `mcp-profiles.json` ya da `notifications.json` dosyaların paketle gelen kopyanın yerine geçer. |
 
-`MCMATE_ROOT` ve `MCMATE_CONFIG` (ya da `--root` ve `--config`) mcmate'i başka bir kurulum klasörüne ya da ayar dosyasına yönlendirir.
+`MCMATE_ROOT` ve `MCMATE_CONFIG` (ya da `--root` ve `--config`) mcmate'i başka bir kurulum klasörüne ya da ayar dosyasına yönlendirir. `--root`, `MCMATE_ROOT`'tan önceliklidir. Kaynak checkout'unda günlükler, ses dosyaları ve bot klasörü checkout içindeki her zamanki yerlerinde kalır.
+
+### npm ya da npx kurulumunun veri klasörü
+
+Paketli kurulum kendi klasörüne (`node_modules` içi) asla yazmaz. `--root` ya da `MCMATE_ROOT` yoksa kök klasörü şudur:
+
+| Sistem | Kök klasör |
+|---|---|
+| Windows | `%APPDATA%\mcmate` |
+| macOS | `~/Library/Application Support/mcmate` |
+| Linux | `$XDG_DATA_HOME/mcmate`; `XDG_DATA_HOME` tanımlı değilse `~/.local/share/mcmate` |
+
+`mcmate setup` klasörü oluşturur. `mcmate doctor` kullanılan klasörü yazar. Paketi güncellemek ya da kaldırmak bu klasöre dokunmaz; ayarların güncellemeden sonra da durur (silmek için bkz. [Kaldırma](#kaldırma)). `mcmate service install` klasörü servis tanımına yazar; servis de aynı ayarları bulur.
 
 ## Ayarları sonra değiştir
 
@@ -144,6 +194,7 @@ npx mcmate stop               # yalnız mcmate'in başlattıklarını durdurur
 ```
 
 - `doctor` hiçbir şeyi değiştirmez. Her sağlayıcı anahtarının değişkeninin ayarlı olduğunu denetler, değeri asla yazdırmaz. Bozuk ya da okunamayan harcama defteri (`data/spend-ledger.json`) hatadır: dosyayı onar ya da başka yere taşı (toplamlar o zaman, okunabiliyorsa `data/spend-ledger.json.bak` kopyasından sürer; sıfırdan başlamak için iki dosyayı da sil). `--quick` paket yaması denetimini atlar; `--real` uzak sunucu için sahibin iznini de şart koşar. `start` önce aynı denetimleri çalıştırır ve hata varsa `--force` vermedikçe başlamaz.
+- `doctor` ayrıca mcmate'in nasıl kurulduğunu (tür, kod klasörü ve ayar klasörü), daha yeni bir sürüm olup olmadığını ve isteğe bağlı yerel ses modüllerinin yüklenip yüklenmediğini gösterir. Yüklenemeyen modül, onu düzelten komutla birlikte bildirilir; ses ayarlı değilse henüz eksik olan bir şey yoktur.
 - `start` süreci `.runtime/mcmate-processes.json` dosyasına kaydeder. `stop` süpervizörden düzgün kapanmasını ister, gerekirse süreç ağacını durdurur; ama önce kayıtlı sürecin hâlâ bizim olduğunu denetler (aynı süreç kimliği, aynı program, aynı betik). Artık başka bir programa ait olan süreç kimliğine asla dokunulmaz. `stop`, süreç ağacını durdurmadan önce güvenli çıkışı, oturum özetini ve oturum sonu kancasını bekler (en az 150 saniye; `MCMATE_STOP_GRACE_SEC` başka bir süre verir); bu bekleme sırasında verilen ikinci `stop` beklemeyi kısaltmaz.
 - Bu terminaldeki `start`, bir kanal ayarlıysa ses köprüsünü de başlatır ve süpervizör çıkınca o köprüyü yeniden durdurur. `--detach` ile ya da servis olarak çalışırken köprü `mcmate stop` ile durur; uğruna başlatıldığı süpervizör süreci yok olunca kendini de kapatır (`MCMATE_BRIDGE_OWNER_WATCH=0` bunu kapatır).
 - `logs --file NAME` adında `NAME` geçen en yeni log dosyasını seçer (`logs --file mcp` MCP sunucusunun günlüğünü gösterir); `logs --delete --days 14` MCP sunucusunun günlükleri dahil daha eski log dosyalarını siler.
@@ -178,6 +229,8 @@ Ses isteğe bağlıdır. Yazı kanalları (Discord yazı, Telegram, web paneli) 
 | Yerel yazıdan konuşmaya (Python) | `packages/voice/tts/.venv` | `packages/voice/tts/requirements.lock.txt` paketlerinin kurulu olduğu bir sanal ortam |
 | Discord ses kanalı için Node.js | — | Node 24.17 ya da yenisi (mcmate'in geri kalanı Node 24 ister) |
 
+`@discordjs/voice` bilerek bir geliştirme sürümüne kilitlidir. Kararlı 0.19.2'de bir DAVE şifre çözme hatası var (içinde insanlar olan bir kanala girmek `DecryptionFailed` ile bitebilir, toparlanma yok) ve düzeltme yalnız geliştirme hattında. Kararlı 1.0 çıkınca mcmate ona geçecek. npm kilitlenen sürümü kullanımdan kaldırılmış (deprecated) diye işaretler ve kurarken uyarı basabilir; bu beklenen bir durumdur.
+
 Yazıdan konuşmaya ortamını kurulum klasöründen oluştur:
 
 ```sh
@@ -210,7 +263,7 @@ Bir şey eksikse ne olur:
 - **Bulut ses** (`voice.provider` `cloud-free` ya da `cloud-paid`): anahtarlar ortamdan (`.env`) gelir, asla `config.json` içinden değil. `voice.cloud.endpoints` içindeki özel adresler `https` kullanmalıdır; düz `http` yalnız loopback adreslerinde kabul edilir (`MCMATE_VOICE_CLOUD_ALLOW_HTTP=1` bunu kaldırır).
 - **Dil:** bulut ses `voice.language`, yoksa `language` değerini kullanır (ikisi de yoksa `en`); `voice.cloud.languageCode` ve `voice.cloud.ttsLanguageCode` ikisinin de önüne geçer. 0.1.0'da ses Türkçe önceliklidir: yerel konuşmadan yazıya modeli ve sözlü ses komutları (ses kanalına gel, kanaldan çık, dur) Türkçedir; kısa sabit cevaplar Türkçe ve İngilizce vardır.
 
-Süpervizör sesli cevapları köprüye `POST /say` ile gönderir. Köprü bu isteği yalnız kurulumun yerel olay anahtarı `x-mcai-olay` başlığındaysa kabul eder; mcmate'in kendi süreçleri bunu gönderir. `MCMATE_SAY_REQUIRE_KEY=0` başlıksız istekleri yeniden kabul eder (eski davranış).
+Süpervizör sesli cevapları köprüye `POST /say` ile gönderir. Köprü bu isteği yalnız kurulumun yerel olay anahtarı `x-mcmate-event-key` başlığındaysa kabul eder; mcmate'in kendi süreçleri bunu gönderir.
 
 ## Servis olarak çalıştır
 
@@ -233,7 +286,7 @@ npx mcmate service uninstall
 |---|---|---|
 | `budgets.player.maxCallsPerHour`, `budgets.player.maxUsdPerHour` | 400 çağrı, para sınırı yok | Oyuncunun saatlik model çağrısı ve maliyeti. Sınırda bot kendi başına hareket etmeyi bırakır; doğrulanmış arkadaşların istekleri bir alt satırdaki sınıra kadar yanıtlanır. |
 | `budgets.human.maxCallsPerHour`, `budgets.human.maxUsdPerHour` | oyuncu sınırının 1,5 katı | Arkadaş istekleri dahil saatlik toplam. Bu sınırda her şey saatte yer açılana kadar bekler; isteyen arkadaşa modelsiz kısa bir "kotam doldu" cevabı gider. `MCMATE_HOURLY_HUMAN=0`: oyuncu sınırı her şeyi hemen durdurur (eski davranış). |
-| `budgets.dailyUsd`, `budgets.monthlyUsd` | yok | Modeller (oyuncu, danışman, araştırmacı) için günlük ve aylık para; `data/spend-ledger.json` dosyasında `MCMATE_TIMEZONE` gününe ve ayına göre sayılır. Bulut ses bu toplamlara girmez; onun kendi sınırı vardır: `budgets.voiceUsd`. |
+| `budgets.dailyUsd`, `budgets.monthlyUsd` | yok | Modeller (oyuncu, danışman, araştırmacı) için günlük ve aylık para; `data/spend-ledger.json` dosyasında `MCMATE_TIMEZONE` gününe ve ayına göre sayılır. Bulut ses bu toplamlara girmez; onun kendi sınırı vardır: `budgets.voiceUsd`. Fiyatı bilinmeyen bir model bu toplamlarda 0 sayılır ve günlük bunu söyler; böyle bir modeli yalnız çağrı sınırları durdurur. Eklenti modunda harici harness'ın kendi model harcaması sayılmaz. |
 | `budgets.onLimit` | `pause` | Günlük ya da aylık sınırda ne olacağı: `pause` gün ya da ay değişene kadar yeni tur başlatmaz; `stop` süpervizörü durdurur. |
 | `advisor.budgetPerHour`, `advisor.maxUsdPerHour` | `mcmate config` çıktısına bak | Saatlik danışman çağrısı ve danışman maliyeti; üstünde danışman atlanır. |
 | `budgets.voiceUsd` | yok | UTC ayı başına bulut ses; kendi defterinde sayılır, yukarıdaki günlük ve aylık toplamlara girmez (bkz. [Ses ayarları](#ses-ayarları)). |
@@ -243,16 +296,17 @@ npx mcmate service uninstall
 - **Tur sırasında.** Günlük ve aylık bütçeler tur sürerken de denetlenir: her model çağrısının maliyeti liste fiyatından tahmin edilir ve bir sınıra ulaşılınca tur kesilir. Çeviri geçidinin arkasındaki oyuncu, sağlayıcıya giden her çağrıdan önce denetlenir. Harness oyuncusu (OpenCode, Codex CLI) için tur sırasında tahmin yapılmaz: maliyeti tur bitince sayılır, uzun bir turu saatlik çağrı sınırı durdurur. Claude modeli olmayan ve mcmate'in tablosunda liste fiyatı bulunmayan model için de aynısı geçerlidir: tur sırasında tahmin yapılmaz, günlük bunu bir kez yazar (`butce_tahmin_yok`). Sonuç gelmeden biten turun (durdurulan, kesilen, hatayla biten) tahmini deftere yazılır. `MCMATE_BUDGET_MIDTURN=0` yalnız biten turları denetler (eski davranış).
 - **Güvenilemeyen defter ücretli turları durdurur.** Günlük ya da aylık bütçe ayarlıyken `data/spend-ledger.json` okunamıyorsa, bozuksa ya da yazılamıyorsa yeni ücretli tur başlamaz. Bozuk dosya `spend-ledger.json.corrupt-<zaman>` adıyla saklanır ve yerine son sağlam kopya (`spend-ledger.json.bak`) geçer; kullanılabilir kopya yoksa dosyayı onar. Dosya yokken kopya okunabiliyorsa toplamlar kopyadan başlar; toplamları sıfırlamak için iki dosyayı birlikte sil. `MCMATE_LEDGER_FAIL_OPEN=1` bozuk dosyayı yeniden boş defter sayar.
 - **Kime haber verilir.** Bir sınıra ulaşılınca ortak kanala tutar içermeyen kısa bir metin gider. Tutarları içeren metin yalnız sahibe, Discord özel mesajı olarak gider; bunun için sahibin `people[]` içinde bir Discord kimliği olmalıdır. Özel mesaj bu sürümün ses köprüsünü gerektirir: eski köprü hâlâ çalışıyorsa yalnız kısa metin gider ve günlükte `bildirim_ozel_yok` satırı olur; güncellemeden sonra köprüyü yeniden başlat. `MCMATE_BUDGET_NOTICE_LEGACY=1` tutarı içeren tek metne döner.
+- **Ne kadara mal olur.** Geliştirme koşularında ölçtüğümüz saat başı maliyet, token kullanımı ve bellek [Ölçümler](measurements.tr.md) sayfasındadır. Bunlar tek koşulardır, söz değildir.
 
 ## Ortam değişkenleri ve eklenti modu sınırları
 
-Eklenti modunda güvenli bölgeleri, oyun saatlerini ve saatlik araç çağrısı sınırını MCP sunucusu uygular. Günlük ve aylık para bütçeleri (`budgets.dailyUsd`, `budgets.monthlyUsd`) orada yalnız danışmanı (`ask_advisor`) sınırlar: mcmate o harcamayı aynı deftere yazar ve sınırda danışmanı durdurur; ama oyuncu modelinin ücretini harness öder, mcmate o maliyeti göremez ve sınırlayamaz. Discord koordinat maskesi (`privacy.coordinates.discord`) henüz hiçbir modda uygulanmıyor: koordinatlar Discord mesajlarından çıkarılmaz. <!-- claim: setting=privacy.coordinates.discord standalone=unapplied plugin=unapplied -->
+Eklenti modunda güvenli bölgeleri, oyun saatlerini ve saatlik araç çağrısı sınırını MCP sunucusu uygular. Günlük ve aylık para bütçeleri (`budgets.dailyUsd`, `budgets.monthlyUsd`) orada yalnız danışmanı (`ask_advisor`) sınırlar: mcmate o harcamayı aynı deftere yazar ve sınırda danışmanı durdurur; ama oyuncu modelinin ücretini harness öder, mcmate o maliyeti göremez ve sınırlayamaz. Discord koordinat maskesi (`privacy.coordinates.discord`, varsayılan `true` = izinli) iki modda da çalışır: `false` iken ses köprüsü her Discord yazısında, özel mesajda ve sesli cevapta koordinatları kısa bir işaretle değiştirir; "neredesin" hızlı cevabı konumu söylemez. Kural desen tabanlıdır (oyun sohbetiyle aynı): yazıyla söylenen konum yakalanmaz. Değiştirdikten sonra köprüyü yeniden başlat. <!-- claim: setting=privacy.coordinates.discord standalone=applied plugin=applied -->
 
 Aşağıdaki tablo en çok gerek duyacağın değişkenleri listeler. Bu sürümde değişen bir varsayılanı geri getiren anahtarlar ve güvenliği etkileyen eski anahtarlar [Ortam anahtarları](flags.tr.md) sayfasındadır; o sayfa kodun okuduğu bütün değişkenlerin listesi değildir.
 
 | Değişken | Etkisi |
 |---|---|
-| `MCMATE_COLAB_STATE_DIR`, `MCMATE_COLAB_SAVE_MIN`, `MCMATE_COLAB_MAX_HOURS`, `MCMATE_COLAB_KEEP` | Colab kipi: durum klasörü, kayıtlar arası dakika (varsayılan 5), bot durana kadar geçen saat (varsayılan 11.5) ve tutulan anlık görüntü sayısı (varsayılan 3). Bkz. [Google Colab](colab.tr.md). |
+| `MCMATE_COLAB_STATE_DIR`, `MCMATE_COLAB_SAVE_MIN`, `MCMATE_COLAB_MAX_HOURS`, `MCMATE_COLAB_KEEP` | Colab kipi: durum klasörü, kayıtlar arası dakika (varsayılan 5), bot durana kadar geçen saat (varsayılan 11.5) ve tutulan anlık görüntü sayısı (varsayılan 3). Bkz. [Google Colab](colab.tr.md); Drive'daki anlık görüntüler şifresizdir, önce o sayfanın başındaki uyarıyı oku. |
 | `MCMATE_KNOWLEDGE_DIR`, `MCMATE_KNOWLEDGE_OFFLINE`, `MCMATE_JAVA` | Bilgi kütüphanesi: klasörü (varsayılan `data/knowledge`, kurulum klasörüne göreli), `1` = `minecraft_lookup` yalnız yerel kütüphaneden cevap verir ve minecraft.wiki'ye hiç bağlanmaz, ve oyun verisi üreteci için Java programı. Bkz. [Minecraft bilgi kütüphanesi](knowledge.tr.md). |
 | `MCMATE_TIMEZONE` | Oyun saatleri ve süpervizörün harcama defterinin günü ve ayı için IANA saat dilimi (varsayılan: sistem dilimi). Ses maliyet defteri bunu kullanmaz: onun ayı UTC ayıdır. |
 | `MCMATE_SAFE_ZONES=0` | `safeZones` yok sayılır (eski davranış). |
@@ -260,9 +314,26 @@ Aşağıdaki tablo en çok gerek duyacağın değişkenleri listeler. Bu sürüm
 | `MCMATE_PROFILE_ONLY=1` | `mcmate setup`'ın kaydettiği sunucu yok sayılır; yalnız `mcp-profiles.json` profili kullanılır. |
 | `MCMATE_SETTINGS_SERVER=1` | Yalnız özel düzen: kayıtlı sunucu, açık kaynak düzenindeki gibi uygulanır. |
 | `MCMATE_OWNER_IMPLICIT=0` | Sahip `people[]`'e kendiliğinden eklenmez. |
-| `MCMATE_GRANT_LIMITS` | mcmate `permissions.grant`'tan (JSON) kurar; MCP bununla yerleşik `grant_permission` sınırlarını yalnız daraltabilir. |
+| `MCMATE_GRANT_LIMITS` | mcmate kurar (JSON): `permissions.grant`'tan gelen daraltma (MCP bununla yerleşik `grant_permission` sınırlarını yalnız daraltabilir) ve her zaman `granters`, yani `grantAccess` sahibi kişiler (aşağıdaki "Roller" bölümü). Eklenti modunda `granters` listesi yoksa ya da boşsa kimse izin veremez. |
 | `MCMATE_PLAY_HOURS` | mcmate `playHours`'tan (JSON) eklenti modu için kurar. Okunamayan değer kapıyı kapatır: ayar düzeltilene kadar eylem araçları reddedilir (`MCMATE_PLAY_HOURS_INVALID_OPEN=1` bunu yeniden "her zaman açık" sayar). |
-| `MCMATE_COORDS_GAME_CHAT` | mcmate `privacy.coordinates.gameChat`'ten kurar (`1` izinli, `0` engelli; kendin verdiğin bir değer yalnız `1`, `true`, `yes` ya da `on` ise koordinata izin verir); sıkı profil oyun sohbetinde koordinatı her zaman engeller. Ayar yazılmamışsa varsayılan, bağımsız modda da eklenti modunda da engellidir. |
+| `MCMATE_COORDS_GAME_CHAT` | mcmate `privacy.coordinates.gameChat`'ten kurar (`1` izinli, `0` engelli; kendin verdiğin bir değer yalnız `1`, `true`, `yes` ya da `on` ise koordinata izin verir); sıkı profil oyun sohbetinde koordinatı bir desen filtresiyle engeller (bkz. [Korumaların sınırları](#korumaların-sınırları)). Ayar yazılmamışsa varsayılan, bağımsız modda da eklenti modunda da engellidir. |
+
+### Henüz uygulanmayan ayarlar
+
+Bu ayarlar ayar dosyasında bulunur ve kabul edilir, ama mcmate onları henüz kullanmaz. Biri varsayılandan farklı bir değerdeyse mcmate başlangıçta uyarı basar. Var olan bir ayar dosyası çalışmaya devam etsin diye şemada kalırlar.
+
+| Ayar | Onun yerine ne olur |
+|---|---|
+| `server.loginPlugin.kind`, `server.loginPlugin.passwordEnv` | MCP sunucusu giriş şifresini yalnız profilindeki `SERVER_LOGIN_PASSWORD_FILE` ile adı verilen dosyadan okur. |
+| `logging.retentionDays` | Loglar kendiliğinden silinmez; `mcmate logs --delete --days N` kullan. |
+| `notifications` | Bildirim ayarları henüz uygulanmadı. |
+| `voice.stt.model` | Ses köprüsü kendi yerleşik konuşmadan yazıya modelini kullanır. |
+| `voice.stt.corrections` | Ses köprüsü kendi düzeltmelerini her zaman uygular. |
+| `voice.tts.engine`, `voice.tts.url` | Ses köprüsü kendi yerleşik yazıdan konuşmaya servisini kullanır. |
+| `plugins` | Dış eklentiler yüklenmez (bkz. [mcmate eklentileri](plugins.tr.md)). |
+| `persona` | Bağımsız mod kişiliği oyuncu istemine henüz eklemez; eklenti modu uygular. |
+
+<!-- claim: setting=server.loginPlugin.kind standalone=unapplied plugin=unapplied --> <!-- claim: setting=server.loginPlugin.passwordEnv standalone=unapplied plugin=unapplied --> <!-- claim: setting=logging.retentionDays standalone=unapplied plugin=unapplied --> <!-- claim: setting=voice.stt.model standalone=unapplied plugin=unapplied --> <!-- claim: setting=voice.stt.corrections standalone=unapplied plugin=unapplied --> <!-- claim: setting=voice.tts.engine standalone=unapplied plugin=unapplied --> <!-- claim: setting=voice.tts.url standalone=unapplied plugin=unapplied -->
 
 ## Güvenlik ve alt süreçlerin ortamı
 
@@ -270,17 +341,97 @@ mcmate birkaç süreç çalıştırır (süpervizör, ses köprüsü, MCP sunucu
 
 - **Anahtarlar yalnız onları kullanan sürece gider.** `mcmate start`, `.env` ile kabuk ortamını birleştirir ve süreç başına seçer: süpervizör, bir rolün kullandığı sağlayıcıların API anahtarlarını alır; ses köprüsü yalnız açık kanalların token'larını ve seçili ses sağlayıcısının anahtarlarını alır (`cloud-free` yalnız `voice.cloud.acceptFreeTierDataUse` `true` olduktan sonra); eklenti modunda olay merkezi danışman sağlayıcısının anahtarını alır; MCP sunucusu hiçbir API anahtarı ve sohbet token'ı almaz (gizli değerlerden yalnız mcmate'in kendi yerel olay anahtarlarını alır). Hiçbir rolün göstermediği sağlayıcının anahtarı aktarılmaz.
 - **Gizli değere benzeyen adlar varsayılan olarak düşürülür.** Adında `API_KEY`, `TOKEN`, `SECRET`, `PASSWORD`, `PASSWD` ya da `CREDENTIAL` geçen, `PAT` ya da `KEY` sözcüğünü ayrı bir parça olarak içeren ya da `KEY` ya da `KEYS` ile biten bir değişken, onu kullanan süreç dışında hiçbir alt sürece ulaşmaz. `TOKENS` ve `TOKENIZ...` `TOKEN` sayılmaz; bu yüzden `MAX_THINKING_TOKENS` gibi sınırlar geçer, `MY_TOKENS` gibi bir ad altında sakladığın gizli değer de geçer. Kural yalnız ada bakar: bu parçaların hiçbirini içermeyen bir ad altındaki gizli değer sıradan değişken sayılır. Kendi verdiğin bir adla duran anahtar yalnız ayarlar onu adlandırıyorsa (sağlayıcıda `apiKeyEnv`, kanalda `tokenEnv`) geçer; o zaman da yalnız onu kullanan sürece. Windows'ta adlar büyük/küçük harf ayrımı olmadan karşılaştırılır.
-- **Ev sahibi işaretleri silinir.** mcmate'i bir masaüstü uygulamasının, editör eklentisinin ya da uzak oturumun içinden başlatırsan o ev sahibi ortamda işaret değişkenleri bırakır. Bunlar aktarılmaz; böylece modelin CLI'ı ev sahibinin girişine geçemez. Claude alt sürecini başka bir sağlayıcıya ya da girişe geçirecek değişkenler (`CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`, `CLAUDE_CODE_USE_FOUNDRY` ve bunlara bağlı adlar) da ona aktarılmaz: bot yalnız ayarlarındaki sağlayıcıyı kullanır; onu bu bulut platformları üzerinden çalıştırmak desteklenen bir kurulum değildir. `MCMATE_CHILD_HOST_ENV=inherit` iki grubu da yeniden aktarır.
+- **Ev sahibi işaretleri silinir.** mcmate'i bir masaüstü uygulamasının, editör eklentisinin ya da uzak oturumun içinden başlatırsan o ev sahibi ortamda işaret değişkenleri bırakır. Bunlar aktarılmaz; böylece modelin CLI'ı ev sahibinin girişine geçemez. Claude alt sürecini başka bir sağlayıcıya ya da girişe geçirecek değişkenler (`CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`, `CLAUDE_CODE_USE_FOUNDRY` ve bunlara bağlı adlar) da ona aktarılmaz: bot yalnız ayarlarındaki sağlayıcıyı kullanır; onu bu bulut platformları üzerinden çalıştırmak desteklenen bir kurulum değildir.
 - **Yalıtılmış Claude ayar klasörü.** API anahtarı, özel `baseUrl` ya da çeviri geçidiyle Claude alt süreci kurulum klasöründeki `.runtime/claude-config` klasörünü kullanır ve kullanıcı profilindeki Claude girişini hiç görmez. İsteğe bağlı Claude abonelik girişinde ise profilin kendi klasörünü kullanır, çünkü giriş oradadır. `MCMATE_CLAUDE_CONFIG_DIR=home` eski davranışa döner; mutlak bir yol başka bir klasör seçer. Güncellemeden sonra API anahtarlı ya da geçitli oyuncunun kayıtlı oturumu ilk açılışta devam etmez, çünkü dökümü yeni klasörde değildir.
 - **Gizli değer dosyası.** `.env` yalnız sahibinin okuyabileceği izinle yazılır: Linux ve macOS'ta mod 600; Windows'ta mcmate dosyanın erişim listesini `icacls` ile yalnız geçerli kullanıcıya indirmeyi dener. Bu adım en iyi çabadır: başarısız olursa dosya klasöründen devraldığı izinlerle kalır ve `mcmate setup` sonunda bir uyarı yazar; o zaman dosyayı kendin denetle (`MCMATE_ENV_ACL=0` adımı atlar). Adım çalıştığında listede seninkinin yanında Windows'un kendi `SYSTEM` ve `Administrators` girdileri kalabilir; başka hiçbir hesap erişimini korumaz. `.runtime/` içindeki olay merkezi anahtarı mod 600 ile yazılır; Windows'ta bulunduğu klasörün izinlerine dayanır.
-- **"Dur".** Kimliği doğrulanmış bir arkadaşın "dur" demesi süren eylemi model olmadan iptal eder. Ardından bot, o model turu bitene ya da doğrulanmış bir arkadaş yeni bir şey isteyene kadar yeni eylem başlatamaz; çevreye bakma, sohbet, notlar ve iptal eden ya da izin geri alan araçlar çalışmaya devam eder. Selam, kısa bir onay ("tamam", "evet"), yalnız botun adı, ikinci bir "dur" ya da "oyundan çık" böyle bir istek sayılmaz. `MCMATE_STOP_GATE=0` eski davranışa döner.
-- **İzin kilitleri.** Süpervizörün kilitleri (eşya verme, korunan eşyayı zorla atma, sıkı profilin GUI kilidi, inşa alanı sınırı, plan beklenirken inşa) `run_skill`'in kabul ettiği her girdi biçiminde geçerlidir; MCP sunucusunun kabul etmeyeceği biçim reddedilir. `MCMATE_LOCKS_LEGACY_SHAPES=1` eski taramaya döner; kilitleri zayıflatır, yalnız teşhis içindir.
+- **"Dur".** Kimliği doğrulanmış bir arkadaşın "dur" demesi süren eylemi model olmadan iptal eder. Ardından bot, o model turu bitene ya da doğrulanmış bir arkadaş yeni bir şey isteyene kadar yeni eylem başlatamaz; çevreye bakma, sohbet, notlar ve iptal eden ya da izin geri alan araçlar çalışmaya devam eder. Selam, kısa bir onay ("tamam", "evet"), yalnız botun adı, ikinci bir "dur" ya da "oyundan çık" böyle bir istek sayılmaz. Kısa cevap ("Durdum." / "Stopped.") `language` ayarına uyar.
+- **İzin kilitleri.** Süpervizörün kilitleri (eşya verme, korunan eşyayı zorla atma, sıkı profilin GUI kilidi, inşa alanı sınırı, plan beklenirken inşa) `run_skill`'in kabul ettiği her girdi biçiminde geçerlidir; MCP sunucusunun kabul etmeyeceği biçim reddedilir.
 - **Yanlış giriş tuzağı.** Oyuncu API anahtarı, özel `baseUrl` ya da geçitle kuruluyken bir cevap çağrının ücretini bir abonelik girişinin ödediğini gösterirse süpervizör turu keser, kapıyı bütçe sınırındaki gibi kapatır ve sahibe haber verir. Tuzak yalnız oyuncunun cevaplarını izler: danışmanı, araştırmacıyı ve eklenti modundaki danışmanı yukarıdaki iki madde (ev sahibi işaretleri, yalıtılmış ayar klasörü) korur; onlar çalışırken böyle bir denetim yoktur. `MCMATE_IDENTITY_TRAP=0` tuzağı kapatır.
 - **Kayıtlı oturumlar.** Kayıtlı oyuncu oturumu yalnız oluşturulduğu bağlamda (sunucu, bot, sahip, sağlayıcı, giriş kipi, sistem istemi) sürdürülür. Böyle bir değişiklikten sonra oyuncu bir kez yeni oturum başlatır. Süpervizör günlüğü nedenini `oturum_devam` satırında yazar (`neden`; değişen alanların adlarıyla, değerleri hiç yazılmaz); kayıt, bağlamın yalnız SHA-256 özetlerini tutar. `MCMATE_SESSION_CONTEXT_CHECK=0` eski kurala döner.
 - **Günlükler.** `privacy.persistModelTranscripts` `false` iken süpervizör günlüğü, satır türü başına sabit bir listedeki alanları (kimlikler, kodlar, sayaçlar), tanımadığı satır türlerinde ise yalnız sayıları ve evet/hayır değerlerini tutar; model metni, araç girdileri ve insanların mesajları yazılmaz. `logging.level` `quiet` yalnız üç satır türünü düşürür: modelin kendi metni, araç çağrıları ve araç sonuçları. Botun sohbette söyledikleri, danışman satırları ve bildirimler metinleriyle yazılmaya devam eder; bütün metni günlüğün dışında tutmak için `privacy.persistModelTranscripts` değerini `false` yap. `MCMATE_LOG_FILTER_LEGACY=1` yalnız bilinen metin alanlarını silen eski süzgece döner.
+- **Durum ucu.** MCP durum ucu (`GET http://127.0.0.1:47814/status`) botun konumunu, boyutunu, yakındaki oyuncuları, envanteri, hesap adını, can ve açlığını yalnız `x-mcmate-event-key` başlığında olay anahtarı olan isteğe verir (süpervizör ve ses köprüsü gönderir); anahtarsız cevapta yalnız bağlantı, etkinlik, iş ve zaman alanları ile `limited: true` vardır. `/health` anahtar istemez.
 - **Windows komut yolları.** `.cmd` ya da `.bat` dosyası üzerinden başlatılması gereken bir harness ya da CLI, yolunda ya da bir argümanında `" % ! & | < > ^` karakterlerinden biri varsa reddedilir. Ayarı programın `.js` ya da `.exe` dosyasına yönelt.
 
-Yukarıdaki her anahtar ve tam mirası geri getirenler (`MCMATE_CHILD_ENV_LEGACY=1`, `MCMATE_START_FULL_ENV=1`) varsayılanlarıyla [Ortam anahtarları](flags.tr.md) sayfasında listelenir. Teşhis ve güncellemeden sonraki ilk günler içindir; açık bırakma.
+Yukarıdaki korumalardan birini gevşeten anahtarlar ve `MCMATE_CHILD_ENV_LEGACY=1` (her alt süreç yeniden tam ortamı miras alır; tanımlıyken mcmate başlangıçta bir uyarı yazar) varsayılanlarıyla [Ortam anahtarları](flags.tr.md) sayfasında listelenir. Teşhis ve güncellemeden sonraki ilk günler içindir; açık bırakma.
+
+### Korumaların sınırları
+
+- **Gizlilik filtreleri desen tabanlıdır.** Koordinat, oyuncu adı, anahtar ve token filtreleri (oyun sohbeti, notlar, bilgi kütüphanesi, loglar) desenlerle eşleşir. Bilinen biçimleri yakalarlar, mutlak bir engel değildir: alışılmadık bir yazım, kodlama ya da bölme geçebilir. Bir filtreyi atlatma yolu bildirimleri kabul edilir (bkz. [güvenlik politikası](tr/SECURITY.md)).
+- **Offline-mode sunucuda oyun içi kimlik yalnız bir addır.** Offline-mode sunucu oyuncunun kim olduğunu denetlemez ve offline-mode oyuncunun UUID'si addan türer. Herkes bir arkadaşın ya da sahibin adıyla girebilir, mcmate farkı ayırt edemez. İzin, eşya ve komut için oyun içi adı değil, Discord ya da sohbet kimliğini (`discordId`, `identities`) kullan.
+- **Yerel sunucuda yapı ve kap koruması varsayılan olarak kapalıdır.** Yerel profilde (`127.0.0.1` gibi bir loopback sunucu; profilin adı `local`) yapıların ve kapların koruması, `mcp-profiles.json` içindeki profil ortamına `PROTECTION=1` yazmazsan kapalıdır. Genel sunucular için sıkı profil onu her zaman açar.
+
+### Üretilmiş beceriler için sandbox
+
+Model, var olan becerilerin adımlarından oluşan bir liste döndüren küçük bir planlama fonksiyonu (*üretilmiş beceri*) yazabilir. mcmate bu kodu yalnız yalıtabildiği yerde çalıştırır.
+
+**Bu sandbox, güvenilmeyen kod için bir güvenlik sınırı değildir.** Kullanıcı, ağ, PID ve `/proc` ayrımı sağlar ve zaman sınırında süreç grubunu SIGKILL ile öldürür; ancak ayrı bir kök dosya sistemi yoktur. Yalnız güvenilir kaynaklardan gelen kodu çalıştır.
+
+- **Linux'ta** kod, `unshare` ile yeni bir kullanıcı, ağ ve pid ad alanında başlatılan bir alt süreçte çalışır (süre sınırında bütün grup SIGKILL ile öldürülür; koddaki bir sinyal işleyicisi sınırı aşamaz); yeni bir `/proc`, Node izin modeli (`--permission`, yalnız kendi dosyasını okuma), 64 MB yığın sınırı ve 1,5 saniyelik süre sınırı vardır. Girdisini standart girdiden alır (gözlem; bot nesnesi değil) ve ortam olarak yalnız `PATH` ile `LANG` görür, yani anahtar tutmaz ve ağı yoktur. Kaynak 64 KiB, çıktı 1 MiB, plan 64 adım olabilir. Plan, herhangi bir adım çalışmadan önce kayıtlı becerilere karşı denetlenir.
+- **Windows ve macOS'ta, ayrıcalıksız kullanıcı ad alanlarının kapalı olduğu Linux'ta** (AppArmor kısıtlı Ubuntu 24.04, ek yetkisiz Docker, Colab) üretilmiş beceriler kapalıdır: araçlar `GENERATED_SKILLS_UNSUPPORTED` cevabı verir. Bileşik beceriler yine çalışır. Ayrı bir aç/kapat anahtarı yoktur; özellik, başlangıç denetiminin geçtiği yerde açıktır.
+
+Garanti etmedikleri:
+
+- Node izin modeli **kötü niyetli koda karşı bir güvenlik sınırı değildir**; Node belgesi de böyle söyler. Dosya yalıtımı yalnız ona dayanır.
+- seccomp filtresi ve ayrı bir dosya sistemi yoktur: izin modelini aşan kod, kullanıcının okuyup yazabildiği her şeyi okuyup yazabilir.
+- 64 MB sınırı JavaScript yığınının sınırıdır; sürecin kullanabileceği tüm belleğin değil.
+
+## Güncelleme
+
+### Güncelleme bildirimi
+
+`mcmate start`, `mcmate status` ve `mcmate doctor` son sürümü denetler; seninki eskiyse tek satır yazar.
+
+- Günde en çok bir istek. Cevap `.runtime/update-check.json` dosyasında tutulur; 2 saniyede zaman aşımına uğrar ve çevrim dışıyken hiçbir şey yazılmaz.
+- `start` ağı hiç beklemez: tutulanı gösterir ve arka planda yeniler.
+- npm ya da npx kurulumu npm kayıt defterine, kaynak kurulumu GitHub'daki son Release'e bakar.
+- `MCMATE_NO_UPDATE_CHECK=1` ile (boş, `0`, `false`, `no` ve `off` dışındaki her değer; kurulumun `.env` dosyası da okunur) ya da `NO_UPDATE_NOTIFIER` ile (boş olmayan her değer) kapat. CI'da (`CI`, `CONTINUOUS_INTEGRATION`, `GITHUB_ACTIONS`, `BUILD_NUMBER`, `RUN_ID`, `TF_BUILD`) ve testlerde kendiliğinden kapalıdır. Bkz. [Ortam anahtarları](flags.tr.md#güncelleme-bildirimi).
+
+### `mcmate update`
+
+```sh
+mcmate update             # kurulum türünü bulur ve neyin çalıştırılacağını gösterir
+mcmate update --yes       # sormadan çalıştırır
+mcmate update --json      # yalnız planı ya da sonucu JSON olarak yazar
+```
+
+Bot çalışıyorsa `mcmate update` önce `mcmate stop` çalıştırmanı ister ve başka bir şey yapmaz. Yaptığı iş kuruluma bağlıdır:
+
+| Kurulum | `mcmate update` |
+|---|---|
+| npm, global | Onayından sonra `npm i -g mcmate@latest` çalıştırır (varsayılan cevap Hayır); `--yes` soruyu atlar. Terminal yoksa ve `--yes` verilmediyse yalnız komutu yazar. |
+| npm, proje içi | O projede `npm i mcmate@latest` önerir. |
+| `npx` | `npx mcmate@latest` önerir. |
+| Git checkout'u | `git pull --ff-only` ve `npm run bootstrap` çalıştırır. Yerel değişiklik varsa hiçbir şey çalıştırmaz ve uyarır. |
+| Git'siz kaynak klasörü (açılmış arşiv) | Son Release sayfasını gösterir. |
+
+Sonucu `mcmate doctor` ile denetle. Ayarlarına ve verilerine dokunulmaz. Sesi kullanıyorsan, güncellemenin ses modülünü kaybetmemesi için [npm ile kurulum](#npm-ile-kurulum) bölümündeki `allow-scripts` ayarını koru.
+
+### 0.1.0'dan yükseltme
+
+- Güncellemeden önce mcmate'i durdur, sonra yeniden başlat; böylece ses köprüsü, olay merkezi ve MCP sunucusu yeni sürümle çalışır.
+- Bir harness eklentisi kullanıyorsan eklentiyi kurduğun yoldan yeniden kur (bkz. [Harness eklentileri](plugins/README.tr.md)); kurulu kopya sen yeniden kurana kadar eski waker'ı kullanır.
+- `grant_permission`: `friend` rolü tek başına artık izin verdirmez. İzin verebilecek kişilere `people[].permissions` içinde `grantAccess` ver (sahip her zaman verebilir). İstek Discord'dan, sesle ya da bir sohbet kanalından gelmelidir; bu yüzden eklenti modunda bir kanal köprüsü çalışmalıdır.
+- Eski ortam değişkeni adları, eski yerel anahtar başlıkları ve [Ortam anahtarları](flags.tr.md) sayfasında kullanımdan kalkan diye işaretli anahtarlar çalışmaya devam eder ve her biri bir uyarı satırı basar; kaldırılan anahtarlar uyarıyla yok sayılır. Tablolar o sayfada.
+- Modelin gördüğü araç adları değişti (`ask_advisor`, `schematic_*`); bu yüzden kayıtlı oyuncu oturumu güncellemeden sonra bir kez yeniden başlar. Oyuncu isteminin kendi kopyasını tutuyorsan (veri klasöründe kendi `CLAUDE.md` dosyan ya da düzenlenmiş `packages/bot/CLAUDE.md`), içindeki araç adlarını değiştir.
+
+## Kaldırma
+
+1. Botu durdur: `mcmate stop`. Servisi kurduysan önce onu kaldır: `mcmate service uninstall`.
+2. Paketi kaldır: `npm rm -g mcmate`.
+3. npm ayarlarına ve verilerine dokunmaz. Onları da silmek için veri klasörünü sil (önce saklamak istediklerini kopyala: anahtarlarının olduğu `.env`, notlar ve bilgi kütüphanesi burada). `--root` ya da `MCMATE_ROOT` kullandıysan onun yerine o klasörü sil.
+
+```sh
+# Windows (PowerShell)
+Remove-Item -Recurse -Force "$env:APPDATA\mcmate"
+
+# macOS
+rm -rf ~/"Library/Application Support/mcmate"
+
+# Linux
+rm -rf "${XDG_DATA_HOME:-$HOME/.local/share}/mcmate"
+```
+
+Kaynak checkout'u klasörü silinerek kaldırılır.
 
 ## Sorun giderme
 
@@ -321,4 +472,27 @@ sohbet kanalları için `identities` (`telegram`, `web`). Eşleşmeyen herkes **
 - Sahip `owner.minecraftName`'dir; Discord ve sohbet mesajlarının sahip olarak tanınması için sahibi de `people[]`'e
   `role: "owner"` ve `discordId` ile ekle. `mcmate setup` bunu ve her arkadaşın rolünü sorar.
 - Misafirin "dur"u bota sohbet olarak gider; hiçbir şeyi iptal etmez.
-- Plugin modu aynı kişi listesini kullanır: olay merkezi olayları `owner` / `friend` / `guest` diye işaretler.
+- `role` değeri `owner`, `trusted` ya da `friend` olmayan kişi (`Guest` ya da `admin` gibi bir yazım hatası da) her yerde
+  misafirdir; `role` verilmeyen kişi arkadaştır.
+- Yapı ve alan izni (`grant_permission`): izni yalnız kurulumun sahibi ya da sahibin grantAccess verdiği kişi verebilir
+  ve yalnız son 5 dakikada Discord'da, sesle ya da bir sohbet kanalında (web paneli de) yazdığı **kendi açık izin
+  cümlesiyle**. Bot onay sormaz: izin vermek istediğinde söyle. İzin açan cümleler (bunları kod tanır, model karar
+  vermez):
+  - "sandığı kullanabilirsin", "eve girebilirsin", "izin veriyorum", "al kullan", "iznin var", "serbestsin"
+  - "you can use the chest", "go ahead and take it", "help yourself", "it's yours", "permission granted"
+
+  Başka hiçbir şey izin açmaz: sohbet ("canın kaç?"), selam ("hi there", "selam"), soru ("sandığı kullanabilir
+  misin?"), komut ("sandığı aç", "kaz"), "dur" ya da "oyundan çık", oyun içi sohbet ve olumsuzluk taşıyan her cümle
+  ("sandığı kullanma", "izin vermiyorum", "don't take it"). İzin cümleyi yazan kişiye, o kanala ve o mesaja bağlanır
+  (olay kimliği iznin notuna yazılır); bir cümle tek bir yer içindir (aynı boyutta aynı x,y,z). Cümle botun hatırladığı
+  bir yeri anıyorsa (`mark_location`; örneğin "ev" adlı yer varken "evin sandığını kullanabilirsin"), izin o yerde
+  olmalıdır (en çok 16 blok uzakta, aynı boyutta). Kural iki modda da aynıdır; bir istemcinin `mcmate mcp` olmadan
+  doğrudan başlattığı MCP sunucusunun kişi listesi yoktur ve bu kuralı denetlemez (bkz.
+  [MCP istemcileri](mcp-clients.tr.md)).
+- Botu durdurmak: sesle, Discord'da, bir sohbet kanalında ya da oyunda **`dur`** (ya da **`stop`**) de; önüne botun adı
+  gelebilir. Model kullanılmaz. Kısa bekleme kalıpları ("dur bir dakika", "biraz bekle", "wait a minute", "hold on") ve
+  bir eylemi açıkça bırakma ("kazmayı bırak", "stop mining", "stop following me") da durdurur; "sakın durma", "don't
+  stop" ve "kazmaya devam et" durdurmaz. Sürdürmek için "devam" (ya da "continue") de.
+- Plugin modu aynı kişi listesini kullanır: olay merkezi olayları `owner` / `friend` / `guest` diye işaretler. Yukarıdaki
+  tablodan plugin modu `grantAccess` satırını uygular (`mcmate mcp` bu izne sahip kişileri MCP sunucusuna verir); diğer
+  satırlar orada uygulanmaz.

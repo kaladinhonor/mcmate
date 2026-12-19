@@ -1,12 +1,14 @@
+// @ts-check
 // Yerel Türkçe akışlı STT (sherpa-onnx-node, Zipformer2 transducer).
 import { createRequire } from 'node:module';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { voiceDataDir } from './settings.js';
 
 const require = createRequire(import.meta.url);
-const KOK = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-export const MODEL_KOK = path.join(KOK, 'modeller');
+// Görev 30: models are user data (installed by the user; hotwords-mcai.txt is written beside them): the voice package
+// folder in a checkout, <install root>/data/voice when packaged (settings.js voiceDataDir).
+export const MODEL_KOK = path.join(voiceDataDir(), 'modeller');
 
 /** Modelin tokens.txt yolu ve hotword dosyasının yazılacağı yer (modeller/ gitignore'da). */
 export function modelYollari(model) {

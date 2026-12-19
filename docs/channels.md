@@ -75,9 +75,9 @@ Security:
 
 ## How answers find their way back
 
-Every chat message gets a request id. The supervisor already returns that id on `/say`, so the bridge sends the answer to the channel and chat the message came from. A `/say` may also carry an explicit `replyTo` (for example `telegram:123456789` or `web:panel`). Without either, the answer goes to Discord as before.
+Every chat message gets a request id. The supervisor already returns that id on `/say`, so the bridge sends the answer to the channel and chat the message came from. A `/say` may also carry an explicit `replyTo` (for example `telegram:123456789` or `web:panel`). Without either, the answer goes to Discord as before; when Discord is off (`channels.discord.enabled: false`) it goes to the web panel if the panel is running, and is dropped and logged only when no text channel is running.
 
-The bridge accepts `POST /say` only with the install's local event key in the `x-mcai-olay` header; the supervisor and the plugin-mode event hub send it (`MCMATE_SAY_REQUIRE_KEY=0` accepts requests without it, the old behaviour). Because that key travels in the request, `voice.bridge.url` must be an `https` address or plain `http` on a loopback address; for a bridge on another machine use `https` (`MCMATE_BRIDGE_URL_ALLOW_HTTP=1` accepts any `http` address, the old behaviour). A `/say` with `dmUserId` goes only to that Discord user as a private message; the answer reports the state `ozel` (sent) or `ozel_basarisiz` (it could not be sent, for example because the user does not accept private messages).
+The bridge accepts `POST /say` only with the install's local event key in the `x-mcmate-event-key` header; the supervisor and the plugin-mode event hub send it. Because that key travels in the request, `voice.bridge.url` must be an `https` address or plain `http` on a loopback address; for a bridge on another machine use `https` (`MCMATE_BRIDGE_URL_ALLOW_HTTP=1` accepts any `http` address, the old behaviour). A `/say` with `dmUserId` goes only to that Discord user as a private message; the answer reports the state `ozel` (sent) or `ozel_basarisiz` (it could not be sent, for example because the user does not accept private messages).
 
 ## Adding a channel
 

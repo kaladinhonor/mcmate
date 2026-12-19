@@ -29,7 +29,7 @@ test('env-compat: no table (open-source tree) is a no-op; one warning lists rena
     migrateLegacyEnv(root, env, (m) => warns.push(m))
     assert.equal(env.NEW_A, '1')
     assert.equal(warns.length, 1)
-    assert.match(warns[0], /OLD_A -> NEW_A/)
+    assert.match(warns[0]!, /OLD_A -> NEW_A/)
   } finally {
     fs.rmSync(root, { recursive: true, force: true })
   }
@@ -62,4 +62,26 @@ test('event labels: English for en, Turkish for tr (private prompt), guest label
   } finally {
     q.setEventLabelLanguage('tr')
   }
+})
+
+// Görev 31: removed and deprecated switches, and the kept MCMATE_CHILD_ENV_LEGACY, are announced at start (one line per name).
+test('env-compat: removed, deprecated and kept-with-warning switches print one line per name', async () => {
+  const { REMOVED_ENV, DEPRECATED_ENV, removedEnvWarnings, deprecatedEnvWarnings, childEnvLegacyWarnings } = await import('../env-compat.js')
+  assert.deepEqual(removedEnvWarnings({}), [])
+  assert.deepEqual(deprecatedEnvWarnings({}), [])
+  assert.deepEqual(childEnvLegacyWarnings({}), [])
+  const removed = Object.keys(REMOVED_ENV)
+  const deprecated = Object.keys(DEPRECATED_ENV)
+  assert.ok(removed.includes('MCMATE_EVENT_NO_KEY') && removed.includes('MCMATE_CHILD_HOST_ENV'))
+  assert.ok(deprecated.includes('MCMATE_BUDGET_MIDTURN'))
+  for (const n of deprecated) assert.equal(removed.includes(n), false, n)
+  const env: NodeJS.ProcessEnv = { MCMATE_CHILD_ENV_LEGACY: '1', ...Object.fromEntries([...removed, ...deprecated].map((n) => [n, '1'])) }
+  const warns: string[] = []
+  migrateLegacyEnv(path.join(os.tmpdir(), 'no-such-root-g31'), env, (m) => warns.push(m))
+  assert.equal(warns.length, removed.length + deprecated.length + 1)
+  for (const n of removed) assert.equal(warns.filter((w) => w.includes(` ${n} was removed and is ignored: `)).length, 1, n)
+  for (const n of deprecated) assert.equal(warns.filter((w) => w.includes(` ${n} is deprecated and will be removed in the next release: `)).length, 1, n)
+  assert.equal(warns.filter((w) => w.includes('MCMATE_CHILD_ENV_LEGACY=1 is set')).length, 1)
+  // The names stay in the environment: a deprecated switch keeps working, a removed one is only ignored by the code.
+  assert.equal(env.MCMATE_BUDGET_MIDTURN, '1')
 })

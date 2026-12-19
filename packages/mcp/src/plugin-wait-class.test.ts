@@ -45,8 +45,14 @@ const PROFILES: Profile[] = [
 ]
 // sha256 of the texts before Görev 25 (taken from the build before the change): class 2/3/undeclared must not change.
 // Görev 28: re-pinned after the research/play lines named minecraft_lookup and minecraft_library_add (classes 2/3/undeclared still identical).
-const OLD_INSTRUCTIONS = ['6b52c3874763b03a3eceea71072ea76ead2320ef2009c9f46ba3a7f0d5b23bcd', '1d15e8a68c9372ea7c31c7c8356e48e8a008a748796dd84a4b937b889f14aa0e', '7bff35fd551dab7991dc7f06d244c2f407430dc810e4b88c961770fb0aeaf001', 'e85aeb5c2914c3d4d14d67a5af4e113e2d599b26cb74780ec67bd3b5a1a03a03']
-const OLD_GUIDES = ['58d3643afdf892a74dc4df6f72b005ad48fdb619880e49b043fda500a85dc1ea', 'd1c4d9140b2d844b6780ea478cd206a01a842ffcc21ec83c8bd7bb0bec73972c', '38b1a0a3686d8a5797ced0978bbe2c007945560b7995f4e72c3a1e165a91ec72', '45e74f415b6e152c3727a48cedd426d04cd6b1dd1009487e811c08a6a2be8af9']
+// Görev 31 (M4): re-pinned after the reflex line says the real defend threshold (hp>8 instead of hp>6); with that one
+// substitution reverted the texts hash to the previous pins (checked when re-pinning).
+const OLD_INSTRUCTIONS = ['3162b5d62df355fdc5839129883287b7fb2cca25a2a04b5a3309b21a6bc77d0a', '1d15e8a68c9372ea7c31c7c8356e48e8a008a748796dd84a4b937b889f14aa0e', 'e8da218238a5da82d61a00d6ba844e27f53d396739d537dabd6cb1f98d9e51d8', 'e85aeb5c2914c3d4d14d67a5af4e113e2d599b26cb74780ec67bd3b5a1a03a03']
+// Görev 31 (A-YETKI, 2b): guides re-pinned after plugin rule 1 carries the one grant rule sentence (GRANT_RULE); with
+// that one sentence reverted the guides hash to the previous pins (checked when re-pinning; instructions unchanged).
+// Görev 33 (D01): re-pinned after GRANT_RULE names the explicit permission sentence; with the Görev 31 sentence put
+// back the guides hash to the previous pins (checked when re-pinning; instructions unchanged).
+const OLD_GUIDES = ['4d8a83334ef7c4678f2fbc600e363485e975542fe85d9ba775ea2076f350a361', 'abae5177bcb1a8a4c79b647372a16f7739aa58775bfaa6829e4b64b74b29923e', '84a0ecbcb810779e47f6987ead00b65ae92196ea777fafdf63b5c0a236b3743b', 'f66b972f078e4d0dba5e1b808faaa17936bee5d462ed032a4d6bedb19fab40a9']
 // Görev 28: the 'Unknown skill' line of PLUGIN_PLAY names minecraft_lookup (deliberate; classes 2/3 still share it).
 const OLD_PLAY = '2cb89ad286664d378b7096f0e1cae14cdb62e2dde1245ebb9ba425e36a95465e'
 
@@ -175,7 +181,7 @@ async function fakeHub (): Promise<Hub> {
   const state: Hub = { url: '', keyFile: '', events: [], claims: new Map(), calls: [], states: [], wakerActive: true, close: async () => undefined }
   const server = http.createServer((req, res) => {
     const send = (code: number, body: unknown) => { if (!res.writableEnded) { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)) } }
-    if (req.headers['x-mcai-olay'] !== KEY) return send(401, { ok: false })
+    if (req.headers['x-mcmate-event-key'] !== KEY) return send(401, { ok: false })
     const url = new URL(req.url ?? '/', 'http://127.0.0.1')
     state.calls.push(`${req.method} ${url.pathname}`)
     if (req.method === 'GET' && url.pathname === '/events') {
@@ -214,11 +220,11 @@ async function fakeHub (): Promise<Hub> {
 
 async function start (env: Record<string, string>) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mcmate-g25-'))
-  for (const key of [...ENV_KEYS, 'MCAI_STATE_FILE', 'MCAI_GERCEK_IZIN', 'FORBIDDEN_ACCOUNTS', 'MCMATE_NOTES_DIR', 'MCMATE_PLUGIN_MAX_ACTIONS_PER_HOUR']) delete process.env[key]
+  for (const key of [...ENV_KEYS, 'MCMATE_STATE_FILE', 'MCAI_STATE_FILE', 'MCMATE_REAL_SERVER_PERMIT', 'MCAI_GERCEK_IZIN', 'FORBIDDEN_ACCOUNTS', 'MCMATE_NOTES_DIR', 'MCMATE_PLUGIN_MAX_ACTIONS_PER_HOUR']) delete process.env[key]
   Object.assign(process.env, {
     MINECRAFT_HOST: '127.0.0.1', MINECRAFT_PORT: '1', MINECRAFT_AUTH: 'offline', MINECRAFT_USERNAME: 'PluginProbe', MINECRAFT_VERSION: '26.3',
-    SERVER_PROFILE: 'local', AGENT_DB: path.join(dir, 'agent.sqlite'), STATUS_PORT: '0', MCAI_LOG_DIR: 'off',
-    MCP_TOOL_CONNECT_WAIT_MS: '0', MCP_REFLEX_SUPERVISOR: '0', EVENT_PUSH_URL: '', MCAI_GUVENLI_CIKIS: '0',
+    SERVER_PROFILE: 'local', AGENT_DB: path.join(dir, 'agent.sqlite'), STATUS_PORT: '0', MCMATE_LOG_DIR: 'off',
+    MCP_TOOL_CONNECT_WAIT_MS: '0', MCP_REFLEX_SUPERVISOR: '0', EVENT_PUSH_URL: '', MCMATE_SAFE_QUIT: '0',
     MCMATE_MCP_NO_CONNECT: '1', MCMATE_PLUGIN_MODE: '1', MCMATE_PLUGIN_STATE_MS: '0', FRIENDS: 'Alice'
   }, env)
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()

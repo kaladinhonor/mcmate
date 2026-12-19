@@ -12,15 +12,15 @@ import type { McpContext } from './context.js'
 
 export function createConnection(ctx: McpContext, deps: { checkPatches?: () => PatchStatus } = {}) {
   // A05-2: the stop decision and the login budget live in a small state file
-  // (MCAI_STATE_FILE or ${AGENT_DB}.baglanti.json) so a restarted MCP/CLI
+  // (MCMATE_STATE_FILE or ${AGENT_DB}.baglanti.json) so a restarted MCP/CLI
   // cannot log in again after "someone else logged in" or bypass the ladder.
   // Enforced on a real (non-loopback) public_strict server; on the local test
-  // server it only reports, unless MCAI_BAGLANTI_KILIDI=1 forces it.
+  // server it only reports, unless MCMATE_CONNECTION_LOCK=1 (older name MCAI_BAGLANTI_KILIDI) forces it.
   const stateFile = resolveStateFile()
   const persisted = readConnectionState(stateFile)
   if (persisted.problem) console.error(`[mcp-state] ignoring ${stateFile}: ${persisted.problem}`)
   const loopbackHost = isLoopbackHost(process.env.MINECRAFT_HOST)
-  const enforceStateFile = ctx.serverProfile.strict && (!loopbackHost || envBool('MCAI_BAGLANTI_KILIDI', false))
+  const enforceStateFile = ctx.serverProfile.strict && (!loopbackHost || envBool('MCMATE_CONNECTION_LOCK', envBool('MCAI_BAGLANTI_KILIDI', false)))
   const stateStore = new ConnectionStateStore(stateFile, persisted.value, (line) => console.error(line))
   // public_strict: fixed ladder 10 s, 30 s, 2 min, 10 min and at most 3
   // consecutive attempts, then stop (anti-bot filters blacklist IPs that

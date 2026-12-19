@@ -2,20 +2,37 @@
 // channel push and the event hub. Moved from mcp-server.ts (Gorev 16).
 import type { PushEvent } from '../event-push.js'
 import { clampWaitSec } from '../safe-quit.js'
-import { isStopRequest, isResumeRequest, describeGameEvent, describeReflex, pluginPolicyWarnings, reflexPriority, SessionStats, type QueuedEvent } from '../plugin-mode.js'
+import { isStopRequest, isResumeRequest, opensGrantWindow, describeGameEvent, describeReflex, pluginPolicyWarnings, reflexPriority, SessionStats, type QueuedEvent } from '../plugin-mode.js'
 import { registerPluginTools, registerPluginPrompts, type ClassOneDelivery } from '../plugin-tools.js'
 import { HubClient, ReplyEpochs } from '../plugin-hub-client.js'
 import { onReflexReport } from '../reflex-reports.js'
 import { noteAppend } from '../plugin-notes.js'
+import { stopJobAndSkills } from './lifecycle.js'
+import { grantPlaceIn, type GrantPlace } from '../grant-intent.js'
 import type { McpContext } from './context.js'
 
 export function createPluginEvents(ctx: McpContext) {
-  /** A verified friend's message (game chat/whisper, voice, Discord, chat channel): stop/resume first, then queue it. */
-  const pluginFriendMessage = (user: string, message: string): void => {
+  /**
+   * A verified friend's message (game chat/whisper, voice, Discord, chat channel): stop/resume first, then queue it.
+   * `origin`: 'channel' = voice, Discord or a chat channel through the hub; 'game' = in-game whisper/mention.
+   * `at`: when the message was written (the hub event's `at`); the grant request counts from then, not from when it
+   * was read (V-FIX-YETKI: the hub client also hands over events from up to 60 s before this process started).
+   */
+  const pluginFriendMessage = (user: string, message: string, origin: 'game' | 'channel' = 'game', at?: number, from: { eventId?: number, epoch?: string, channel?: string } = {}): void => {
     if (!ctx.pluginGuard || !ctx.pluginQueue) return
-    // Gorev 20 A18(3): opens the grant_permission request window for this friend.
+    const names = ctx.plugin.botName ? [ctx.plugin.botName] : []
+    // Gorev 26: any verified friend message opens the GUI window (unchanged).
     ctx.pluginGuard.noteFriendRequest(user)
-    if (isStopRequest(message)) {
+    // Görev 33 (D01): only a channel message with an explicit permission sentence opens a grant_permission request,
+    // bound to this person, the hub event (epoch, id), its channel and a place from memory it names; in-game chat (a
+    // name is not proof on an offline server), small talk, a greeting, "stop" and "leave the game" never do.
+    if (origin === 'channel' && opensGrantWindow(message, names)) {
+      let place: GrantPlace | undefined
+      try { place = grantPlaceIn(message, ctx.memory?.listLocations(undefined, 5000) ?? []) } catch { place = undefined }
+      ctx.pluginGuard.noteGrantRequest(user, at, { ...from, text: message, ...(place ? { place: { name: place.name, x: place.x, y: place.y, z: place.z, dimension: place.dimension } } : {}) })
+    }
+    // Görev 31 M1: the voice bridge's stop rule; the bot's name (MCMATE_BOT_NAME) counts as a wake name.
+    if (isStopRequest(message, names)) {
       ctx.pluginGuard.stop({ source: 'friend', by: user, reason: `${user} said stop`, permanent: false })
       // Gorev 26: a failed cancel is logged (the stop state above already refuses every new action).
       void ctx.pluginHalt(`${user} said stop`).catch((error) => { console.error(`[plugin] stop: the running action could not be cancelled (${error instanceof Error ? error.name : 'error'}); new actions are refused`) })
@@ -40,8 +57,10 @@ export function installPluginMode(ctx: McpContext) {
     const guard = ctx.pluginGuard
     // Gorev 26: a broken play-hours or time-zone value is said once at start (stderr is the MCP log), never silently.
     for (const line of pluginPolicyWarnings(process.env)) console.error(line)
+    // Görev 31 M2: the foreground skill's AbortController is aborted too (stopJobAndSkills), not only the job and the
+    // current primitive.
     ctx.pluginHalt = async (reason: string) => {
-      await ctx.stopBackgroundJob(`plugin stop: ${reason}`)
+      await stopJobAndSkills(ctx, `plugin stop: ${reason}`)
       try { await ctx.body.cancelCurrentAction(`plugin stop: ${reason}`) } catch { /* not connected */ }
     }
     const pluginCfg = { ...ctx.plugin, friends: ctx.plugin.friends.length ? ctx.plugin.friends : ctx.serverProfile.friends }
@@ -183,7 +202,8 @@ export function installPluginMode(ctx: McpContext) {
           const tag = event.source === 'voice' ? '[voice]' : event.source === 'discord' ? '[discord]' : event.source === 'chat' ? `[${event.channel ?? 'chat'}]` : '[system]'
           // hubEventId: say_to_friends({ reply_to }) answers in the same chat/voice channel.
           mark(queue.push({ source: event.source, kind: 'message', user: event.user, text: `${tag} ${event.verifiedFriend ? event.user : `guest (${event.user})`}: ${event.text}`, priority: event.source === 'voice' ? 'now' : 'next', verifiedFriend: event.verifiedFriend, data: { hubEventId: event.id, viaHub: true } }))
-          if (event.verifiedFriend) ctx.pluginFriendMessage(event.user, event.text)
+          // The hub client passes only voice, Discord and chat messages here (game and system events never).
+          if (event.verifiedFriend) ctx.pluginFriendMessage(event.user, event.text, 'channel', event.at, { eventId: event.id, epoch: eventEpoch, channel: event.channel ? `${event.source}:${event.channel}` : event.source })
         }
       })
       // Class 1 harness plugins (OpenCode) wake their session from the hub: forward this server's own game and

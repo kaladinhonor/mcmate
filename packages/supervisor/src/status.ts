@@ -12,7 +12,7 @@ export interface McpDurum {
   food?: number | null
   dimension?: string | null
   inventorySummary?: Array<{ name: string; count: number }>
-  /** Görev 8: bot konumu (sema_insa kökeni). Danışman istemine KOYULMAZ (koordinatsız kural). */
+  /** Görev 8: bot konumu (schematic_build kökeni). Danışman istemine KOYULMAZ (koordinatsız kural). */
   position?: { x: number; y: number; z: number } | null
   nearbyPlayers?: Array<{ name: string; distance: number }>
   time?: { epochMs?: number; timeOfDay?: number | null; dayPhase?: string | null }
@@ -114,13 +114,11 @@ export function sesDurumOzeti(d: McpDurum | null, yasMs: number): string {
 
 // Modelsiz durdurma (A02-9, Görev 7 Ö3): yalnız AÇIK ve KISA durdurma sözü. Uyandırma kelimesi (botun adı ve
 // ayarlardaki uyandırma kelimeleri, ekli biçimleriyle: <ad>ım, bota...) ve dolgu (tamam, lütfen, hemen...) önde ya da arkada olabilir; geri kalan her kelime bir
-// durdurma sözü olmalı. "dur bakalım ne var", "durum ne", "orada dur" DUR DEĞİL. Aynı kural ses köprüsünde
-// (ses/src/stop.js); iki uygulama ses/test/stop-corpus.json ile test edilir. Eski kalıp: MCMATE_STOP_LEGACY=1.
-const regexKacis = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, (m) => '\\' + m)
-/** Legacy pattern (MCMATE_STOP_LEGACY=1): one leading wake word, compiled from the names. */
-const eskiUyandirma = (adlar: readonly string[]) =>
-  new RegExp(`^(?:hey\\s+)?(?:${[...adlar.map((a) => a.toLocaleLowerCase('tr-TR')), 'botum', 'bot'].filter(Boolean).map(regexKacis).join('|')})\\b[\\s,.:;!-]*`, 'i')
-const ESKI_DUR = /^(?:dur(?:r+)?(?:\s+dur)*|hemen dur|dur artık|dur hemen|stop|iptal|bırak|yeter|kes)$/i
+// durdurma sözü olmalı. "dur bakalım ne var", "durum ne", "orada dur" DUR DEĞİL.
+// Görev 31 M7: ses köprüsünün kuralının ikizi (başvuru: ses/src/stop.js). Aynı kural MCP eklenti kipinde
+// (minecraft-agent-mcp/src/plugin-mode-events.ts) ve waker'da (plugin/shared/waker-core.js) da var; dördü
+// ses/test/stop-corpus.json ile sınanır ve sözcük listeleri aynı metin olmalı (tools/test/g31-dur-stop-rule.test.mjs).
+// Eski kalıp bayrağı (MCMATE_STOP_LEGACY) kaldırıldı: tanımlı olsa da yok sayılır.
 
 /** Türkçe harf katlama (ı→i, ş→s ...), küçük harf, noktalama → boşluk. */
 function durKatla(metin: string): string[] {
@@ -165,16 +163,52 @@ export function durAdlari(): string[] {
   const s = installSettings().settings
   return [...(s.botName ? [s.botName] : []), ...s.voice.wakeWords]
 }
-const DUR_DOLGU = new Set(['hey', 'ey', 'ya', 'yahu', 'abi', 'kanka', 'lan', 'be', 'tamam', 'lutfen', 'hemen', 'artik', 'simdi', 'hadi', 'oglum', 'dostum'])
-const DUR_SOZ = /^(?:dur+|dursana|durun|durunuz|stop|iptal|birak|yeter|kes)$/
+const DUR_DOLGU = ['hey', 'ey', 'ya', 'yahu', 'abi', 'kanka', 'lan', 'be', 'tamam', 'lutfen', 'hemen', 'artik', 'simdi', 'hadi', 'oglum', 'dostum']
+/** English filler skipped only next to a stop word ("please stop", "stop it", "stop playing"); never a stop alone. */
+const DUR_DOLGU_EK = ['please', 'it', 'playing', 'now', 'ok', 'okay', 'right', 'just', 'that', 'pls', 'no']
+const DUR_SOZ = /^(?:dur+|dursana|durun|durunuz|durdur|durdurun|stop|halt|freeze|iptal|birak|yeter|kes|vazgec|cancel|abort)$/
+const DOLGU = new Set([...DUR_DOLGU, ...DUR_DOLGU_EK])
+// Görev 33 (D03): explicit action cancels and short waits are stops too. A short wait: stop/wait words with only a
+// duration ("dur bir dakika", "biraz bekle", "wait a minute", "hold on"). An action cancel: a Turkish verbal noun of a
+// known action before bırak/kes/durdur/vazgeç ("kazmayı bırak", "ağaç kesmeyi bırak", "kazmaktan vazgeç"), or
+// stop/quit before an English -ing verb ("stop mining", "stop following me"). Still not a stop: "sakın durma",
+// "don't stop", "kazmayı bırakma", "elmayı bırak", "beni bekle", "kazmayı bırak ve gel".
+const BEKLE_SOZ = /^(?:bekle|bekleyin|beklesene|wait)$/
+const SURE_SOZ = /^(?:bir|bi|biraz|birazcik|dakika|dakka|saniye|sn|a|one|minute|min|sec|second|moment|bit)$/
+const TUT_SOZ = /^(?:hold|hang)$/
+const EYLEM_ISIM = /^(?:kaz|kes|kir|yap|kos|saldir|topla|ara|yuru|zipla|avla|savas|dovus|oyna|yik|boz|kovala|et|gez|dolas|tasi|koy|izle|ilerle|yuz|tirman|vur|ye|ic)(?:mayi|meyi|maktan|mekten)$/
+const EYLEM_BIRAK = /^(?:birak|birakin|kes|durdur|durdurun|vazgec)$/
+const GERUND = /^[a-z]{2,}ing$/
+const GERUND_DEGIL = /^(?:thing|nothing|something|anything|everything|king|ring|wing|spring|string|sing|swing|bring|sting|ceiling|morning|evening|ping)$/
 
-/** adlar: wake names (bot name, wake words); default: from the install settings. */
-export function durIstegiMi(metin: string, adlar: readonly string[] = durAdlari(), env: NodeJS.ProcessEnv = process.env): boolean {
-  if (env.MCMATE_STOP_LEGACY === '1') {
-    const t = metin.toLocaleLowerCase('tr-TR').replace(/[.!?,;:…]+/g, ' ').replace(/\s+/g, ' ').trim()
-    return ESKI_DUR.test(t.replace(eskiUyandirma(adlar), '').trim())
+/** The words left after names and filler: a plain stop, a short wait or an explicit action cancel (Görev 33 D03). */
+function durKalaniMi (kalan: readonly string[]): boolean {
+  if (!kalan.length || kalan.length > 4) return false
+  if (kalan.length <= 3 && kalan.every((t) => DUR_SOZ.test(t))) return true
+  let cekirdek = 0
+  let bekleme = true
+  for (let i = 0; i < kalan.length; i++) {
+    const t = kalan[i]!
+    if (DUR_SOZ.test(t) || BEKLE_SOZ.test(t)) { cekirdek++; continue }
+    if (TUT_SOZ.test(t) && (kalan[i + 1] === 'on' || kalan[i + 1] === 'up')) { cekirdek++; i++; continue }
+    if (SURE_SOZ.test(t)) continue
+    bekleme = false
+    break
   }
-  const tok = durKatla(metin)
+  if (bekleme && cekirdek > 0) return true
+  if (kalan.length >= 2 && EYLEM_BIRAK.test(kalan[kalan.length - 1]!) && EYLEM_ISIM.test(kalan[kalan.length - 2]!)) return true
+  return kalan.length >= 2 && (kalan[0] === 'stop' || kalan[0] === 'quit') && GERUND.test(kalan[1]!) && !GERUND_DEGIL.test(kalan[1]!)
+}
+/** Filler for "leave the game" (cikisIstegiMi): the Turkish list only, as before. */
+const CIKIS_DOLGU = new Set(DUR_DOLGU)
+
+/**
+ * adlar: wake names (bot name, wake words); default: from the install settings.
+ * Görev 31: the third argument (environment) is ignored; MCMATE_STOP_LEGACY no longer selects the old pattern.
+ */
+export function durIstegiMi(metin: string, adlar: readonly string[] = durAdlari(), _env?: NodeJS.ProcessEnv): boolean {
+  // A repeated stop word counts once ("STOP STOP STOP STOP", "dur dur dur dur"), before the length limit.
+  const tok = durKatla(metin).filter((t, i, a) => !(i > 0 && t === a[i - 1] && DUR_SOZ.test(t)))
   if (!tok.length || tok.length > 7) return false
   const kaliplar = durAdKaliplari(adlar)
   const kalan: string[] = []
@@ -185,12 +219,12 @@ export function durIstegiMi(metin: string, adlar: readonly string[] = durAdlari(
       i += n - 1
       continue
     }
-    if (DUR_BOT.test(t) || DUR_DOLGU.has(t)) continue
+    if (DUR_BOT.test(t) || DOLGU.has(t)) continue
     // "iptal et": et yalnız iptal'in ardından
     if (t === 'et' && kalan[kalan.length - 1] === 'iptal') continue
     kalan.push(t)
   }
-  return kalan.length > 0 && kalan.length <= 3 && kalan.every((t) => DUR_SOZ.test(t))
+  return durKalaniMi(kalan)
 }
 
 /**
@@ -207,10 +241,28 @@ export function cikisIstegiMi(metin: string | undefined, adlar: readonly string[
   for (let i = 0; i < tok.length; i++) {
     const n = adEslesir(tok, i, kaliplar)
     if (n) { i += n - 1; continue }
-    if (DUR_BOT.test(tok[i]!) || DUR_DOLGU.has(tok[i]!)) continue
+    if (DUR_BOT.test(tok[i]!) || CIKIS_DOLGU.has(tok[i]!)) continue
     kalan.push(tok[i]!)
   }
   return CIKIS_KALIP.test(kalan.join(' '))
+}
+
+/**
+ * Görev 31: the model-free stop's short answer ("Durdum.") and the context note to the model, in the install
+ * `language` (settings schema, default 'en'). 'tr*' → Turkish (the text before Görev 31), anything else → English,
+ * the same split as the model-facing event labels (event-queue.ts setEventLabelLanguage).
+ */
+export function durCevabi(language: string | undefined, ok: boolean): { cevap: string; not: (kim: string) => string } {
+  if (/^tr\b/i.test(language ?? '')) {
+    return {
+      cevap: ok ? 'Durdum.' : 'Durmaya çalıştım ama oyundaki işe ulaşamadım.',
+      not: (kim) => `[süpervizör: ${kim} dur dedi; süren iş modelsiz iptal edildi ve "Durdum" denildi. Yeni eylem başlatma, buna cevap verme; sonraki isteği bekle]`,
+    }
+  }
+  return {
+    cevap: ok ? 'Stopped.' : 'I tried to stop but could not reach the task in the game.',
+    not: (kim) => `[supervisor: ${kim} said stop; the running job was cancelled without the model and "Stopped." was said. Do not start a new action and do not answer this; wait for the next request]`,
+  }
 }
 
 /** PostToolUse tool_response → ayrıştırılmış sonuç alanları (A08-2). */

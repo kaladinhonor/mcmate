@@ -390,7 +390,7 @@ export function installStrictGuards(bot: any, profile: ServerProfile, hooks: Str
   if (client && typeof client.write === 'function' && limits.clickDelayMaxMs > 0) {
     const originalWrite = client.write.bind(client)
     const lookDebugFile = process.env.MCAI_LOOK_DEBUG
-    // Gorev 7 E13: buffered async writer with a size cap (ring mode MCAI_LOOK_DEBUG_HALKA; old: MCAI_LOOK_DEBUG_SENKRON=1).
+    // Gorev 7 E13: buffered async writer with a size cap (ring mode MCMATE_LOOK_DEBUG_RING; old: MCMATE_LOOK_DEBUG_SYNC=1).
     const lookDebug = lookDebugFile ? sharedDebugTrace(lookDebugFile) : undefined
     if (lookDebug && typeof (client as any).on === 'function') {
       // Incoming server teleports (Grim setbacks) next to outgoing movement, for timer/simulation forensics.

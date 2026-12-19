@@ -1,3 +1,4 @@
+// @ts-check
 // Versioned English settings (config.json `version: 1`, schema: supervisor/src/settings/schema.ts).
 // The voice bridge only reads: owner, people, botName, voice.{wakeWords,secondaryWakeWords,stt.hints,idleUnloadMin,wake},
 // channels.discord. No dependencies; the file is read raw (the supervisor validates it).
@@ -6,8 +7,10 @@
 //   MCMATE_CONFIG  explicit config file (resolved against the root); when set it is the only candidate
 // Without either variable the root is the checkout that contains this file (same rule as the supervisor's
 // settings/paths.ts findCheckoutRoot): private layout `<root>/ses/src`, open-source layout `<root>/packages/voice/src`.
-import { existsSync, readFileSync, statSync } from 'node:fs';
+// Görev 30: when this code is a packaged install (npm/npx) the root is the user's data folder instead (defaultRoot).
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -34,10 +37,67 @@ export function findCheckoutRoot(here = fileURLToPath(import.meta.url), exists =
   return path.resolve(path.dirname(here), '..', '..');
 }
 
-/** Install root: MCMATE_ROOT, then MCAI_KOK, then the checkout that contains this file. */
+// Görev 30: install kind and the default install (data) root. Same rule as tools/install-kind.mjs (contract test:
+// tools/test/g30-data-root-contract.test.mjs). A checkout keeps its data in the checkout; a packaged install
+// (`npm i -g mcmate`, `npx mcmate`: code inside node_modules, no .git) never writes into its own folder and uses the
+// user's data folder. MCMATE_ROOT (then MCAI_KOK) always wins.
+export const APP_DIR_NAME = 'mcmate';
+/** This voice package's folder (`<checkout>/ses` or `<checkout>/packages/voice`): program files, read-only when packaged. */
+export const PACKAGE_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+/** The user's data folder for mcmate (Windows %APPDATA%\mcmate, macOS Application Support, Linux XDG data home). */
+export function userDataRoot({ platform = process.platform, env = process.env, home = os.homedir() } = {}) {
+  const p = platform === 'win32' ? path.win32 : path.posix;
+  const abs = (v) => {
+    const s = String(v ?? '').trim();
+    return s && p.isAbsolute(s) ? s : '';
+  };
+  if (platform === 'win32') return p.join(abs(env.APPDATA) || p.join(home, 'AppData', 'Roaming'), APP_DIR_NAME);
+  if (platform === 'darwin') return p.join(home, 'Library', 'Application Support', APP_DIR_NAME);
+  return p.join(abs(env.XDG_DATA_HOME) || p.join(home, '.local', 'share'), APP_DIR_NAME);
+}
+
+/** How the code folder was installed: 'git' (also `npm link`), 'npx', 'npm' or 'source'. */
+export function installKind({ codeRoot = findCheckoutRoot(), exists = existsSync, realpath = (p) => realpathSync.native(p) } = {}) {
+  let real = codeRoot;
+  try { real = realpath(codeRoot); } catch { /* not there: compare as written */ }
+  if (exists(path.join(real, '.git')) || exists(path.join(codeRoot, '.git'))) return 'git';
+  const parts = real.split(/[\\/]+/);
+  if (!parts.includes('node_modules')) return 'source';
+  return parts.includes('_npx') ? 'npx' : 'npm';
+}
+
+export const isPackagedKind = (kind) => kind === 'npm' || kind === 'npx';
+
+/** Root used without MCMATE_ROOT / MCAI_KOK: the checkout itself, or the user data folder when packaged. */
+export function defaultRoot(probe = {}) {
+  const codeRoot = probe.codeRoot ?? findCheckoutRoot();
+  if (!isPackagedKind(installKind({ ...probe, codeRoot }))) return codeRoot;
+  return userDataRoot(probe);
+}
+
+/** True when the voice package at `codeDir` belongs to a packaged install (npm / npx). */
+export function isPackagedCode(codeDir = PACKAGE_DIR, probe = {}) {
+  return isPackagedKind(installKind({ ...probe, codeRoot: probe.codeRoot ?? findCheckoutRoot(path.join(codeDir, 'src', 'settings.js'), probe.exists ?? existsSync) }));
+}
+
+/** Install root: MCMATE_ROOT, then MCAI_KOK, then the checkout that contains this file (user data folder when packaged). */
 export function rootDir(env = process.env, here) {
   const e = env.MCMATE_ROOT?.trim() || env.MCAI_KOK?.trim();
-  return e ? path.resolve(e) : findCheckoutRoot(here);
+  return e ? path.resolve(e) : defaultRoot({ codeRoot: findCheckoutRoot(here) });
+}
+
+/**
+ * Görev 30: folder of the voice data that is written or installed by the user: speech models (modeller/), the TTS
+ * Python environment and log (tts/.venv, tts/tts.log), cached short answers (sesler/) and debug recordings
+ * (kayitlar/). In a checkout this is the voice package folder itself (unchanged); in a packaged install it is
+ * `<install root>/data/voice` (the program files, src/ and tts/server.py, stay in the package).
+ * @param {{ root?: string, env?: NodeJS.ProcessEnv, codeDir?: string, packaged?: boolean }} [opts]
+ *   root: install root (default rootDir(env)); packaged: force the packaged or the checkout layout (default: detect from codeDir)
+ */
+export function voiceDataDir({ root, env = process.env, codeDir = PACKAGE_DIR, packaged } = {}) {
+  const p = packaged ?? isPackagedCode(codeDir);
+  return p ? path.join(root ?? rootDir(env), 'data', 'voice') : codeDir;
 }
 
 /** Config files tried in order. */

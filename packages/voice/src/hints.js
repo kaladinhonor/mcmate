@@ -1,3 +1,4 @@
+// @ts-check
 // STT ipucu (hotword / contextual biasing) listesi (A07-1, KARARLAR.md:80, 87).
 // sherpa-onnx yalnız transducer + modified_beam_search ile destekler (seda-v0.2 ikisini de karşılar).
 // seda'da bpe.vocab yok: her satır tokens.txt token dizisi olarak yazılır (açgözlü en uzun eşleşme).

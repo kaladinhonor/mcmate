@@ -3,7 +3,17 @@
 // MCP'nin salt-okuma durum ucundan (GET 127.0.0.1:47814/status) kısa Türkçe cevap üretir.
 // Uç kapalıysa/hatalıysa null döner; çağıran normal yola (süpervizör /event) düşer.
 // Koordinat Discord'a (ses + yazılı kanal) söylenebilir; oyun içi sohbete ASLA gitmez (köprünün oyuna yolu yok).
+// Görev 31 (C5): privacy.coordinates.discord false ise "neredesin" cevabı konumu söylemez, kısa bir ret verir
+// (dil ayarına göre). Görev 31 (C6): MCP konum, envanter, can, açlık alanlarını yalnız olay anahtarlı isteğe verir;
+// istek x-mcmate-event-key başlığını taşır.
 import { uyandirmaCikar } from './text.js';
+
+/** Görev 31 (C5): konum Discord'da paylaşılmıyorsa sabit cevap; dil feedback-text.js gibi (bilinmeyen dil → İngilizce). */
+export const KONUM_PAYLASILMIYOR = Object.freeze({
+  tr: 'Konumumu Discord\'da paylaşmıyorum.',
+  en: 'I do not share my position on Discord.',
+});
+export const konumPaylasilmiyor = (dil) => KONUM_PAYLASILMIYOR[String(dil ?? '').trim().toLowerCase().split(/[-_]/)[0]] ?? KONUM_PAYLASILMIYOR.en;
 
 // Anlamı değiştirmeyen dolgu kelimeleri (katlanmış biçim).
 const DOLGU = new Set([
@@ -43,10 +53,15 @@ export function niyetBul(metin, uyandirmaKelimeleri = []) {
   return niyetler;
 }
 
-/** GET <durumUrl>/status → nesne ya da null (kapalı, zaman aşımı, HTTP hatası, bozuk JSON). */
-export async function durumAl(durumUrl, { zamanAsimiMs = 700, fetchFn = fetch } = {}) {
+/**
+ * GET <durumUrl>/status → nesne ya da null (kapalı, zaman aşımı, HTTP hatası, bozuk JSON).
+ * anahtar: olay anahtarı (x-mcmate-event-key); yoksa MCP yalnız hassas olmayan alanları verir (konum/envanter/can yok).
+ */
+export async function durumAl(durumUrl, { zamanAsimiMs = 700, fetchFn = fetch, anahtar } = {}) {
   try {
-    const r = await fetchFn(durumUrl.replace(/\/$/, '') + '/status', { signal: AbortSignal.timeout(zamanAsimiMs) });
+    // Görev 31: bir sürüm iki başlık adı (bir sürüm eski MCP de anahtarı tanısın).
+    const headers = anahtar ? { 'x-mcmate-event-key': anahtar, 'x-mcai-olay': anahtar } : {};
+    const r = await fetchFn(durumUrl.replace(/\/$/, '') + '/status', { headers, signal: AbortSignal.timeout(zamanAsimiMs) });
     if (!r.ok) return null;
     const v = await r.json();
     return v && typeof v === 'object' && !Array.isArray(v) ? v : null;
@@ -85,8 +100,9 @@ function eylemMetni(a) {
 /**
  * Durumdan Türkçe cevap. {ses, yazi}: ses kısa (TTS), yazı tam (Discord yazılı kanal).
  * En çok 6 eşya sesle söylenir; tamamı yazıya.
+ * coordsDiscord false (privacy.coordinates.discord): konum niyetine koordinat yerine `dil` dilinde kısa ret.
  */
-export function cevapUret(niyetler, d) {
+export function cevapUret(niyetler, d, { coordsDiscord = true, dil = 'tr' } = {}) {
   if (!d || d.connected === false) {
     const m = 'Şu an oyunda değilim.';
     return { ses: m, yazi: m };
@@ -94,7 +110,11 @@ export function cevapUret(niyetler, d) {
   const ses = [];
   const yazi = [];
   for (const n of niyetler) {
-    if (n === 'konum') {
+    if (n === 'konum' && coordsDiscord === false) {
+      const m = konumPaylasilmiyor(dil);
+      ses.push(m);
+      yazi.push(m);
+    } else if (n === 'konum') {
       const p = d.position ?? {};
       const [x, y, z] = [sayi(p.x), sayi(p.y), sayi(p.z)].map((v) => (v === null ? null : Math.round(v)));
       if (x === null || y === null || z === null) {
@@ -141,14 +161,14 @@ export function cevapUret(niyetler, d) {
  * Varsayılan false (kapalı): misafire konum, envanter, can bilgisi verilmez; istek normal yoldan modele gider.
  * @returns {Promise<null | {niyetler: string[], ses: string, yazi: string, ms: number}>}
  */
-export async function hizliCevapDene(metin, { kelimeler = [], durumUrl, zamanAsimiMs = 700, fetchFn = fetch, arkadas = false } = {}) {
+export async function hizliCevapDene(metin, { kelimeler = [], durumUrl, zamanAsimiMs = 700, fetchFn = fetch, arkadas = false, anahtar, coordsDiscord = true, dil = 'tr' } = {}) {
   if (arkadas !== true) return null;
   const niyetler = niyetBul(metin, kelimeler);
   if (!niyetler) return null;
   const t = Date.now();
-  const d = await durumAl(durumUrl, { zamanAsimiMs, fetchFn });
+  const d = await durumAl(durumUrl, { zamanAsimiMs, fetchFn, anahtar });
   if (!d) return null;
-  return { niyetler, ...cevapUret(niyetler, d), ms: Date.now() - t };
+  return { niyetler, ...cevapUret(niyetler, d, { coordsDiscord, dil }), ms: Date.now() - t };
 }
 
 /** Cevabı /say kuyruğuna koyar: sesli istekte ses + yazı (farklıysa ikisi ayrı), yazılı istekte yalnız yazı. */

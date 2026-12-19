@@ -1,6 +1,7 @@
 // World event buffer and mineflayer event listeners (attachEvents).
 // Split out of mineflayer-body.ts (Gorev 16 B); MineflayerBody keeps thin forwarding methods.
 import type { Bot } from 'mineflayer'
+import type { RawPacket, MfBot, MfEntity, JavaRegistry } from './mf-types.js'
 import { maskSecrets } from '../secrets.js'
 import { logEvent } from '../mcp-log.js'
 import type { Observation, Vec3, WorldEvent } from '../contracts.js'
@@ -8,6 +9,7 @@ import type { MineflayerBody } from '../mineflayer-body.js'
 import type { PlayerAttackInfo } from './types.js'
 import { hostileNames, now, v, distance, verifiedSenderName, entityInLineOfSight, cellInLineOfSight } from './shared.js'
 import { installRespawnReset } from '../respawn-reset.js'
+import { whisperSenderUuid } from './whisper-sender.js'
 import { resetBotState } from './connection.js'
 import { FAIRPLAY_HEARING_RADIUS, UNSEEN_EVENT_MARK, compassDirection, fairplayEnabled } from '../fairplay.js'
 
@@ -61,7 +63,7 @@ export function attachEvents(body: MineflayerBody, bot: Bot): void {
   // (no keep-alive reply for ~15s) right after a death, cause unknown. Log
   // enough on every disconnect to tell a blocked event loop, a stalled socket
   // and a server-side stop apart.
-  const client = (bot as any)._client
+  const client = bot._client
   const connectedAt = Date.now()
   const conn = { packetAt: connectedAt, packetName: '', keepAliveInAt: 0, keepAliveOutAt: 0, deathAt: 0, maxLagMs: 0, maxLagAt: 0 }
   client.on('packet', (_data: unknown, meta: { name?: string }) => {
@@ -82,7 +84,7 @@ export function attachEvents(body: MineflayerBody, bot: Bot): void {
     if (lag > conn.maxLagMs || at - conn.maxLagAt > 60_000) { conn.maxLagMs = Math.max(0, lag); conn.maxLagAt = at }
     // A01-2: every stall over 150 ms goes to the file log with the running
     // primitive (the log context adds the skill/job); > 2 s also to stderr.
-    if (lag > 150) logEvent('loop_stall', { lagMs: lag, primitive: body.activeAction?.skillId ?? null, hp: (bot as any).health ?? null }, lag > 1_000 ? 'warn' : 'info')
+    if (lag > 150) logEvent('loop_stall', { lagMs: lag, primitive: body.activeAction?.skillId ?? null, hp: bot.health ?? null }, lag > 1_000 ? 'warn' : 'info')
     if (lag > 2_000) console.error(`[mcp-conn] event loop blocked ${lag}ms action=${body.activeAction?.skillId ?? 'none'}`)
   }, 500)
   lagTimer.unref()
@@ -92,7 +94,7 @@ export function attachEvents(body: MineflayerBody, bot: Bot): void {
     const socket = client?.socket
     console.error(`[mcp-conn] ${kind} reason=${typeof reason === 'string' ? reason : JSON.stringify(reason ?? null)?.slice(0, 200)}`
       + ` up=${ago(connectedAt)} lastPacket=${conn.packetName}@${ago(conn.packetAt)} keepAliveIn=${ago(conn.keepAliveInAt)} keepAliveOut=${ago(conn.keepAliveOutAt)}`
-      + ` death=${ago(conn.deathAt)} hp=${(bot as any).health ?? '?'} action=${body.activeAction?.skillId ?? 'none'}`
+      + ` death=${ago(conn.deathAt)} hp=${bot.health ?? '?'} action=${body.activeAction?.skillId ?? 'none'}`
       + ` maxLag60s=${conn.maxLagMs}ms socket=${socket ? `destroyed:${socket.destroyed} writable:${socket.writable} buffered:${socket.writableLength}` : 'none'} state=${client?.state ?? '?'}`)
   }
   bot.on('error', (error) => report('error', error instanceof Error ? error.message : String(error)))
@@ -104,33 +106,33 @@ export function attachEvents(body: MineflayerBody, bot: Bot): void {
   // after entities.js, otherwise entities.js simply overwrites our correction.
   bot.once('inject_allowed', () => {
     let selfOxygenLevel = typeof bot.oxygenLevel === 'number' ? bot.oxygenLevel : 20
-    ;(bot as any)._client.on('entity_metadata', (packet: any) => {
+    ;bot._client.on('entity_metadata', (packet: RawPacket) => {
       const entity = bot.entities[packet?.entityId]
       if (entity && packet?.entityId === bot.entity?.id) {
         const entityName = typeof entity.name === 'string' ? entity.name : 'player'
-        const metadataKeys = (bot.registry as any).entitiesByName?.[entityName]?.metadataKeys as string[] | undefined
+        const metadataKeys = (bot.registry as JavaRegistry).entitiesByName?.[entityName]?.metadataKeys as string[] | undefined
         if (metadataKeys) {
-          const airEntry = (packet.metadata ?? []).find((entry: any) => typeof entry?.key === 'number' && metadataKeys[entry.key] === 'air_supply')
+          const airEntry = (packet.metadata ?? []).find((entry: { key?: number }) => typeof entry?.key === 'number' && metadataKeys[entry.key] === 'air_supply')
           if (typeof airEntry?.value === 'number') selfOxygenLevel = Math.max(0, Math.min(20, Math.round(airEntry.value / 15)))
         }
       }
       bot.oxygenLevel = selfOxygenLevel
     })
     // Gorev 18 U2: air and effects reset on respawn/login (the server does not resend defaults).
-    installRespawnReset((bot as any)._client, bot as any, (air) => { selfOxygenLevel = air })
+    installRespawnReset(bot._client, bot as any, (air) => { selfOxygenLevel = air })
   })
   // mineflayer only clears bot.vehicle when the bot's own id is listed in a
   // set_passengers packet; leaving a vehicle sends the vehicle's new
   // (empty) passenger list instead, so the client would believe it still rides.
-  ;(bot as any)._client.on('set_passengers', ({ entityId, passengers }: { entityId: number; passengers: number[] }) => {
-    const vehicle = (bot as any).vehicle
+  ;bot._client.on('set_passengers', ({ entityId, passengers }: { entityId: number; passengers: number[] }) => {
+    const vehicle = (bot as MfBot).vehicle
     if (!vehicle || vehicle.id !== entityId || passengers.includes(bot.entity.id)) return
-    ;(bot as any).vehicle = null
+    ;(bot as MfBot).vehicle = null
     bot.entity.vehicle = null as any
     bot.emit('dismount' as any, vehicle)
   })
-  ;(bot as any)._client.on('recipe_book_add', (packet: any) => body.trackRecipeBookAdd(bot, packet))
-  ;(bot as any)._client.on('recipe_book_remove', (packet: any) => {
+  ;bot._client.on('recipe_book_add', (packet: RawPacket) => body.trackRecipeBookAdd(bot, packet))
+  ;bot._client.on('recipe_book_remove', (packet: RawPacket) => {
     for (const id of packet?.recipeIds ?? []) body.recipeBook.delete(Number(id))
   })
   bot.on('path_update' as any, (results: any) => body.lowerDoorwayNodes(bot, results?.path))
@@ -167,9 +169,9 @@ export function attachEvents(body: MineflayerBody, bot: Bot): void {
       body.pushEvent(type, name, position, { entityId: typeof entity?.id === 'number' ? entity.id : undefined, ...unseenPayload(body, bot, position, () => entityInLineOfSight(bot, entity)) })
     }
   }
-  bot.on('entitySpawn', (entity: any) => recordEntityLifecycle('entity_spawn', entity))
-  bot.on('entityGone', (entity: any) => recordEntityLifecycle('entity_gone', entity))
-  bot.on('entityHurt', (entity: any, source: any) => body.pushEvent(
+  bot.on('entitySpawn', (entity) => recordEntityLifecycle('entity_spawn', entity))
+  bot.on('entityGone', (entity) => recordEntityLifecycle('entity_gone', entity))
+  bot.on('entityHurt', (entity, source) => body.pushEvent(
     'entity_hurt',
     String(entity?.id ?? 'unknown'),
     entity?.position ? v(entity.position) : undefined,
@@ -180,9 +182,9 @@ export function attachEvents(body: MineflayerBody, bot: Bot): void {
       ...(entity === bot.entity ? {} : unseenPayload(body, bot, entity?.position ? v(entity.position) : undefined, () => entityInLineOfSight(bot, entity)))
     }
   ))
-  bot.on('entityDead', (entity: any) => { if (entity?.id != null) body.dyingEntityIds.add(Number(entity.id)) })
-  bot.on('entityGone', (entity: any) => { if (entity?.id != null) body.dyingEntityIds.delete(Number(entity.id)) })
-  bot.on('entityDead', (entity: any) => body.pushEvent(
+  bot.on('entityDead', (entity) => { if (entity?.id != null) body.dyingEntityIds.add(Number(entity.id)) })
+  bot.on('entityGone', (entity) => { if (entity?.id != null) body.dyingEntityIds.delete(Number(entity.id)) })
+  bot.on('entityDead', (entity) => body.pushEvent(
     'entity_dead',
     String(entity?.id ?? 'unknown'),
     entity?.position ? v(entity.position) : undefined,
@@ -196,7 +198,7 @@ export function attachEvents(body: MineflayerBody, bot: Bot): void {
     if (position && Number.isFinite(position.x)) recordHeardSound(body, { x: position.x, y: position.y, z: position.z })
   })
   // Entity-attached sounds (no position in the packet); mineflayer has no event for them.
-  ;(bot as any)._client?.on?.('entity_sound_effect', (packet: any) => {
+  ;bot._client?.on?.('entity_sound_effect', (packet: RawPacket) => {
     if (typeof packet?.entityId === 'number') recordHeardSound(body, { entityId: packet.entityId })
   })
   bot.on('health', () => {
@@ -228,22 +230,22 @@ export function attachEvents(body: MineflayerBody, bot: Bot): void {
   })
   bot.on('death', () => {
     const deathPosition = v(bot.entity.position)
-    const entityState = bot.entity as any
+    const entityState = bot.entity as MfEntity
     const recentHit = body.lastHurtBy && Date.now() - body.lastHurtBy.at <= 6_000 ? body.lastHurtBy : undefined
     // A29(2c): below the world floor the drops are destroyed whatever hit last (recover_* must not walk there).
     // Old: MCAI_DEATH_CAUSE_GATE=0.
-    const minY = Number((bot.game as any)?.minY ?? -64)
+    const minY = Number((bot as MfBot).game?.minY ?? -64)
     const inVoid = process.env.MCAI_DEATH_CAUSE_GATE !== '0' && Number.isFinite(deathPosition.y) && deathPosition.y < minY
     const cause = inVoid ? 'void' : recentHit
       ? (recentHit.player ? `player:${recentHit.name}` : recentHit.name)
       : entityState?.isInLava ? 'lava'
-        : entityState?.isInWater && Number((bot as any).oxygenLevel ?? 20) <= 0 ? 'drowning'
+        : entityState?.isInWater && Number(bot.oxygenLevel ?? 20) <= 0 ? 'drowning'
           : Number(bot.food ?? 20) <= 0 ? 'starvation'
             : 'unknown'
     body.deathSequence++
     body.lastDeathAt = now()
     body.lastDeathPosition = deathPosition
-    body.deathZones.recordDeath(deathPosition, String((bot.game as any).dimension ?? '') || undefined)
+    body.deathZones.recordDeath(deathPosition, String(bot.game.dimension ?? '') || undefined)
     body.lifeState = 'respawning'
     body.justRespawnedUntil = 0
     body.lastDeathInventory = body.lastAliveInventorySnapshot.map((item) => ({ name: item.name, count: item.count }))
@@ -253,7 +255,7 @@ export function attachEvents(body: MineflayerBody, bot: Bot): void {
       'self',
       deathPosition,
       {
-        dimension: String((bot.game as any).dimension ?? 'unknown'),
+        dimension: String(bot.game.dimension ?? 'unknown'),
         deathSequence: body.deathSequence,
         cause,
         inventory: body.lastAliveInventorySnapshot.map((item) => ({ ...item })),
@@ -269,15 +271,15 @@ export function attachEvents(body: MineflayerBody, bot: Bot): void {
     void body.cancelCurrentAction(`death:${body.deathSequence}`)
     body.activeAction = null
   })
-  bot.on('playerJoined', (player: any) => {
+  bot.on('playerJoined', (player) => {
     const name = String(player?.username ?? '')
     if (name && name !== bot.username) body.pushEvent('player_joined', name)
   })
-  bot.on('playerLeft', (player: any) => {
+  bot.on('playerLeft', (player) => {
     const name = String(player?.username ?? '')
     if (name && name !== bot.username) body.pushEvent('player_left', name)
   })
-  bot.on('entityHurt', (entity: any, source: any) => {
+  bot.on('entityHurt', (entity, source) => {
     if (entity !== bot.entity) return
     body.lastHurtAt = Date.now()
     if (!source) return
@@ -290,14 +292,28 @@ export function attachEvents(body: MineflayerBody, bot: Bot): void {
   // carries the player_chat sender UUID; only a sender resolved from that
   // UUID through the tab list counts as verified. System-message chat
   // (plugin formats) stays identityVerified:false and must not act as a friend.
-  let lastChatMeta: { at: number; sender?: string } | undefined
-  ;(bot as any).on('message', (_message: unknown, position: unknown, sender: unknown) => {
-    lastChatMeta = { at: Date.now(), sender: position === 'chat' && typeof sender === 'string' && sender ? sender : undefined }
+  let lastChatMeta: { at: number; sender?: string; whisperSender?: string } | undefined
+  // Görev 37 B3: an incoming whisper on an offline server is a profileless_chat packet; minecraft-protocol passes it
+  // on with no sender UUID. The UUID is read from the server-written sender name (body/whisper-sender.ts) before
+  // minecraft-protocol's own listener runs (prepend), and is handed only to the 'message' event of that same packet
+  // and from there only to a 'whisper' (never to a public chat line).
+  let profilelessSender: { at: number; uuid?: string } | undefined
+  ;(bot as any)._client?.prependListener?.('profileless_chat', (packet: unknown) => {
+    let uuid: string | undefined
+    try { uuid = whisperSenderUuid((bot as any).registry, packet) } catch { uuid = undefined }
+    profilelessSender = { at: Date.now(), uuid }
   })
-  const chatIdentity = (username: string): { user: string; identityVerified: boolean; displayName?: string } => {
+  ;(bot as any).on('message', (_message: unknown, position: unknown, sender: unknown) => {
+    const p = profilelessSender
+    profilelessSender = undefined
+    const hasSender = typeof sender === 'string' && !!sender
+    const whisperSender = position === 'chat' && !hasSender && p && Date.now() - p.at < 2_000 ? p.uuid : undefined
+    lastChatMeta = { at: Date.now(), sender: position === 'chat' && hasSender ? sender as string : undefined, ...(whisperSender ? { whisperSender } : {}) }
+  })
+  const chatIdentity = (username: string, whisper = false): { user: string; identityVerified: boolean; displayName?: string } => {
     const meta = lastChatMeta
     lastChatMeta = undefined
-    const uuid = meta && Date.now() - meta.at < 2_000 ? meta.sender : undefined
+    const uuid = meta && Date.now() - meta.at < 2_000 ? (meta.sender ?? (whisper ? meta.whisperSender : undefined)) : undefined
     const account = uuid ? verifiedSenderName(bot, uuid) : undefined
     if (!account) return { user: username, identityVerified: false }
     return account.toLowerCase() === username.toLowerCase()
@@ -309,12 +325,12 @@ export function attachEvents(body: MineflayerBody, bot: Bot): void {
     body.pushEvent('chat', identity.user, undefined, { message, identityVerified: identity.identityVerified, ...(identity.displayName ? { displayName: identity.displayName } : {}) })
   })
   bot.on('whisper', (username, message) => {
-    const identity = chatIdentity(username)
+    const identity = chatIdentity(username, true)
     body.pushEvent('whisper', identity.user, undefined, { message, identityVerified: identity.identityVerified, ...(identity.displayName ? { displayName: identity.displayName } : {}) })
   })
-  bot.on('windowOpen', (window: any) => body.pushEvent('window_open', String(window?.type ?? 'unknown'), undefined, { title: String(window?.title ?? ''), id: window?.id }))
-  bot.on('windowClose', (window: any) => body.pushEvent('window_close', String(window?.type ?? 'unknown'), undefined, { title: String(window?.title ?? ''), id: window?.id }))
-  ;(bot as any)._client.on('custom_payload', (packet: any) => {
+  bot.on('windowOpen', (window) => body.pushEvent('window_open', String(window?.type ?? 'unknown'), undefined, { title: String(window?.title ?? ''), id: window?.id }))
+  bot.on('windowClose', (window) => body.pushEvent('window_close', String(window?.type ?? 'unknown'), undefined, { title: String(window?.title ?? ''), id: window?.id }))
+  ;bot._client.on('custom_payload', (packet: RawPacket) => {
     const data = Buffer.isBuffer(packet?.data) ? packet.data : Buffer.from(packet?.data ?? [])
     body.pushEvent('custom_payload', String(packet?.channel ?? 'unknown'), undefined, {
       size: data.length,
@@ -331,7 +347,7 @@ export function attachEvents(body: MineflayerBody, bot: Bot): void {
     body.lastDisconnect = { ...(body.lastDisconnect ?? {}), at: Date.now(), kickReason: reason }
     body.pushEvent('kicked', maskSecrets(typeof reason === 'string' ? reason : JSON.stringify(reason)))
   })
-  bot.on('entityHurt', (entity: any, source: any) => {
+  bot.on('entityHurt', (entity, source) => {
     if (entity !== bot.entity || !source) return
     const attacker = source.type === 'player' || source.username ? source : undefined
     if (!attacker) return
@@ -423,7 +439,7 @@ export function windowObservation(body: MineflayerBody, window: any): Observatio
 }
 
 export function pushEvent(body: MineflayerBody, type: string, subject?: string, position?: Vec3, payload: Record<string, unknown> = {}): void {
-  const dimension = body.bot ? String((body.bot.game as any)?.dimension ?? 'unknown') : undefined
+  const dimension = body.bot ? String(body.bot.game?.dimension ?? 'unknown') : undefined
   const previousAt = body.eventBuffer.length > body.eventBufferStart ? body.eventBuffer[body.eventBuffer.length - 1]!.at : 0
   body.stateRevision++
   const enrichedPayload = { ...payload }

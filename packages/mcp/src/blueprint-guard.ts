@@ -1,4 +1,4 @@
-// Gorev 11 demo (2026-12-16 08:50:44-08:51:08Z, supervisor-2026-12-16.jsonl): sema_insa koken'i botun 2 blok dogusuna
+// Gorev 11 demo (2026-12-16 08:50:44-08:51:08Z, supervisor-2026-12-16.jsonl): schematic_build koken'i botun 2 blok dogusuna
 // sabitledi; bot hazirlanmis duzlugun dogu kenarindaydi, yapinin taban katmani 30 blokluk bosluga dustu.
 // building.place_blueprint_resilient bosluktaki hucrelere iskele sutunuyla (goto_with_scaffold / destek sutunu) ulasti,
 // sonra temizlikte gecici destekleri yukaridan asagi kazdi; bot o sirada sutunun ustunde durdugu icin altindaki destek

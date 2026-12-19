@@ -9,8 +9,9 @@
 //  2. VL butcesi: Grim'in ihlal silme penceresi (punishments.yml remove-violations-after 300 sn) icinde sayilan
 //     geri cekme >= 100. Her Grim geri cekmesi en az 1 VL'dir (setback-violation-threshold 1), yani bu VL'nin alt
 //     siniri: 100 geri cekme = en az 100/150. Geri cekmesiz kucuk ihlaller istemciden gorunmez (kalan risk).
-// Saf mantik; mcp-server.ts baglar. Kapatma: MCAI_KENDI_CIKIS=0. Esikler: MCAI_KENDI_CIKIS_BUTCE (100),
-// MCAI_KENDI_CIKIS_PENCERE_SN (300), MCAI_KENDI_CIKIS_KRITIK=0 (yalniz butce), MCAI_KENDI_CIKIS_BEKLE_SN (15).
+// Saf mantik; mcp-server.ts baglar. Kapatma: MCMATE_SELF_QUIT=0. Esikler: MCMATE_SELF_QUIT_BUDGET (100),
+// MCMATE_SELF_QUIT_WINDOW_SEC (300), MCMATE_SELF_QUIT_CRITICAL=0 (yalniz butce), MCMATE_SELF_QUIT_WAIT_SEC (15).
+// Gorev 31: eski adlar (MCAI_KENDI_CIKIS, MCAI_KENDI_CIKIS_BUTCE, _PENCERE_SN, _KRITIK, _BEKLE_SN) bir surum okunur.
 
 import type { SetbackStormInfo } from './setback-storm.js'
 
@@ -37,18 +38,19 @@ export const DEFAULT_SELF_QUIT_OPTIONS: SelfQuitOptions = {
 
 export function selfQuitOptionsFromEnv(env: NodeJS.ProcessEnv = process.env): SelfQuitOptions {
   const d = DEFAULT_SELF_QUIT_OPTIONS
-  const num = (key: string, fallback: number, min: number, max: number): number => {
-    const raw = env[key]
+  // Gorev 31: new name first, the older name as a fallback for one release.
+  const num = (key: string, legacy: string, fallback: number, min: number, max: number): number => {
+    const raw = env[key] ?? env[legacy]
     const v = Number(raw)
     return raw !== undefined && raw !== '' && Number.isFinite(v) && v >= min && v <= max ? v : fallback
   }
   return {
-    enabled: env.MCAI_KENDI_CIKIS !== '0',
-    onCriticalStorm: env.MCAI_KENDI_CIKIS_KRITIK !== '0',
+    enabled: (env.MCMATE_SELF_QUIT ?? env.MCAI_KENDI_CIKIS) !== '0',
+    onCriticalStorm: (env.MCMATE_SELF_QUIT_CRITICAL ?? env.MCAI_KENDI_CIKIS_KRITIK) !== '0',
     // Upper bound 140: a budget at or above Grim's 150 would mean "wait for the kick".
-    budgetCorrections: num('MCAI_KENDI_CIKIS_BUTCE', d.budgetCorrections, 10, 140),
-    budgetWindowMs: num('MCAI_KENDI_CIKIS_PENCERE_SN', d.budgetWindowMs / 1000, 30, 600) * 1000,
-    maxWaitSec: num('MCAI_KENDI_CIKIS_BEKLE_SN', d.maxWaitSec, 0, 60)
+    budgetCorrections: num('MCMATE_SELF_QUIT_BUDGET', 'MCAI_KENDI_CIKIS_BUTCE', d.budgetCorrections, 10, 140),
+    budgetWindowMs: num('MCMATE_SELF_QUIT_WINDOW_SEC', 'MCAI_KENDI_CIKIS_PENCERE_SN', d.budgetWindowMs / 1000, 30, 600) * 1000,
+    maxWaitSec: num('MCMATE_SELF_QUIT_WAIT_SEC', 'MCAI_KENDI_CIKIS_BEKLE_SN', d.maxWaitSec, 0, 60)
   }
 }
 

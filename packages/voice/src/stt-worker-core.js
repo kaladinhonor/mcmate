@@ -1,3 +1,4 @@
+// @ts-check
 // STT işçisi mesaj işleyicisi (Görev 20 A41(5); stt-worker.js'ten ayrıldı, birim testli).
 //  - Çözümleme hatası işçiyi çökertmez: 'bitir' hatasında boş metin döner (bekleyen cümle çözülür, işçi yeniden
 //    başlatılmaz), 'besle' hatası o akışı düşürür.

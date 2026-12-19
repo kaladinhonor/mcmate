@@ -2,11 +2,13 @@
 
 # Google Colab (*deneysel*)
 
+> **Drive'daki anlık görüntüler şifresizdir.** Arşivlerde Microsoft giriş önbelleği ve abonelik girişleri (token'lar), model transkriptleri, hafıza ve notlar düz dosya olarak durur. Drive klasörünü açabilen herkes bunları okuyabilir ve botun hesaplarıyla giriş yapabilir. Yalnız kişisel, özel bir Drive klasörü kullan ya da durumu [`mcmate colab remote`](#kendi-cihazından-sür) ile kendi cihazında tut (Drive gerekmez). **Paylaşılan bir Drive klasöründe ya da paylaşılan sürücüde oturum önbelleğini** (Microsoft giriş önbelleğini ve abonelik girişlerini; ikisi de token içerir) **taşıma**: klasör paylaşılıyorsa önbelleği anlık görüntülerin dışında tut (`MCMATE_MS_CACHE_DIR`, `MCMATE_SECRETS_FILE`; bkz. [Anlık görüntünün içeriği](#anlık-görüntünün-içeriği)) ve her yeni çalışma zamanında yeniden giriş yap. Klasörü gizli tut ([ayrıntı](#google-drive-üzerindeki-durum-klasörü)).
+
 Colab kipi mcmate'i bir Google Colab not defterinde (notebook) çalıştırır. Colab çalışma zamanı (runtime), diski çalışma zamanı bitince silinen bir Linux makinesidir. Bu yüzden mcmate çalışma zamanının yerel diskinde çalışır ve durumunu arşivler (*anlık görüntüler*, snapshot) hâlinde bir durum klasörüne, normalde Google Drive'ına kaydeder. Sonraki çalıştırma en yeni geçerli anlık görüntüyü geri yükler; bot ayarları, hafızası, notları, harcama defteri, Microsoft girişi ve kayıtlı oyuncu oturumuyla devam eder.
 
 Colab kipi kişisel kullanım ve mcmate'i denemek içindir; 7/24 barındırma değildir. Colab bir çalışma zamanını her an bitirebilir (bkz. [Colab sınırları](#colab-sınırları)); mcmate o zaman en çok son kayıttan bu yana olanları kaybeder. `mcmate colab run` açık kaynak düzenini, yani bu deponun bir klonunu ister.
 
-**Google Drive gerçek bir Colab çalışma zamanında denenmedi.** Drive üzerinden giden yol gerçek Colab'da uçtan uca çalıştırılmadı. Denenenler: kaydet, durdur, yeni makine ve geri yükle mantığı (durum klasörü bir makineden ötekine elle taşındı) ve Linux'ta canlı bir oyun. Denenmeyenler: Drive'a gerçek yazma ve Drive'dan okuma, FUSE gecikmeleri ve insan sesini alma.
+**Google Drive gerçek bir Colab makinesinde denendi, ama yalnız kısmen.** 19 Aralık 2026'da gerçek bir Colab makinesinde v0.1.0'ın `colab-state.mjs` dosyası Drive'daki bir test klasörüne iki anlık görüntü yazdı (330 ve 286 ms) ve durumu boş bir klasöre geri yükledi (144 ms). Geri yüklenen 3 dosyanın üçü de, 3 MB'lık bir not dahil, SHA-256 ile aslıyla birebir aynıydı. `drive.flush_and_unmount()` 8,4 sn sürdü; dosyaların Drive'a ulaştığı Drive API'den de görüldü. Önceki denemeler: kaydet, durdur, yeni makine ve geri yükle mantığı (durum klasörü bir makineden ötekine elle taşındı) ve Linux'ta canlı bir oyun. Denenmeyenler: notebook'tan tam bir bot oturumu, uzun süreli FUSE davranışı ve insan sesini alma. Drive erişimi geçicidir ve tek bir makineye aittir: her yeni Colab makinesi onayı tek tıkla yeniden ister.
 
 ## Notebook nasıl açılır
 
@@ -14,7 +16,7 @@ Notebook [colab/mcmate.ipynb](../colab/mcmate.ipynb) dosyasıdır. Colab'da GitH
 
 1. `/content/node` içine sabitlenmiş bir Node.js LTS sürümü kurar; arşiv açılmadan önce nodejs.org'daki `SHASUMS256.txt` ile denetlenir;
 2. `REPO_URL` deposunu `REF` noktasında `/content/mcmate` içine klonlar; orada var olan bir klon olduğu gibi korunur (pull yapılmaz; temiz klon için klasörü sil);
-3. `STATE_DIR` `/content/drive/` altındaysa Google Drive'ı bağlar (bkz. [Google Drive üzerindeki durum klasörü](#google-drive-üzerindeki-durum-klasörü));
+3. `STATE_DIR` `/content/drive/` altındaysa Google Drive'ı bağlar (Colab erişim onayını her yeni makinede tek tıkla ister; bkz. [Google Drive üzerindeki durum klasörü](#google-drive-üzerindeki-durum-klasörü));
 4. anahtarları okur (bkz. [Anahtarlar](#anahtarlar));
 5. ilk çalıştırma için bir cevap dosyası yazar: `/content/mcmate-answers.json`, içinde anahtar yoktur;
 6. `node tools/cli.mjs colab run` komutunu ön planda `--state-dir`, `--save-min`, `--max-hours`, `--answers`, `--stdin-guard` ve `SERVER_OWNER_ALLOWS_BOT` işaretliyse `--real` ile çalıştırır;
@@ -156,6 +158,93 @@ Hücrenin durdurma düğmesine bir kez bas. Notebook `mcmate colab run` sürecin
 
 `MAX_HOURS` dolunca bot aynı yoldan, son kayıt dahil durur. Yeni bir oturum için hücreyi yeniden çalıştır. Notebook'un çekirdeği biterse botun girdisi kapanır ve `--stdin-guard` botu aynı yoldan durdurur.
 
+## Kendi cihazından sür
+
+`mcmate colab remote start|status|save|stop`, botu cihazının Colab CLI ile açtığı bir Colab makinesinde çalıştırır. Botun durumu (hafıza, notlar, harcama defteri, oturumlar, ayarlar) cihazında, normal bir durum klasöründe kalır: varsayılan `<install>/data/colab-remote`, ya da `--state-dir` veya `MCMATE_COLAB_STATE_DIR` ile verdiğin klasör. Google Drive gerekmez.
+
+### Notebook kipiyle karşılaştırma
+
+| | Notebook kipi | Kendi cihazından |
+|---|---|---|
+| Nereden çalışır | tarayıcındaki Colab notebook'u | cihazındaki `mcmate colab remote` |
+| Durum nerede | bir durum klasörü, normalde Google Drive'da | cihazındaki bir durum klasörü |
+| Google Drive gerekir mi | normalde evet | hayır |
+| Anahtarlar | Colab Secrets (ya da durum klasöründeki `.env`) | cihazının ortamı ya da kurulumun `.env` dosyası |
+| Açık kalması gereken | tarayıcı sekmesi | cihaz, açık ve çevrimiçi |
+| Kayıtlar | her `SAVE_MIN` dakikada, her biri tam bir arşiv | her `--interval` sürede, yalnız değişen dosyalar gider |
+
+### Gereksinimler
+
+- Python ve Colab CLI: `pip install google-colab-cli`.
+- Bir kez giriş yap: `colab sessions` tarayıcıda girişi açar.
+- Cihazında Node.js (mcmate'in kendisi için gerekenle aynı).
+- Kurulmuş bir mcmate: ayarlar `mcmate setup` ile ya da ilk başlatmada `--answers FILE` ile.
+- Ayarların istediği API anahtarları, ortamda ya da kurulumun `.env` dosyasında.
+
+### Komutlar
+
+```sh
+mcmate colab remote start --interval 5m
+mcmate colab remote start --high-mem --session NAME
+mcmate colab remote start --source git --repo URL --ref REF
+mcmate colab remote start --answers FILE --real --max-hours 8 --foreground --keep 3
+mcmate colab remote status
+mcmate colab remote save
+mcmate colab remote stop
+mcmate colab remote stop --force
+```
+
+`start` tek bir standart CPU makinesi açar; yüksek RAM'li makine yalnız `--high-mem` ile (Colab Pro ister). Sonra:
+
+1. bu kurulumun kodunu yükler (varsayılan, `--source package`) ya da git deposunu klonlar (`--source git`). Yükleme, açık bir kod dosyası listesidir ve veri klasöründen değil, çalışan mcmate'in klasöründen alınır. Kaynak deposu (source checkout) kaynaklarını gönderir, makine bunları derler. Bir npm kurulumu (`npm i -g mcmate`) kurulu, önceden derlenmiş paketini gönderir (paketlenmiş modüller dahil); makine diğer bağımlılıkları kurar ve derleme yapmaz. Ayarlar, answers dosyaları, notlar, `.env` dosyaları ve kullanıcı verisi hiçbir zaman içinde olmaz. Kod eksikse `start` makine açılmadan durur (çıkış kodu 2);
+2. Node.js'i kurar (sağlama toplamı doğrulanır) ve kaynak deposunda derler; bu birkaç dakika sürer;
+3. durum klasöründeki en yeni geçerli anlık görüntüyü yükler;
+4. botu makinede arka planda başlatır. Bundan önce makine, yüklenen anlık görüntüyü tam olarak kabul etmelidir: numarasını ve dosya listesini. Orada olan ama okunamayan bir anlık görüntü başlatmayı durdurur ve bot başlamaz. Bu, hiç anlık görüntünün olmadığı ilk başlatmadan farklıdır.
+
+`--answers FILE` ile dosya yalnız kurulum alanlarıyla yeniden oluşturulur. İçine yazılmış anahtar değerleri (`providers[].apiKey`, `discord.token`) çıkarılır ve diğer anahtarlar gibi gider (RAM dosyası, bkz. [Anahtarlar ve gizlilik](#anahtarlar-ve-gizlilik)). Yeniden oluşturulan dosya `stop` sırasında makineden silinir.
+
+Ardından cihazında arka planda bir eşitleme döngüsü çalışır. Günlüğü `<state>/remote/sync.log` dosyasıdır. `--foreground` ile döngü terminalinde kalır ve Ctrl+C güvenle durdurur. `--session` Colab oturumuna ad verir (varsayılan `mcmate`). `status` makineyi, botu, döngüyü ve en yeni anlık görüntüyü gösterir. `save` durumu şimdi cihazına kopyalar. Makine meşgul kalırsa `save` hiçbir şeyin kaydedilmediğini bildirir ve 1 koduyla çıkar. `stop` botu güvenle durdurur, son kopyayı alır, makinedeki gizli değerleri siler ve makineyi kapatır.
+
+`stop` makineyi ancak bot durduğunda ve son kopya doğrulandığında kapatır. Bu, ya makinenin dosya listesiyle cihazda geri okunan yeni bir anlık görüntüdür, ya da dosya listesi cihazdaki en yeni anlık görüntüyle aynı olan bir "değişiklik yok" sonucudur. Makine meşgulken ya da hâlâ geri yüklerken `stop` yeniden dener. Aksi halde makine açık kalır, çıkış kodu 1 olur ve mcmate nasıl düzelteceğini söyler: `save` çalıştır, sonra `stop`'u yeniden çalıştır. `stop --force` makineyi yine de kapatır. Cihazın hangi anlık görüntüyü tuttuğunu ve makinedeki sonraki değişikliklerin kaybolacağını söyler; çıkış kodu yine 1'dir.
+
+### Kayıt nasıl çalışır
+
+- Kayıt artımlıdır. mcmate her dosyanın sağlama toplamını karşılaştırır; yalnız değişen dosyalar gider.
+- Cihazın birleştirilmiş, tam bir kopya tutar. Her kopya kendi başına geri yüklenen ve doğrulanan normal bir anlık görüntüdür. Cihaz 3 nesil tutar (`--keep N` bunu değiştirir).
+- Hiçbir şey değişmediyse kopya alınmaz.
+- Cihaz bir kopyayı yalnız kendi en yeni anlık görüntüsünün üzerine kurulmuşsa kabul eder. Yolda bir onay kaybolduysa sonraki kopya tam kopya olur. Daha eski hiçbir şey en yeni anlık görüntü olmaz.
+- Harcama defteri ve notlar değiştikten hemen sonra kopyalanır: döngü bunları makinede bekler. Defter ya da not değişikliği ancak cihaz onayladıktan sonra kopyalanmış sayılır; o zamana kadar yeniden denenir.
+- Her durum klasörü için aynı anda tek kopya çalışır, terminaller arasında da. Başka bir terminalden gelen `save` ya da `stop` sırasını bekler ve her istek kendi yanıtını alır. Bir kopya sürerken vadesi gelen periyot atlanır ve sayılır.
+- Varsayılan periyot 5 dakikadır. `--interval` ile ayarla, örneğin `--interval 1m`; izin verilen aralık 30 saniyeden 60 dakikaya.
+
+Bir test çalıştırmasından, yalnız örnek olarak sayılar: birkaç dosyası değişen bir kopya yaklaşık 0,5 ile 1 KB idi ve baştan sona yaklaşık 10 sn sürdü; çoğu Colab CLI gidiş gelişleriydi. Değişiklik olmayan bir denetim yaklaşık 4 ile 7 sn sürdü. Tutarlı SQLite kopyası yaklaşık 0,3 ile 1,3 sn sürdü ve botu durdurmaz.
+
+### Anahtarlar ve gizlilik
+
+- Yalnız ayarların istediği anahtar adları gönderilir: sağlayıcı API anahtarları, etkin bir `channels.discord`'un Discord token'ı ve giriş eklentisinin parolası. Makinenin RAM'ine (`/dev/shm`) yüklenen bir dosyayla gider. Makine, bot dosyayı okur okumaz onu siler. Anahtarlar hiçbir zaman bir komut satırında ya da günlükte yer almaz.
+- Microsoft giriş önbelleği durumun parçası olduğu için anlık görüntünün içinde taşınır.
+- `stop` ile makine gizli değerleri ve giriş önbelleğini siler, sonra makine silinir.
+- Cihazındaki durum klasörü token'ları düz dosyalarda tutar. Gizli tut.
+
+### Bir şey ters giderse
+
+- Colab CLI yok ya da giriş yapılmamış: mcmate bunu söyler ve ne çalıştıracağını yazar.
+- Hesabın aynı anda açık makine sınırına ulaştı: mcmate bunu söyler. Açmadığı bir makineyi asla durdurmaz ya da ona dokunmaz. Yalnız kendi oturumunun adını verir ve `--all` kullanmaz.
+- Bağlantı koptu: en yeni geçerli anlık görüntü cihazında kalır, çünkü başarısız bir kopya hiçbir şey yazmaz. Bağlantısını yitiren Colab CLI çağrıları yeniden denenir. Durdurulduktan sonra bile bitmeyen bir Colab CLI çağrısından, ek bir sınırdan sonra vazgeçilir ve belirsiz olarak bildirilir.
+- Bozuk bir anlık görüntü, notebook kipiyle aynı `.hold` ve geri dönüş kurallarına uyar (bkz. [Geri yükleme](#geri-yükleme)).
+- Makine yüklenen kaydı geri yüklemeyi bitirmeden kopya alınmaz. Harcama defterini (`.hold` dosyası olmadan) düşürecek bir kopya reddedilir. Cihazdaki en yeni anlık görüntünün dosyalarının yarısından fazlasını yerine yenisini koymadan çıkaran bir kopya da reddedilir (yeni liste yarısından kısa kalır). Bu, tam kopya için de ve her boyutta geçerlidir: örneğin 8 dosyadan 6'sını çıkarmak reddedilir, 4'ünü çıkarmak olağan bir kopyadır, adı değişen bir klasör de olağan bir kopyadır. En yeni geçerli anlık görüntü kalır. İkisi de yarım geri yüklenmiş bir makineden korur.
+- Makine kaybolursa: döngü durur ve son geçerli anlık görüntü korunur.
+- Yarıda başarısız olan bir başlatma, açtığı makineyi kapatır.
+
+### Bu kipin sınırları
+
+- Bot çalışırken cihaz açık ve çevrimiçi kalmalı.
+- Her kopya birkaç Colab CLI gidiş gelişine mal olur. Her biri saniyeler sürer, bazen yavaştır.
+- İlk başlatma en yeni anlık görüntüyü yükler. Testte bilgi kütüphanesiyle birlikte yaklaşık 8 MB idi.
+- Colab oturum sınırları geçerlidir (yaklaşık 12 saat) ve makine açıkken işlem birimleri harcanır.
+- `--source git` yalnız bu kipi içeren yayımlanmış bir sürümle çalışır.
+- `stop` çalıştırmalı ya da makineyi Colab'da kapatmalısın. Cihaz kapanırsa makine, Colab bitirene kadar çalışmaya devam eder; bot `--max-hours` dolunca durur.
+
 ## Colab sınırları
 
 [Colab SSS](https://research.google.com/colaboratory/faq.html) şunları söyler:
@@ -173,7 +262,7 @@ Hücrenin durdurma düğmesine bir kez bas. Notebook `mcmate colab run` sürecin
 - **Microsoft girişi** ilk çalıştırmada ve önbellek her kaybolduğunda bir cihaz kodu girmeni ister.
 - **Colab'da ses yalnız kısmen denendi.** Bir Colab çalışma zamanındaki denemede bot Discord ses kanalına girdi ve yazı gönderdi; birinin konuşmasını duyması denenmedi.
 - **Discord** ayarlarda sunucu ve kanal kimliklerini ister (`channels.discord.guildId`, `channels.discord.voiceChannelId`, `channels.discord.textChannelId`); form bunları sormaz, bu yüzden yalnız `DISCORD_TOKEN` ile Discord kapalı kalır.
-- **Üretilmiş beceri yok.** Üretilmiş beceriler bir Linux kum havuzunda (`unshare -Urn`) çalışır; Colab çalışma zamanı buna root olarak bile izin vermez. Bot bileşik becerileri yine öğrenebilir.
-- **Google Drive denenmedi.** Baştaki nota bak: Drive'a gerçek yazma ve Drive'dan okuma, FUSE gecikmeleri ve insan sesi denenmedi.
+- **Üretilmiş beceri yok.** Üretilmiş beceriler bir Linux kum havuzunda (`unshare` ile yeni kullanıcı, ağ ve pid ad alanları) çalışır; Colab çalışma zamanı buna root olarak bile izin vermez. Bot bileşik becerileri yine öğrenebilir.
+- **Google Drive yalnız kısmen denendi.** Baştaki nota bak. Denenmeyenler: notebook'tan tam bir bot oturumu, uzun süreli FUSE davranışı ve insan sesi. Drive erişimi makine başına verilir: notebook Drive'ı yeni bir Colab makinesinde bağladığında onayı tek tıkla yeniden verirsin.
 - **Anlık görüntüler büyür.** `privacy.persistModelTranscripts` değeri `false` değilse her anlık görüntü oyuncunun bütün transkriptlerini içerir.
 - **Drive'da giriş verisi.** Anlık görüntüler token'ları düz dosyalarda tutar (bkz. [Google Drive üzerindeki durum klasörü](#google-drive-üzerindeki-durum-klasörü)).

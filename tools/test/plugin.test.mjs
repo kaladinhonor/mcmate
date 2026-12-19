@@ -186,11 +186,11 @@ test('mcp launch plan: plugin env, paths, friends, no supervisor push (private a
     assert.equal(e.MCP_REFLEX_SUPERVISOR, undefined)
     assert.equal(e.UNRELATED, undefined)
     // Release fix 26 (B4d): the MCP child gets the mcp role's selection (tools/child-env.mjs), not the whole harness
-    // environment; MCMATE_MCP_ENV_LEGACY=1 is the earlier inheritance.
+    // environment (the earlier MCMATE_MCP_ENV_LEGACY=1 inheritance was removed in Görev 31).
     assert.equal(plan.env.UNRELATED, undefined, 'unrelated names are not inherited')
     assert.equal(plan.env.MCMATE_PLUGIN_MODE, '1', 'what the launcher sets is there')
     const legacy = mcpLaunchPlan({ root, config: CONFIG, env: { MCMATE_MCP_ENV_LEGACY: '1', UNRELATED: '1' }, execPath: 'node', noConnect: true })
-    assert.equal(legacy.env.UNRELATED, '1', 'the rollback switch restores the inheritance')
+    assert.equal(legacy.env.UNRELATED, undefined, 'the removed switch restores nothing: the default applies')
   }
   assert.deepEqual(friendNames({ owner: { minecraftName: 'a_b' }, people: [{ minecraftName: 'A_B' }] }), ['A_B'])
 })

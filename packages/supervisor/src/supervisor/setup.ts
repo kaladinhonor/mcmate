@@ -1,13 +1,13 @@
 // Süpervizör yardımcıları: sistem istemi, MCP ortamı/sunucuları, SDK seçenekleri, sabitler (supervisor.ts'ten bölündü).
 import crypto from 'node:crypto'
 import fs from 'node:fs'
-import path from 'node:path'
 import { SYSTEM_PROMPT_DYNAMIC_BOUNDARY, type McpServerConfig, type Options } from '@anthropic-ai/claude-agent-sdk'
-import { BILINMIYOR, BOT_DIR, GERCEK_IZIN_FILE, forbiddenAccounts, installSettings, ownerName, readBotName, type Ayarlar, type ProfilSecimi } from '../config.js'
+import { BILINMIYOR, BOT_DIR, GERCEK_IZIN_FILE, INSTALL_ROOT, PACKAGED, botDosyasi, forbiddenAccounts, installSettings, ownerName, readBotName, type Ayarlar, type ProfilSecimi } from '../config.js'
 import { mergeProtectedCenters, settingsMcpEnv } from '../settings/runtime.js'
 import { loadKisiler } from '../people.js'
 import { buildChildEnv, modelKeyBlanks } from '../env.js'
 import { EMAIL_PATTERN } from '../secret-patterns.js'
+import { RENAMED_ENV } from '../env-compat.js'
 import { BUILTIN_TOOLS, DISALLOWED_TOOLS, MINECRAFT_SERVER, BOT_SERVER, allowedToolList, canUseTool, insaatciAcik, type MINECRAFT_TOOL_NAMES } from '../permissions.js'
 import { DISCORD_SERVER, discordMcpAcik, discordMcpServer } from '../discord-mcp.js'
 import { istemDoldur, type Cagirici } from '../advisor.js'
@@ -15,6 +15,7 @@ import { type IndirSonucu } from '../download.js'
 import { claudeAgentAuthFor, claudeChildExtraEnv, playerClaudeConfigDir } from '../provider/claude-agent.js'
 import type { Tempo } from '../provider/pace.js'
 import { grantLimits } from '../access.js'
+import { textChannelPromptNote } from '../bot-tools.js'
 import { policyTimeZone } from '../play-hours.js'
 
 export interface SupervisorConfig {
@@ -46,9 +47,9 @@ export interface SupervisorConfig {
    * Verilmezse MCMATE_QUICK_JOB_MS, o da yoksa 3000. 0: kapalı (eski davranış).
    */
   hizliIsPencereMs?: number
-  /** Ö10: /event anahtarı; MCP'ye MCAI_OLAY_ANAHTARI ortamıyla verilir (event-push başlığa koyar). */
+  /** Ö10: /event anahtarı; MCP'ye MCMATE_EVENT_KEY ortamıyla verilir (event-push başlığa koyar). */
   olayAnahtari?: string
-  /** §10-8: MCP log satırlarına süreç/oturum etiketi (MCAI_OTURUM_ETIKETI); verilmezse sup-<pid>. */
+  /** §10-8: MCP log satırlarına süreç/oturum etiketi (MCMATE_SESSION_LABEL); verilmezse sup-<pid>. */
   oturumEtiketi?: string
   /**
    * Görev 7 B': Sonnet danışman çağırıcısı. Verilmezse danışman KAPALI davranır (testler gerçek API çağırmaz;
@@ -71,8 +72,8 @@ export interface SupervisorConfig {
 /** Görev 8: danışma başlatan insan isteğine eklenen not (Haiku planı beklesin, işi ikinci kez başlatmasın). */
 export function danismaBeklemeEki(arastirma: boolean): string {
   return arastirma
-    ? "[danışman bu isteği araştırıyor (web/plan dosyası); plan ~1 dk içinde '[danışman planı]' olarak gelecek. Bu istek için kendin inşa/plan başlatma, danisman_iste çağırma; arkadaşa kısaca 'bakıyorum' de, plan gelene kadar yalnız kısa güvenli iş yap]"
-    : "[danışman bu istek için plan hazırlıyor; birkaç saniye içinde '[danışman planı]' gelecek. danisman_iste çağırma; büyük işi plan gelince başlat]"
+    ? "[danışman bu isteği araştırıyor (web/plan dosyası); plan ~1 dk içinde '[danışman planı]' olarak gelecek. Bu istek için kendin inşa/plan başlatma, ask_advisor çağırma; arkadaşa kısaca 'bakıyorum' de, plan gelene kadar yalnız kısa güvenli iş yap]"
+    : "[danışman bu istek için plan hazırlıyor; birkaç saniye içinde '[danışman planı]' gelecek. ask_advisor çağırma; büyük işi plan gelince başlat]"
 }
 
 /** Görev 8: Indirici sonucu → danışman araç metni (zip'te okunacak dosya adları da). */
@@ -137,7 +138,7 @@ export function maskEmail(s: string): string {
 export const DUP_LOGIN = /stopped_duplicate_login|duplicate_login|logged in from another location|başka (bir )?yerden giriş/i
 
 export function readBotInstructions(botDir = BOT_DIR): string {
-  return fs.readFileSync(path.join(botDir, 'CLAUDE.md'), 'utf8').replace(/^\uFEFF/, '')
+  return fs.readFileSync(botDosyasi('CLAUDE.md', botDir), 'utf8').replace(/^\uFEFF/, '')
 }
 
 /** {{BOT_ADI}} yer tutucusu botun oyun adıyla doldurulur; ad bilinmiyorsa açıkça "bilinmiyor" yazılır. */
@@ -150,9 +151,11 @@ export function fillBotName(text: string, botAdi: string): string {
  * hedefler: ayarlar.otonom.hedefler. Dürtü metninden çıkarıldı (A02-1: 600 karakter sınırında kesiliyordu);
  * sistem isteminin statik kısmına (önbellek sınırının önüne) bir kez konur.
  */
-export function buildSystemPrompt(botDir = BOT_DIR, now = new Date(), botAdi = readBotName(), hedefler: string[] = []): string[] {
+export function buildSystemPrompt(botDir = BOT_DIR, now = new Date(), botAdi = readBotName(), hedefler: string[] = [], kanalNotu = ''): string[] {
   const dyn = `Oturum başlangıcı: ${now.toLocaleString('tr-TR', { timeZone: policyTimeZone() })}`
   let statik = fillBotName(readBotInstructions(botDir), botAdi)
+  // Görev 37 B2: Discord'suz kurulumda kanal notu (bot-tools.ts textChannelPromptNote; Discord açıkken boş, istem aynen)
+  if (kanalNotu) statik += `\n\n${kanalNotu}\n`
   if (hedefler.length)
     statik += `\n\n## Otonom hedefler (boşta dürtüsünde sıradaki eksik olanı seç)\n${hedefler.map((h, i) => `${i + 1}. ${h}`).join('\n')}\n`
   return [statik, SYSTEM_PROMPT_DYNAMIC_BOUNDARY, dyn]
@@ -161,7 +164,7 @@ export function buildSystemPrompt(botDir = BOT_DIR, now = new Date(), botAdi = r
 /**
  * MCP'ye arkadaş adlarını da ver (A3/A5 için; MCP kullanmıyorsa zararsız). Profilde varsa dokunulmaz.
  * iptalAnahtari: durum ucunun POST /cancel yolu için süreç başına rastgele anahtar (A02-9).
- * profilAd: MCAI_GERCEK_IZIN (MCP gerçek sunucu kilidi, A06-8) YALNIZ 'gercek' profilinde verilir; bu profil
+ * profilAd: MCMATE_REAL_SERVER_PERMIT (eski adı MCAI_GERCEK_IZIN; MCP gerçek sunucu kilidi, A06-8) YALNIZ 'gercek' profilinde verilir; bu profil
  * selectProfile'da --gercek bayrağı ve bot/GERCEK-IZIN.txt kontrolünden geçmeden seçilemez. Diğer
  * profillerde değer boşaltılır (profil dosyasına ya da dış ortama yazılmış olsa bile).
  */
@@ -173,11 +176,21 @@ export function mcpEnv(
   izinDosyasi = GERCEK_IZIN_FILE,
 ): Record<string, string> {
   const env = { ...profilEnv }
-  if (iptalAnahtari) env.MCAI_IPTAL_ANAHTARI = iptalAnahtari
-  env.MCAI_GERCEK_IZIN = profilAd === 'gercek' ? izinDosyasi : ''
+  // Görev 31: renamed names are written under both names for one release (an MCP build one release older reads the old
+  // one; a profile value under the old name keeps its precedence over an inherited value under the new name).
+  for (const [o, n] of Object.entries(RENAMED_ENV)) {
+    if (env[n] === undefined && env[o] !== undefined) env[n] = env[o]
+    else if (env[o] === undefined && env[n] !== undefined) env[o] = env[n]
+  }
+  if (iptalAnahtari) env.MCMATE_CANCEL_KEY = env.MCAI_IPTAL_ANAHTARI = iptalAnahtari
+  env.MCMATE_REAL_SERVER_PERMIT = env.MCAI_GERCEK_IZIN = profilAd === 'gercek' ? izinDosyasi : ''
+  // Görev 30: a packaged MCP server writes its file log and knowledge library below the data root; it gets the root
+  // this supervisor resolved (it may come from --root), not a second guess from its own environment.
+  if (PACKAGED && env.MCMATE_ROOT === undefined) env.MCMATE_ROOT = INSTALL_ROOT
   // Görev 7 (M1 devri): setback_storm oyun olayı; tabloda model:'baglam' (tur açmaz). Profil açıkça verdiyse dokunulmaz;
-  // MCAI_SETBACK_OLAY=0 (süpervizör ortamı) eski davranış (olay gönderilmez).
-  if (env.MCAI_SETBACK_OLAY === undefined) env.MCAI_SETBACK_OLAY = process.env.MCAI_SETBACK_OLAY === '0' ? '0' : '1'
+  // MCMATE_SETBACK_EVENT=0 (eski adı MCAI_SETBACK_OLAY; süpervizör ortamı) eski davranış (olay gönderilmez).
+  const setback = env.MCMATE_SETBACK_EVENT ?? env.MCAI_SETBACK_OLAY ?? ((process.env.MCMATE_SETBACK_EVENT ?? process.env.MCAI_SETBACK_OLAY) === '0' ? '0' : '1')
+  env.MCMATE_SETBACK_EVENT = env.MCAI_SETBACK_OLAY = setback
   if (!env.FRIENDS) {
     const adlar = loadKisiler(botDir).filter((k) => k.arkadas !== false).map((k) => k.mc)
     if (adlar.length) env.FRIENDS = adlar.join(',')
@@ -237,7 +250,8 @@ export function buildMcpServers(cfg: SupervisorConfig, botServer: McpServerConfi
       args: cfg.mcp.profil.argumanlar,
       env: {
         ...mcpEnv(cfg.mcp.profil.env, cfg.botDir ?? BOT_DIR, iptalAnahtari, cfg.mcp.profil.ad, cfg.mcp.profil.izinDosyasi ?? GERCEK_IZIN_FILE),
-        ...(cfg.olayAnahtari ? { MCAI_OLAY_ANAHTARI: cfg.olayAnahtari } : {}),
+        ...(cfg.olayAnahtari ? { MCMATE_EVENT_KEY: cfg.olayAnahtari, MCAI_OLAY_ANAHTARI: cfg.olayAnahtari } : {}),
+        MCMATE_SESSION_LABEL: cfg.oturumEtiketi ?? `sup-${process.pid}`,
         MCAI_OTURUM_ETIKETI: cfg.oturumEtiketi ?? `sup-${process.pid}`,
         ...ezme,
       },
@@ -342,7 +356,7 @@ export function buildOptions(
     settingSources: [],
     systemPrompt: {
       type: 'custom',
-      prompt: buildSystemPrompt(botDir, new Date(), cfg.botAdi ?? readBotName(), a.otonom?.acik ? a.otonom.hedefler : []),
+      prompt: buildSystemPrompt(botDir, new Date(), cfg.botAdi ?? readBotName(), a.otonom?.acik ? a.otonom.hedefler : [], textChannelPromptNote(installSettings().settings)),
       snapshot: true,
     },
     tools: BUILTIN_TOOLS,

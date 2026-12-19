@@ -7,7 +7,7 @@
 // Sayilmayanlar: giris/dogma/olum sonrasi muafiyet suresi (8 sn), buyuk isinlanmalar (> 8 blok; /tp,
 // AuthMe, boyut degisimi), tutma sirasinda gelen duzeltmeler (ayri sayilir).
 // Saf mantik (SetbackStormDetector) saat enjekte edilerek test edilir; attachSetbackGuard Mineflayer botuna baglar.
-// Anahtar: MCAI_SETBACK_BEKCI=0 kapatir. Esikler: MCAI_SETBACK_BURST="5/1000", MCAI_SETBACK_LONG="8/5000",
+// Anahtar: MCMATE_SETBACK_GUARD=0 (eski adi MCAI_SETBACK_BEKCI) kapatir. Esikler: MCAI_SETBACK_BURST="5/1000", MCAI_SETBACK_LONG="8/5000",
 // MCAI_SETBACK_HOLD_MS=1500, MCAI_SETBACK_BIG_BLOCKS=8, MCAI_SETBACK_GRACE_MS=8000.
 
 import { createRequire } from 'node:module'
@@ -232,7 +232,7 @@ export function setbackStormOptionsFromEnv(env: NodeJS.ProcessEnv = process.env)
   const [burstCount, burstWindowMs] = parseCountWindow(env.MCAI_SETBACK_BURST, [d.burstCount, d.burstWindowMs])
   const [longCount, longWindowMs] = parseCountWindow(env.MCAI_SETBACK_LONG, [d.longCount, d.longWindowMs])
   return {
-    enabled: env.MCAI_SETBACK_BEKCI !== '0',
+    enabled: (env.MCMATE_SETBACK_GUARD ?? env.MCAI_SETBACK_BEKCI) !== '0',
     options: {
       ...d,
       burstCount, burstWindowMs, longCount, longWindowMs,
@@ -262,11 +262,11 @@ export function correctionDelta(pos: { x: number; y: number; z: number }, packet
 /**
  * Supervisor game event for a storm (Gorev 7 D devri). Off by default: the supervisor's notification
  * table routes unknown kinds to a model turn ('later'), so the push waits until bot/notifications.json has
- * `setback_storm: {bildirim: null, model: "baglam"}`; then MCAI_SETBACK_OLAY=1. The job result
+ * `setback_storm: {bildirim: null, model: "baglam"}`; then MCMATE_SETBACK_EVENT=1 (older name MCAI_SETBACK_OLAY). The job result
  * (job_failed, code SETBACK_STORM) reaches the model either way. No coordinates in the event.
  */
 export function setbackStormPushEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  return env.MCAI_SETBACK_OLAY === '1'
+  return (env.MCMATE_SETBACK_EVENT ?? env.MCAI_SETBACK_OLAY) === '1'
 }
 
 export function setbackStormPushEvent(info: SetbackStormInfo, user: string): { kind: 'setback_storm'; user: string; text: string; priority: 'later'; data: Record<string, unknown> } {
@@ -288,21 +288,21 @@ export function setbackStormPushEvent(info: SetbackStormInfo, user: string): { k
 /** Bubbles (0..20 HUD count) below which drowning beats the hold: swimming up is allowed then. */
 export const SETBACK_CRITICAL_AIR = 4
 
-/** MCAI_SETBACK_SU_CIKIS=0 turns the short shore exit during a hold off (default on). */
+/** MCMATE_SETBACK_WATER_EXIT=0 (older name MCAI_SETBACK_SU_CIKIS) turns the short shore exit during a hold off (default on). */
 export function setbackWaterExitEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  return env.MCAI_SETBACK_SU_CIKIS !== '0'
+  return (env.MCMATE_SETBACK_WATER_EXIT ?? env.MCAI_SETBACK_SU_CIKIS) !== '0'
 }
 
 /**
  * Which emergency reflex may keep moving through a storm hold. Lava/fire: always (dying there is
  * worse than a kick risk). Water: only when the air is really critical (< SETBACK_CRITICAL_AIR bubbles);
  * otherwise the guard's own shore exit (or the hold) owns the body. Old rule (any escape_water):
- * MCAI_SETBACK_SU_REFLEKS_ESKI=1.
+ * MCMATE_SETBACK_WATER_REFLEX_LEGACY=1 (older name MCAI_SETBACK_SU_REFLEKS_ESKI).
  */
 export function emergencyMoveAllowed(decisionType: string | undefined, air: number | undefined, env: NodeJS.ProcessEnv = process.env): boolean {
   if (decisionType === 'escape_hazard') return true
   if (decisionType !== 'escape_water') return false
-  if (env.MCAI_SETBACK_SU_REFLEKS_ESKI === '1') return true
+  if ((env.MCMATE_SETBACK_WATER_REFLEX_LEGACY ?? env.MCAI_SETBACK_SU_REFLEKS_ESKI) === '1') return true
   return typeof air === 'number' && air < SETBACK_CRITICAL_AIR
 }
 
@@ -447,7 +447,7 @@ export function attachSetbackGuard(bot: any, detector: SetbackStormDetector, hoo
     try { if (bot.pathfinder?.goal || bot.pathfinder?.isMoving?.()) bot.pathfinder.setGoal(null) } catch { /* best effort */ }
   }
   // Gorev 9: in water a still hold is not still (the current pushes every tick); swim a few blocks to
-  // the nearest shore instead, at most 2 s, walk speed, no sprint. MCAI_SETBACK_SU_CIKIS=0: plain hold.
+  // the nearest shore instead, at most 2 s, walk speed, no sprint. MCMATE_SETBACK_WATER_EXIT=0: plain hold.
   const waterExitOn = hooks.waterExit ?? setbackWaterExitEnabled()
   let exit: { target: { x: number; y: number; z: number }; ticks: number } | undefined
   const blockAt = (x: number, y: number, z: number): GuardBlock | null | undefined => {

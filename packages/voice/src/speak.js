@@ -2,6 +2,36 @@
 import { kisalt } from './text.js';
 import { wavAyristir, monoToStereoS16, s16ToFloat, yenidenOrnekle } from './audio-pcm.js';
 
+// V-FIX-YETKI: the bridge masks coordinates (coords.js) AFTER this queue cuts a long text, so a cut through "120 64 -40"
+// left "120 64", which no longer reads as a position. A cut now also drops the coordinate-like tail it would split:
+// numbers, x/y/z labels and their separators at the very end of the kept part. Only a cut text is touched.
+// A backward scan, not a regex: a nested number pattern backtracks badly on a long run of digits.
+const KUYRUK_ISARETI = /[\d\s,;/|:=+\-.]/;
+const EKSEN = /[xyz]/i;
+const HARF = /[\p{L}\p{N}_]/u;
+
+/** The kept part of a cut text without a split coordinate tail (a tail holding a digit). */
+export function kesikKoordinatAt(parca) {
+  const s = String(parca ?? '');
+  let i = s.length;
+  while (i > 0) {
+    const c = s[i - 1];
+    if (KUYRUK_ISARETI.test(c)) { i--; continue; }
+    // a lone axis letter ("x: 120"): a word of its own
+    if (EKSEN.test(c) && (i === 1 || !HARF.test(s[i - 2]))) { i--; continue; }
+    break;
+  }
+  return /\d/.test(s.slice(i)) ? s.slice(0, i).trimEnd() : s;
+}
+
+/** kisalt() for speech, without a split coordinate tail when it cut. */
+function konusmaKisalt(text, sinir) {
+  const kisa = kisalt(text, sinir);
+  if (kisa.length >= String(text ?? '').replace(/\s+/g, ' ').trim().length) return kisa;
+  const uc = kisa.endsWith('…') ? '…' : '';
+  return kesikKoordinatAt(uc ? kisa.slice(0, -1) : kisa) + uc;
+}
+
 /** TTS servisinden WAV al. */
 export async function ttsIste(ttsUrl, text, { zamanAsimiMs = 30000, fetchFn = fetch, voice } = {}) {
   const govde = { text };
@@ -144,7 +174,7 @@ export class SoylemeKuyrugu {
         sesHata = 'ses kanalına bağlı değil';
         yazili = true;
       } else {
-        const kisa = kisalt(text, this.maxKarakter);
+        const kisa = konusmaKisalt(text, this.maxKarakter);
         let wav;
         try {
           wav = await this.ttsAl(kisa);
@@ -175,7 +205,7 @@ export class SoylemeKuyrugu {
     }
     if (yazili) {
       try {
-        await this.yaziGonder(text.length > 1900 ? text.slice(0, 1899) + '…' : text);
+        await this.yaziGonder(text.length > 1900 ? kesikKoordinatAt(text.slice(0, 1899)) + '…' : text);
         this.olay('yazildi', is, {});
         is.coz?.(caldi ? { durum: 'caliyor' } : sesHata ? { durum: 'yaziya_dustu', hata: sesHata } : { durum: 'yazildi' });
       } catch (e) {

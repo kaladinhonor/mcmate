@@ -32,22 +32,26 @@ const satirlar = (dir: string) =>
     .filter((f) => f.endsWith('.jsonl'))
     .flatMap((f) => fs.readFileSync(path.join(dir, f), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)))
 
-test('P7 MCAI_GERCEK_IZIN yalnız gercek profilinde MCP ortamına geçer; diğerlerinde boşaltılır', () => {
-  assert.equal(mcpEnv({ A: '1' }, undefined, undefined, 'gercek').MCAI_GERCEK_IZIN, GERCEK_IZIN_FILE)
-  assert.equal(mcpEnv({ MCAI_GERCEK_IZIN: '1' }, undefined, undefined, 'yerel').MCAI_GERCEK_IZIN, '', 'profil dosyasına yazılmış olsa bile')
-  assert.equal(mcpEnv({}, undefined, undefined, 'yerel-strict').MCAI_GERCEK_IZIN, '')
-  assert.equal(mcpEnv({}).MCAI_GERCEK_IZIN, '', 'profil adı yoksa kapalı')
+test('P7 MCMATE_REAL_SERVER_PERMIT yalnız gercek profilinde MCP ortamına geçer; diğerlerinde boşaltılır', () => {
+  // G31: both names are written with the same value for one release; outside gercek both are blanked.
+  const both = (env: Record<string, string>) => [env.MCMATE_REAL_SERVER_PERMIT, env.MCAI_GERCEK_IZIN]
+  assert.deepEqual(both(mcpEnv({ A: '1' }, undefined, undefined, 'gercek')), [GERCEK_IZIN_FILE, GERCEK_IZIN_FILE])
+  assert.deepEqual(both(mcpEnv({ MCMATE_REAL_SERVER_PERMIT: '1' }, undefined, undefined, 'yerel')), ['', ''], 'profil dosyasına yazılmış olsa bile')
+  assert.deepEqual(both(mcpEnv({ MCAI_GERCEK_IZIN: '1' }, undefined, undefined, 'yerel')), ['', ''], 'G31: eski adla profilde yazılmış olsa bile')
+  assert.deepEqual(both(mcpEnv({}, undefined, undefined, 'yerel-strict')), ['', ''])
+  assert.deepEqual(both(mcpEnv({})), ['', ''], 'profil adı yoksa kapalı')
   const s = buildMcpServers({ ayarlar: AYAR, mcp: { profil: { ad: 'gercek', komut: 'node', argumanlar: [], env: {} } } }, { type: 'sdk' } as any, 'k') as any
-  assert.equal(s.minecraft.env.MCAI_GERCEK_IZIN, GERCEK_IZIN_FILE)
+  assert.equal(s.minecraft.env.MCMATE_REAL_SERVER_PERMIT, GERCEK_IZIN_FILE)
+  assert.equal(s.minecraft.env.MCMATE_CANCEL_KEY, 'k')
   assert.equal(s.minecraft.env.MCAI_IPTAL_ANAHTARI, 'k')
   const y = buildMcpServers({ ayarlar: AYAR, mcp: { profil: { ad: 'yerel', komut: 'node', argumanlar: [], env: {} } } }, { type: 'sdk' } as any) as any
-  assert.equal(y.minecraft.env.MCAI_GERCEK_IZIN, '')
+  assert.deepEqual(both(y.minecraft.env), ['', ''])
 })
 
 // Görev 20 C22c/A2(4): politika tek: oyun içi fısıltı/anma (UUID doğrulanmış olsa bile) izin/eşya penceresi AÇMAZ
-// (çevrimdışı sunucuda ad taklidi; bot/CLAUDE.md ve ret mesajı da böyle diyor). Eski davranış MCMATE_GAME_GRANT_WINDOW=1
-// ile döner ve o zaman da yalnız identityVerified===true arkadaş açar (bu testin asıl P7 güvencesi).
-test('P7 oyun içi fısıltı/anma izin penceresi açmaz; MCMATE_GAME_GRANT_WINDOW=1 eski yolda yalnız identityVerified===true arkadaş açar', async () => {
+// (çevrimdışı sunucuda ad taklidi; bot/CLAUDE.md ve ret mesajı da böyle diyor). Görev 31: eski davranış bayrağı
+// MCMATE_GAME_GRANT_WINDOW kaldırıldı; tanımlı olsa da oyun içi hiçbir mesaj (doğrulanmış olsa bile) pencere açmaz.
+test('P7 oyun içi fısıltı/anma izin penceresi açmaz; MCMATE_GAME_GRANT_WINDOW=1 tanımlı olsa da açmaz (Görev 31: kaldırıldı)', async () => {
   clearHumanRequests()
   const s = sup()
   setRoleCheck(null) // identity-window semantics only; the role table (grantAccess owner-only) is in access.test.ts
@@ -73,9 +77,9 @@ test('P7 oyun içi fısıltı/anma izin penceresi açmaz; MCMATE_GAME_GRANT_WIND
     oyun('Yabanci', { identityVerified: true })
     assert.equal(grant('Yabanci'), 'deny', 'kisiler.json arkadaşı değil')
     oyun('Alice', { identityVerified: true }, 'mentioned_in_chat', 'izin ver lütfen')
-    assert.equal(grant('Alice'), 'allow')
+    assert.equal(grant('Alice'), 'deny', 'kaldırılan bayrak yok sayılır')
     oyun('Bob', { identityVerified: true }, 'whisper', 'izin ver lütfen')
-    assert.equal(grant('Bob'), 'allow')
+    assert.equal(grant('Bob'), 'deny', 'kaldırılan bayrak yok sayılır')
   } finally {
     delete process.env.MCMATE_GAME_GRANT_WINDOW
   }
@@ -238,7 +242,7 @@ test(
           SERVER_PROFILE: 'local',
           STATUS_PORT: String(statusPort),
           AGENT_DB: path.join(dir, 'agent.sqlite'),
-          MCAI_LOG_DIR: path.join(dir, 'mcp-log'),
+          MCMATE_LOG_DIR: path.join(dir, 'mcp-log'),
           EVENT_PUSH_URL: '',
           MCP_RECONNECT_BASE_MS: '600000',
           MCP_REFLEX_SUPERVISOR: '0',

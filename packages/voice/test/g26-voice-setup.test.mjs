@@ -44,9 +44,9 @@ const SENTETIK = {
   MCMATE_TTS_EDGE_FALLBACK: '1', MCMATE_ROOT: '/synthetic/root',
   DISCORD_TOKEN: 'synthetic-discord-token', MCMATE_TELEGRAM_TOKEN: 'synthetic-telegram-token',
   ELEVENLABS_API_KEY: 'synthetic-elevenlabs', GEMINI_API_KEY: 'synthetic-gemini', GOOGLE_TTS_API_KEY: 'synthetic-google',
-  MCAI_OLAY_ANAHTARI: 'synthetic-event-key', HF_TOKEN: 'synthetic-hf', ANTHROPIC_API_KEY: 'synthetic-anthropic',
+  MCMATE_EVENT_KEY: 'synthetic-event-key', MCAI_OLAY_ANAHTARI: 'synthetic-event-key', HF_TOKEN: 'synthetic-hf', ANTHROPIC_API_KEY: 'synthetic-anthropic',
 };
-const SIRLAR = ['DISCORD_TOKEN', 'MCMATE_TELEGRAM_TOKEN', 'ELEVENLABS_API_KEY', 'GEMINI_API_KEY', 'GOOGLE_TTS_API_KEY', 'MCAI_OLAY_ANAHTARI', 'HF_TOKEN', 'ANTHROPIC_API_KEY'];
+const SIRLAR = ['DISCORD_TOKEN', 'MCMATE_TELEGRAM_TOKEN', 'ELEVENLABS_API_KEY', 'GEMINI_API_KEY', 'GOOGLE_TTS_API_KEY', 'MCMATE_EVENT_KEY', 'MCAI_OLAY_ANAHTARI', 'HF_TOKEN', 'ANTHROPIC_API_KEY'];
 
 test('B4c: TTS Python environment carries no token or API key; bridge extras and the edge-fallback switch pass', () => {
   const env = ttsOrtami({ ...SENTETIK }, { HF_HUB_OFFLINE: '1', PYTHONUNBUFFERED: '1' });
@@ -56,9 +56,9 @@ test('B4c: TTS Python environment carries no token or API key; bridge extras and
   assert.equal(env.HF_HUB_OFFLINE, '1');
   assert.equal(env.MCMATE_TTS_EDGE_FALLBACK, '1', 'the bridge forwards the opt-in fallback switch');
   assert.equal(env.MCMATE_ROOT, undefined, 'unrelated project settings are not forwarded');
-  // rollback: whole bridge environment
+  // Görev 31: MCMATE_TTS_FULL_ENV was removed; defined or not, the secrets stay out
   const eski = ttsOrtami({ ...SENTETIK, MCMATE_TTS_FULL_ENV: '1' }, { HF_HUB_OFFLINE: '1' });
-  assert.equal(eski.DISCORD_TOKEN, 'synthetic-discord-token');
+  for (const ad of SIRLAR) assert.equal(eski[ad], undefined, `${ad} must not reach Python even with the removed switch`);
 });
 
 test('B4c: TtsYonetici spawns Python with the filtered environment (synthetic secrets set in process.env)', async () => {

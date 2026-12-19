@@ -282,7 +282,7 @@ export function harnessQuery(args: { prompt: AsyncIterable<SDKUserMessage> | str
       const s = JSON.stringify(input)
       const i = harnessCalls.findIndex((c) => c.name === name && JSON.stringify(c.input) === s)
       const j = i >= 0 ? i : harnessCalls.findIndex((c) => c.name === name)
-      return j >= 0 ? harnessCalls.splice(j, 1)[0].id : undefined
+      return j >= 0 ? harnessCalls.splice(j, 1)[0]!.id : undefined
     },
     log,
   })
@@ -356,7 +356,7 @@ export function harnessQuery(args: { prompt: AsyncIterable<SDKUserMessage> | str
         if (e.kind !== 'other' && e.delayMs > MAX_HARNESS_RETRY_MS) {
           acct.error(`${e.kind === 'rate_limit' ? 'rate limit' : e.kind}: ${e.message}`)
           log?.({ t: 'harness_retry_durdur', harness: deps.driver.id, ms: e.delayMs, kind: e.kind, msg: e.message.slice(0, 200) })
-          await session?.interrupt().catch(() => {})
+          await session?.interrupt().catch(() => { /* interrupt: the turn may already be over; the error is already reported above */ })
         }
         return
       }
@@ -368,7 +368,7 @@ export function harnessQuery(args: { prompt: AsyncIterable<SDKUserMessage> | str
         out.push({ type: 'system', subtype: 'compact_boundary', compact_metadata: { trigger: 'auto', pre_tokens: acct.lastContext }, ...sdkBase() } as unknown as SDKMessage)
         acct.lastContext = 0
         const ctx = await runSessionHooks('SessionStart', { source: 'compact' })
-        if (ctx.length) await session?.send(ctx.join('\n'), { reply: false }).catch(() => {})
+        if (ctx.length) await session?.send(ctx.join('\n'), { reply: false }).catch((e) => log?.({ t: 'harness_hook_hata', hook: 'SessionStart', msg: String((e as Error)?.message ?? e).slice(0, 200) }))
         return
       }
       case 'idle': {
@@ -412,7 +412,7 @@ export function harnessQuery(args: { prompt: AsyncIterable<SDKUserMessage> | str
       })
       if (closed) {
         // close() raced the start: shutdown() ran without a session.
-        await session.close().catch(() => {})
+        await session.close().catch(() => { /* shutdown: the session may already be closed; the caller only waits for the process to exit */ })
         return
       }
       sessionId = session.sessionId
@@ -461,7 +461,7 @@ export function harnessQuery(args: { prompt: AsyncIterable<SDKUserMessage> | str
           // Kapatma: MCMATE_HARNESS_NOW_INTERRUPT=0.
           if (reply && m.priority === 'now' && expectingTurn && deps.driver.id === 'opencode' && process.env.MCMATE_HARNESS_NOW_INTERRUPT !== '0') {
             log?.({ t: 'harness_now_kesme', harness: deps.driver.id })
-            await s.interrupt().catch(() => {})
+            await s.interrupt().catch(() => { /* interrupt: the turn may already be over; the loop below waits for it to end either way */ })
             const t0 = Date.now()
             while (expectingTurn && !closed && Date.now() - t0 < 5000) await new Promise((r) => setTimeout(r, 25))
           }
@@ -476,8 +476,8 @@ export function harnessQuery(args: { prompt: AsyncIterable<SDKUserMessage> | str
         // own stream never ends; before, the race below closed the session before the answer came back).
         while (expectingTurn && !closed && !failure) await new Promise((r) => setTimeout(r, 25))
       })()
-      pumpEvents.catch(() => {})
-      pumpInput.catch(() => {})
+      pumpEvents.catch(() => { /* race loser: rejection is observed by Promise.race below; this only silences the unhandled-rejection warning */ })
+      pumpInput.catch(() => { /* race loser: rejection is observed by Promise.race below; this only silences the unhandled-rejection warning */ })
       await Promise.race([pumpEvents, pumpInput.then(() => (typeof args.prompt === 'string' ? pumpEvents : undefined))])
       if (failure) throw failure
     } catch (e) {
@@ -496,10 +496,10 @@ export function harnessQuery(args: { prompt: AsyncIterable<SDKUserMessage> | str
     shutdownP = (async () => {
       try {
         await session?.close()
-      } catch {}
+      } catch { /* shutdown: the session may already be closed; the caller only waits for the process to exit */ }
       try {
         await gateway.close()
-      } catch {}
+      } catch { /* shutdown: the gateway may already be closed; the caller only waits for the process to exit */ }
       out.end()
     })()
     return shutdownP

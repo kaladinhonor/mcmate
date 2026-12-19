@@ -16,7 +16,7 @@ A plugin is an ES module that exports a **manifest** and a **factory** (`create(
 | `tts` | A text-to-speech engine | `synthesize({ text, language })` |
 | `skills` | A pack of in-game skills | `skills: [{ name, description, inputSchema, run }]` |
 
-Plugins run local code with your permissions; install only plugins you trust. In-game limits (permissions, safe zones, budgets, "stop") are enforced by the core, outside the skill code; 0.1.0 loads no external skill packs, so this has only been tested with the built-in skills. In harness plugin mode the MCP server enforces safe zones, play hours and the tool-call limit; the daily and monthly money budgets limit only the advisor there, and the Discord coordinate mask (`privacy.coordinates.discord`) is not applied in any mode yet (see [setup](setup.md#environment-variables-and-plugin-mode-limits)). <!-- claim: setting=privacy.coordinates.discord standalone=unapplied plugin=unapplied -->
+Plugins run local code with your permissions; install only plugins you trust. In-game limits (permissions, safe zones, budgets, "stop") are enforced by the core, outside the skill code; 0.1.0 loads no external skill packs, so this has only been tested with the built-in skills. In harness plugin mode the MCP server enforces safe zones, play hours and the tool-call limit; the daily and monthly money budgets limit only the advisor there, and the Discord coordinate mask (`privacy.coordinates.discord`) is applied by the voice bridge in both modes (see [setup](setup.md#environment-variables-and-plugin-mode-limits)). <!-- claim: setting=privacy.coordinates.discord standalone=applied plugin=applied -->
 
 ## Manifest
 

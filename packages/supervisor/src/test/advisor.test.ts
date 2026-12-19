@@ -289,13 +289,13 @@ test('tetik periyodik: bağlıyken 30 dk danışma yoksa; sonra yine 30 dk', asy
 })
 
 // ---- haiku_istegi ----
-test('tetik haiku_istegi: araç tanımı danisman_iste, bütçeden geçer, sonuç metni', async () => {
+test('tetik haiku_istegi: araç tanımı ask_advisor, bütçeden geçer, sonuç metni', async () => {
   const k = kur()
   const arac = k.d.danismanAraciTanimi()
-  assert.equal(arac.name, 'danisman_iste')
-  const c = await arac.handler({ neden: 'aynı kaçış 2 kez ilerlemedi' }, {})
+  assert.equal(arac.name, 'ask_advisor')
+  const c = await arac.handler({ reason: 'aynı kaçış 2 kez ilerlemedi' }, {})
   assert.match((c.content[0] as any).text, /Danışman çağrıldı/)
-  const c2 = await arac.handler({ neden: 'yine' }, {})
+  const c2 = await arac.handler({ reason: 'yine' }, {})
   assert.match((c2.content[0] as any).text, /kendin karar ver/)
   assert.equal(k.loglar.find((l) => l.t === 'danisma_atla')?.tetik, 'haiku_istegi')
 })

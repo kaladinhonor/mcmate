@@ -1,3 +1,4 @@
+import { TEST_SETTINGS, TEST_SETTINGS_INPUT } from './fixtures/settings-fixture.js'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -6,6 +7,8 @@ import path from 'node:path'
 import { DISCORD_WRAPPER, decideDiscord, discordMcpAcik, yaziKanaliId } from '../discord-mcp.js'
 import { decide, isToolAllowed, allowedToolList } from '../permissions.js'
 import { buildMcpServers } from '../supervisor.js'
+import { setInstallSettings } from '../config.js'
+import { parseSettings } from '../settings/schema.js'
 
 const K = '222222222222222222'
 const S = 'mcp__discord__send_message'
@@ -38,6 +41,22 @@ test('discord: mesaj ve limit sınırları', () => {
   assert.equal(decideDiscord(S, { channel: K, content: '  ' }, K)?.behavior, 'deny')
   assert.equal(decideDiscord(S, { channel: K, content: 'x'.repeat(1901) }, K)?.behavior, 'deny')
   assert.equal(decideDiscord(G, { channel: K, limit: 100 }, K)?.behavior, 'deny')
+})
+
+test('V-FIX-YETKI 6 discord: privacy.coordinates.discord=false refuses a send_message that carries coordinates (the bridge masks its own texts)', (t) => {
+  for (const c of ['üs 120 64 -40', 'x: 120 z: -40', 'koordinat: 120 -40', 'gel 10§z0 6§z4 -20§z0'])
+    assert.equal(decideDiscord(S, { channel: K, content: c }, K, false)?.behavior, 'deny', c)
+  const r = decideDiscord(S, { channel: K, content: 'üs 120 64 -40' }, K, false)
+  assert.match((r as { message: string }).message, /privacy\.coordinates\.discord/)
+  assert.equal(decideDiscord(S, { channel: K, content: 'üs çınar ağacının yanında, 12 odun var' }, K, false), null, 'no position: allowed')
+  assert.equal(decideDiscord(S, { channel: K, content: 'üs 120 64 -40' }, K, true), null, 'coordinates allowed (the default)')
+  assert.equal(decideDiscord(G, { channel: K, limit: 10 }, K, false), null, 'reading is not touched')
+  // Default argument: the install settings (read like the voice bridge reads them).
+  t.after(() => setInstallSettings(TEST_SETTINGS))
+  setInstallSettings(parseSettings({ ...TEST_SETTINGS_INPUT, privacy: { coordinates: { discord: false } } }, 'test'))
+  assert.equal(decideDiscord(S, { channel: K, content: 'üs 120 64 -40' }, K)?.behavior, 'deny', 'settings false')
+  setInstallSettings(TEST_SETTINGS)
+  assert.equal(decideDiscord(S, { channel: K, content: 'üs 120 64 -40' }, K), null, 'settings default (true)')
 })
 
 test('discord: decide() genel kontrolleri de uygular (gerçek ses/ayarlar.json kanalıyla)', { skip: !yaziKanaliId() && 'private ses/ayarlar.json absent (open-source layout)' }, () => {

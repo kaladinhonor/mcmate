@@ -6,15 +6,16 @@
 //    önce hızlı cevap denemesini, /status yavaşsa 700 ms'ye kadar, bekliyordu).
 //  - Ö11: istek kimliği (istekId) ile zaman damgaları: soz_sonu, stt_bitti, onay_basla, event_post, event_cevap;
 //    süpervizör aynı kimliği /say'e geri verir (say_alindi, cal_basla).
-// Eski sıra (önce hızlı cevap, sonra onay; dur da onay sesiyle): MCMATE_BRIDGE_LEGACY_ORDER=1.
 // Görev 20:
 //  - A41(1): modelsiz dur, ses komutlarından (ve bekleyen belirsiz "çık" sorusundan) ÖNCE denetlenir; dur bekleyen soruyu
-//    kapatır. Eski sıra (önce komutlar): MCMATE_BRIDGE_STOP_AFTER_COMMANDS=1.
+//    kapatır.
 //  - A31(3)/A41(2): köprünün dur saydığı söz süpervizöre kanonik "dur" metniyle gider (köprünün ad listesi botun adı
 //    varyantları + ikincil kelimeleri içerir, süpervizörünki içermez; aynı söze iki farklı karar verilmesin).
-//    Eski (ham metin): MCMATE_BRIDGE_STOP_RAW_TEXT=1.
 //  - C12: dönüşte `iptal` (süpervizör modelsiz durdurmayı doğruladı: veri.modelsizDur) ayrı taşınır; "iletildi" ile
 //    "durdu" karışmasın.
+// Görev 31: eski davranış bayrakları kaldırıldı, tanımlı olsalar da yok sayılır: MCMATE_BRIDGE_LEGACY_ORDER (önce hızlı
+// cevap, dur da onay sesiyle normal yoldan), MCMATE_BRIDGE_STOP_AFTER_COMMANDS (dur komutlardan sonra),
+// MCMATE_BRIDGE_STOP_RAW_TEXT (dur ham metinle), MCMATE_BRIDGE_STOP_UNVERIFIED_OK (doğrulanmamış dur başarılı sayılır).
 import { randomBytes } from 'node:crypto';
 import { durIstegiMi } from './stop.js';
 import { olayGovdesi, chatEventBody } from './event.js';
@@ -62,11 +63,9 @@ export async function istekIsle(g, d) {
   const { kaynak, userId, kim, neden } = g;
   const istekId = g.istekId ?? yeniIstekId();
   const zaman = d.zaman ?? (() => {});
-  const eskiSira = process.env.MCMATE_BRIDGE_LEGACY_ORDER === '1';
-  const durOnce = !eskiSira && process.env.MCMATE_BRIDGE_STOP_AFTER_COMMANDS !== '1';
   let gidecek = g.metin;
-  const durMu = (m) => !eskiSira && kim.arkadas && durIstegiMi(m, d.kelimeler);
-  const erkenDur = durOnce && durMu(gidecek);
+  const durMu = (m) => kim.arkadas && durIstegiMi(m, d.kelimeler);
+  const erkenDur = durMu(gidecek);
   if (erkenDur) d.komutlar?.iptal?.(userId);
   if (d.komutlar && !erkenDur) {
     const c = await d.komutlar.isle({ userId, arkadas: kim.arkadas, kalan: d.uyandirmaCikar(g.metin, d.kelimeler), hamMetin: g.metin, kaynak, ...(g.komutEk ?? {}) });
@@ -80,7 +79,7 @@ export async function istekIsle(g, d) {
     : olayGovdesi({ source, user: kim.user, discordId: userId, displayName: kim.displayName, text: gidecek, priority: 'now', kaynak: kaynak === 'ses' ? 'stt' : 'yazi', neden });
   govde.istekId = istekId;
   const gonder = async (yol) => {
-    if (yol === 'dur' && process.env.MCMATE_BRIDGE_STOP_RAW_TEXT !== '1') govde.text = 'dur';
+    if (yol === 'dur') govde.text = 'dur';
     zaman(istekId, 'event_post', { yol });
     const s = await d.olayGonder(govde);
     zaman(istekId, 'event_cevap', { status: s.status, ...(s.veri?.modelsizDur ? { modelsizDur: true } : {}) });
@@ -92,12 +91,12 @@ export async function istekIsle(g, d) {
     const s = await gonder('dur');
     d.log(`[dur] ${kaynak}: süpervizöre modelsiz dur ${s.ok ? 'iletildi' : 'İLETİLEMEDİ'}${s.veri?.modelsizDur ? ' (iptal edildi)' : ''}`);
     // Görev 20 C12: eklenti hub'ı gönderen doğrulanamadıysa (verifiedFriend:false) /event'i yine 202 ile kabul eder ama MCP
-    // durdurmaz; bu "dur" başarılı sayılmaz (dogrulanmadi). Eski: MCMATE_BRIDGE_STOP_UNVERIFIED_OK=1.
-    const dogrulanmadi = !!(s.ok && s.veri?.verifiedFriend === false && !s.veri?.modelsizDur && process.env.MCMATE_BRIDGE_STOP_UNVERIFIED_OK !== '1');
+    // durdurmaz; bu "dur" başarılı sayılmaz (dogrulanmadi).
+    const dogrulanmadi = !!(s.ok && s.veri?.verifiedFriend === false && !s.veri?.modelsizDur);
     return { yol: 'dur', ok: s.ok && !dogrulanmadi, iptal: !!(s.ok && s.veri?.modelsizDur), ...(dogrulanmadi ? { dogrulanmadi: true } : {}) };
   }
   // §10-4: kalıba uymayan istekte hızlı cevap denenmez; onay sesi hemen.
-  const hizliDene = eskiSira || (kim.arkadas && d.hizliNiyet(gidecek));
+  const hizliDene = kim.arkadas && d.hizliNiyet(gidecek);
   if (hizliDene && (await d.hizliCevapla(gidecek, kaynak, kim.arkadas))) return { yol: 'hizli', ok: true };
   if (kaynak === 'ses' && d.onayCal(userId)) zaman(istekId, 'onay_basla');
   const s = await gonder('olay');

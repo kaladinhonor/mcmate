@@ -6,10 +6,35 @@
 
 ## Requirements
 
-- Node.js 24 or newer and Git. The Discord voice channel needs Node.js 24.17 or newer (see [Local voice prerequisites](#local-voice-prerequisites)).
+- Node.js 24 or newer. Git is needed only to [install from source](#install-from-source-for-developers). The Discord voice channel needs Node.js 24.17 or newer (see [Local voice prerequisites](#local-voice-prerequisites)).
+- Windows, Linux or macOS.
 - A Minecraft: Java Edition server where you may run a bot (your own local server is best for a first try).
 - A separate Minecraft account for the bot. Never use your main account.
 - At least one model provider: an API key, a local Ollama, or an opt-in subscription login (see [Providers and models](providers.md)).
+
+## Install from npm
+
+```sh
+npx mcmate setup          # runs the wizard; nothing stays installed except npm's cached copy
+```
+
+or keep mcmate installed:
+
+```sh
+npm i -g mcmate
+mcmate setup
+mcmate start
+```
+
+The commands in the rest of this guide are written `npx mcmate ...`, which works in a source checkout and with `npx`. After `npm i -g mcmate`, write `mcmate ...` instead.
+
+- **One package.** `mcmate` is a single npm package of about 17 MB packed (about 160 MB unpacked). The patched Minecraft 26.3 protocol stack is already inside it: nothing is built on your computer and mcmate itself has no install script. Only Java Edition data is included.
+- **Nothing is written into the package folder.** Settings, logs and data go to your user data folder (see [Data folder of an npm or npx install](#data-folder-of-an-npm-or-npx-install)).
+- **Voice modules are optional.** The two native modules for voice (`@discordjs/opus`, `sherpa-onnx-node`) are optional dependencies. If one cannot be installed, mcmate still installs, voice stays off and `mcmate doctor` says so. `@discordjs/opus` downloads its binary in an install script, and newer npm versions can block the install scripts of dependencies (npm 11.21 only warns about them); if you want voice, install with `npm i -g mcmate --allow-scripts=@discordjs/opus`, or allow it once for every install and update with `npm config set allow-scripts=@discordjs/opus --location=user`.
+
+## Install from source (for developers)
+
+Use this to work on mcmate itself or to run a commit that is not released. Everything stays in the checkout.
 
 ```sh
 git clone https://github.com/kaladinhonor/mcmate.git
@@ -20,7 +45,7 @@ npm run build
 npx mcmate setup
 ```
 
-`npm run bootstrap` runs `vendor:stack`, `npm ci --include=dev` and `npm run build` in one step. Installing from the npm registry is not supported in 0.1.0, because the patched Minecraft 26.3 protocol stack is built from source.
+`npm run bootstrap` runs `vendor:stack`, `npm ci --include=dev` and `npm run build` in one step. The patched Minecraft 26.3 protocol stack is built from source here. Inside the clone, `npx mcmate` runs the clone's own CLI and downloads nothing. If voice fails to load, run `npm rebuild @discordjs/opus`.
 
 ## Run the wizard
 
@@ -28,18 +53,19 @@ Press Enter to accept the value shown in `[brackets]`. Keys you paste are hidden
 
 ### Questions
 
-1. **Language**: `en` or `tr`. It sets the language of the wizard, the command line and the bot's chat.
+1. **Language**: `en` or `tr`. It sets the language of the wizard, the command line and the bot's chat, and also of the model-free "stop" reply, the game event texts of the MCP server and the supervisor's model-free notifications.
 2. **Providers**: pick one or more from the list. For each API-key provider you give the *name* of the environment variable (for example `ANTHROPIC_API_KEY`) and may paste the key. Subscription logins are shown with a risk warning and need you to type `I understand`.
 3. **Model per role**: the *player* acts in the game, the *advisor* plans bigger jobs. Pick from the cached model list, type a model id, or keep `auto` (the recommended model is chosen for you).
 4. **Hourly budget**: the maximum number of model calls per hour (default 400) and, optionally, a maximum in USD per hour (`budgets.player`). At the limit the bot stops acting on its own for the rest of the hour window; requests from verified friends are still answered up to 1.5 times the limit, then everything waits (see [Budgets and limits](#budgets-and-limits)).
 5. **Server**: address, port, Minecraft version (empty = detect on connect), account type (`offline` or `microsoft`) and, for offline mode, the bot's user name.
    - **Microsoft account**: the wizard offers to sign in right away (see [Microsoft login](#microsoft-login)).
-   - **Login plugin**: if the server uses AuthMe or a similar `/login` plugin, give the *name* of the environment variable that will hold the bot's password (default `MCMATE_LOGIN_PASSWORD`). The wizard never asks for the password; it adds an empty line to `.env` for you to fill in.
+   - **Login plugin**: if the server uses AuthMe or a similar `/login` plugin, give the *name* of the environment variable that will hold the bot's password (default `MCMATE_LOGIN_PASSWORD`). The wizard never asks for the password; it adds an empty line to `.env` for you to fill in. mcmate does not apply this setting yet: the MCP server reads the login password only from the file named by `SERVER_LOGIN_PASSWORD_FILE` in its profile (see [Settings that are not applied yet](#settings-that-are-not-applied-yet)).
    - **Owner's permission**: for a server that is not on your own machine, type the server address again to confirm you have the server owner's permission to run a bot there. The confirmation is saved with a timestamp (`server.ownerPermission`). Without it `mcmate doctor` warns, and `mcmate doctor --real` reports an error.
 6. **Bot name**: the name the bot answers to.
 7. **Owner and friends**: your Minecraft name (the bot never logs in with it) and your friends' names, with an optional display name and Discord user ID.
 8. **Discord** (optional): the variable name for the bot token, the token itself (hidden) and the server and channel IDs.
 9. **Voice** (optional): voice language, speech-to-text model and text-to-speech engine.
+10. **Idle play** (yes by default, Enter keeps it): `autonomy.enabled`, the bot plays on its own when nobody gives it anything to do. Without it the bot acts only on messages and game events, so alone on a server it waits. Idle play costs more model calls; the hourly budget still applies. To turn it off: `mcmate config set autonomy.enabled false`, or `"autonomy": false` in an answers file.
 
 At the end the wizard tells you the next steps: `mcmate doctor`, then `mcmate start`. With a Microsoft account, sign in the bot once with `mcmate login --microsoft` if you did not do it in the wizard.
 
@@ -71,6 +97,7 @@ For scripts and tests, put the answers in a JSON file:
   "owner": { "minecraftName": "Owner" },
   "friends": [{ "minecraftName": "Alice" }],
   "voice": { "enabled": false },
+  "autonomy": true,
   "budget": { "maxCallsPerHour": 400, "maxUsdPerHour": 2 }
 }
 ```
@@ -107,16 +134,39 @@ The knowledge pack is the game data of the server's Minecraft version and the co
 
 ## Where settings are stored
 
+Settings and data live in the install's **root folder**. Where it is depends on how mcmate was installed:
+
+| Install | Root folder |
+|---|---|
+| Source checkout (git clone) | The checkout itself, as always. |
+| `npm i -g mcmate`, or `npx mcmate` | Your user data folder (see [below](#data-folder-of-an-npm-or-npx-install)). |
+| Either, with `--root` or `MCMATE_ROOT` | The folder you name. |
+
 | File | Content |
 |---|---|
 | `config.json` | All settings, English keys, `"version": 1`. Holds only the *names* of the variables that contain keys. |
 | `config.local.json` | Optional local override; used instead of `config.json` when it exists. |
 | `.env` | Secret values (API keys, Discord token). Written with owner-only permissions: mode 600 on Linux and macOS; on Windows mcmate tries to reduce the file's access list to the current user with `icacls` (best effort: if that step fails, `mcmate setup` prints a warning and the file keeps the permissions of its folder). Never commit it. |
-| `.runtime/` | Model catalog cache, process state. |
-| `data/` | Bot notes and local databases. |
+| `.runtime/` | Model catalog cache, process state, the cache of the update check (`update-check.json`). |
+| `data/` | Bot notes and local databases, the spend ledger, the Microsoft login cache and the bot's game name. |
 | `data/knowledge/` | The Minecraft knowledge library: game data and wiki pages, downloaded or generated on your computer (see [Minecraft knowledge library](knowledge.md)). You can delete it; `mcmate knowledge update` downloads it again. |
+| `data/logs/` | Logs: `supervisor/`, `mcp/` and `sessions/` (session summaries). |
+| `data/voice/` | Voice models, cache and recordings, the text-to-speech Python environment and its log. |
+| `bot/` | The bot's working folder and memory database. Your own `CLAUDE.md`, `mcp-profiles.json` or `notifications.json` here replace the copy that comes with the package. |
 
-`MCMATE_ROOT` and `MCMATE_CONFIG` (or `--root` and `--config`) point mcmate to another install folder or settings file.
+`MCMATE_ROOT` and `MCMATE_CONFIG` (or `--root` and `--config`) point mcmate to another install folder or settings file. `--root` wins over `MCMATE_ROOT`. In a source checkout the logs, voice files and bot folder keep their usual places inside the checkout.
+
+### Data folder of an npm or npx install
+
+A packaged install never writes into its own folder (inside `node_modules`). Without `--root` or `MCMATE_ROOT`, its root folder is:
+
+| System | Root folder |
+|---|---|
+| Windows | `%APPDATA%\mcmate` |
+| macOS | `~/Library/Application Support/mcmate` |
+| Linux | `$XDG_DATA_HOME/mcmate`, or `~/.local/share/mcmate` when `XDG_DATA_HOME` is not set |
+
+`mcmate setup` creates the folder. `mcmate doctor` prints the folder in use. Updating or removing the package leaves it alone, so your settings survive an update (see [Uninstall](#uninstall) to delete it). `mcmate service install` writes the folder into the service definition, so the service finds the same settings.
 
 ## Change settings later
 
@@ -144,6 +194,7 @@ npx mcmate stop               # stops only what mcmate started
 ```
 
 - `doctor` changes nothing. It checks that the variable of each provider key is set, never prints the value. A spend ledger (`data/spend-ledger.json`) that is damaged or cannot be read is an error: repair the file, or move it away (the totals then continue from `data/spend-ledger.json.bak` when that copy is readable; delete both files to restart from zero). `--quick` skips the vendor patch check; `--real` also requires the owner's permission for a remote server. `start` runs the same checks first and refuses to start on an error unless you add `--force`.
+- `doctor` also shows how mcmate was installed (kind, code folder and settings folder), whether a newer release exists, and whether the optional native voice modules load. A module that cannot be loaded is reported with the command that fixes it; when voice is not configured, nothing is missing yet.
 - `start` records the process in `.runtime/mcmate-processes.json`. `stop` asks the supervisor to shut down cleanly and, if needed, stops its process tree, but only after checking that the recorded process is still ours (same process ID, same program, same script). A process ID that now belongs to another program is never touched. `stop` waits for the safe quit, the session summary and the session-end hook before it stops the process tree (at least 150 seconds; `MCMATE_STOP_GRACE_SEC` sets another time), and a second `stop` during that wait does not cut it short.
 - `start` in this terminal also starts the voice bridge when a channel is configured, and stops that bridge again when the supervisor exits. With `--detach` or as a service, the bridge stops with `mcmate stop`; it also closes itself when the supervisor process it was started for is gone (`MCMATE_BRIDGE_OWNER_WATCH=0` turns that off).
 - `logs --file NAME` picks the newest log file whose name contains `NAME` (`logs --file mcp` shows the MCP server's log); `logs --delete --days 14` deletes older log files, the MCP server's logs included.
@@ -178,6 +229,8 @@ Voice is optional. Text channels (Discord text, Telegram, the web panel) need no
 | Local text-to-speech (Python) | `packages/voice/tts/.venv` | A virtual environment with the packages of `packages/voice/tts/requirements.lock.txt` |
 | Node.js for the Discord voice channel | — | Node 24.17 or newer (the rest of mcmate needs Node 24) |
 
+`@discordjs/voice` is pinned to a development build on purpose. The stable 0.19.2 has a DAVE decryption bug (joining a channel that already has people in it can end in `DecryptionFailed`, with no recovery), and the fix exists only in the development line. mcmate will move to the stable 1.0 when it is released. npm marks the pinned build as deprecated and may print a warning when you install; that is expected.
+
 Create the text-to-speech environment from the install folder:
 
 ```sh
@@ -210,7 +263,7 @@ What happens when something is missing:
 - **Cloud voice** (`voice.provider` `cloud-free` or `cloud-paid`): the keys come from the environment (`.env`), never from `config.json`. Custom addresses in `voice.cloud.endpoints` must use `https`; plain `http` is accepted for loopback addresses only (`MCMATE_VOICE_CLOUD_ALLOW_HTTP=1` lifts that).
 - **Language:** cloud speech uses `voice.language`, else `language` (`en` when neither is set); `voice.cloud.languageCode` and `voice.cloud.ttsLanguageCode` win over both. Voice in 0.1.0 is Turkish first: the local speech-to-text model and the spoken voice commands (join the voice channel, leave it, stop) are Turkish; the short fixed answers exist in Turkish and English.
 
-The supervisor sends spoken answers to the bridge with `POST /say`. The bridge accepts that request only with the install's local event key in the `x-mcai-olay` header; mcmate's own processes send it. `MCMATE_SAY_REQUIRE_KEY=0` accepts requests without the header again (old behaviour).
+The supervisor sends spoken answers to the bridge with `POST /say`. The bridge accepts that request only with the install's local event key in the `x-mcmate-event-key` header; mcmate's own processes send it.
 
 ## Run as a service
 
@@ -233,7 +286,7 @@ npx mcmate service uninstall
 |---|---|---|
 | `budgets.player.maxCallsPerHour`, `budgets.player.maxUsdPerHour` | 400 calls, no money limit | The player's model calls and cost per hour. At the limit the bot stops acting on its own; requests from verified friends are still answered up to the next row's limit. |
 | `budgets.human.maxCallsPerHour`, `budgets.human.maxUsdPerHour` | 1.5 times the player limit | The hourly total including friends' requests. At this limit everything waits until the hour has room again; a friend who asks gets a short "out of quota" answer without a model. `MCMATE_HOURLY_HUMAN=0`: the player limit stops everything at once (old behaviour). |
-| `budgets.dailyUsd`, `budgets.monthlyUsd` | none | Money per day and per month for the models (player, advisor, researcher), counted in `data/spend-ledger.json` with the day and month of `MCMATE_TIMEZONE`. Cloud voice is not part of these totals; it has its own cap, `budgets.voiceUsd`. |
+| `budgets.dailyUsd`, `budgets.monthlyUsd` | none | Money per day and per month for the models (player, advisor, researcher), counted in `data/spend-ledger.json` with the day and month of `MCMATE_TIMEZONE`. Cloud voice is not part of these totals; it has its own cap, `budgets.voiceUsd`. A model with no known price counts as 0 in these totals and the log says so; with such a model only the call limits stop it. In plugin mode the external harness's own model spend is not counted. |
 | `budgets.onLimit` | `pause` | What happens at the daily or monthly limit: `pause` starts no new turn until the day or month changes; `stop` stops the supervisor. |
 | `advisor.budgetPerHour`, `advisor.maxUsdPerHour` | see `mcmate config` | Advisor calls and advisor cost per hour; above it the advisor is skipped. |
 | `budgets.voiceUsd` | none | Cloud voice per UTC month, counted in its own ledger and not included in the daily and monthly totals above (see [Voice settings](#voice-settings)). |
@@ -243,16 +296,17 @@ npx mcmate service uninstall
 - **During a turn.** The daily and monthly budgets are also checked while a turn runs: the cost of every model call is estimated from the list price and the turn is cut when a limit is reached. A player behind the translation gateway is checked before each call to the provider. A harness player (OpenCode, Codex CLI) is not estimated during a turn: its cost is counted when the turn ends, and the hourly call limit is what stops a long turn. The same holds for a model that is not a Claude model and has no list price in mcmate's table: there is no estimate during the turn, and the log says so once (`butce_tahmin_yok`). A turn that ends without a result (stopped, cut, ended by an error) has its estimate written to the ledger. `MCMATE_BUDGET_MIDTURN=0` checks finished turns only (old behaviour).
 - **A ledger that cannot be trusted stops paid turns.** When `data/spend-ledger.json` cannot be read, is damaged or cannot be written while a daily or monthly budget is set, no new paid turn starts. A damaged file is kept as `spend-ledger.json.corrupt-<time>` and the last good copy (`spend-ledger.json.bak`) takes its place; without a usable copy, repair the file. When the file is missing and the copy can be read, the totals start from the copy; to reset the totals, delete both files. `MCMATE_LEDGER_FAIL_OPEN=1` treats a bad file as an empty ledger again.
 - **Who is told.** When a limit is reached, the shared channel gets a short text without amounts. The text with the amounts goes only to the owner, as a private Discord message, when the owner has a Discord id in `people[]`. The private message needs a voice bridge of this release: with an older bridge still running, only the short text goes out and the log has a `bildirim_ozel_yok` line, so restart the bridge after an update. `MCMATE_BUDGET_NOTICE_LEGACY=1` restores the single text with the amount.
+- **What it costs.** The cost per hour, token use and memory we measured in development runs are on the [Measurements](measurements.md) page. They are single runs, not a promise.
 
 ## Environment variables and plugin mode limits
 
-In plugin mode the MCP server applies safe zones, play hours and the hourly tool-call limit. The daily and monthly money budgets (`budgets.dailyUsd`, `budgets.monthlyUsd`) limit only the advisor (`ask_advisor`) there: mcmate records that spend in the same ledger and stops the advisor at the limit, but the harness pays for the player model and mcmate cannot see or limit that cost. The Discord coordinate mask (`privacy.coordinates.discord`) is not applied in any mode yet: coordinates are not removed from Discord messages. <!-- claim: setting=privacy.coordinates.discord standalone=unapplied plugin=unapplied -->
+In plugin mode the MCP server applies safe zones, play hours and the hourly tool-call limit. The daily and monthly money budgets (`budgets.dailyUsd`, `budgets.monthlyUsd`) limit only the advisor (`ask_advisor`) there: mcmate records that spend in the same ledger and stops the advisor at the limit, but the harness pays for the player model and mcmate cannot see or limit that cost. The Discord coordinate mask (`privacy.coordinates.discord`, default `true` = allowed) works in both modes: with `false` the voice bridge replaces coordinates in every Discord text, private message and spoken reply with a short marker, and the quick "where are you" answer declines. The rule is pattern based (the same as for game chat): a position written out in words is not caught. Restart the bridge after changing it. <!-- claim: setting=privacy.coordinates.discord standalone=applied plugin=applied -->
 
 The table below lists the variables you are most likely to need. The switches that restore a default this release changed, and the older switches that affect safety, are in [Environment switches](flags.md); that page is not a list of every variable the code reads.
 
 | Variable | Effect |
 |---|---|
-| `MCMATE_COLAB_STATE_DIR`, `MCMATE_COLAB_SAVE_MIN`, `MCMATE_COLAB_MAX_HOURS`, `MCMATE_COLAB_KEEP` | Colab mode: the state folder, the minutes between saves (default 5), the hours until the bot stops (default 11.5) and the number of snapshots kept (default 3). See [Google Colab](colab.md). |
+| `MCMATE_COLAB_STATE_DIR`, `MCMATE_COLAB_SAVE_MIN`, `MCMATE_COLAB_MAX_HOURS`, `MCMATE_COLAB_KEEP` | Colab mode: the state folder, the minutes between saves (default 5), the hours until the bot stops (default 11.5) and the number of snapshots kept (default 3). See [Google Colab](colab.md); the snapshots on Drive are not encrypted, read the warning at the top of that page first. |
 | `MCMATE_KNOWLEDGE_DIR`, `MCMATE_KNOWLEDGE_OFFLINE`, `MCMATE_JAVA` | Knowledge library: its folder (default `data/knowledge`, relative to the install folder), `1` = `minecraft_lookup` answers from the local library only and never contacts minecraft.wiki, and the Java program for the game data generator. See [Minecraft knowledge library](knowledge.md). |
 | `MCMATE_TIMEZONE` | IANA time zone for play hours and for the day and month of the supervisor's spend ledger (default: the system zone). The voice cost ledger does not use it: its month is the UTC month. |
 | `MCMATE_SAFE_ZONES=0` | Ignore `safeZones` (old behaviour). |
@@ -260,9 +314,26 @@ The table below lists the variables you are most likely to need. The switches th
 | `MCMATE_PROFILE_ONLY=1` | Ignore the server saved by `mcmate setup`; use the profile in `mcp-profiles.json` only. |
 | `MCMATE_SETTINGS_SERVER=1` | Private layout only: apply the saved server like the open-source layout does. |
 | `MCMATE_OWNER_IMPLICIT=0` | Do not add the owner to `people[]` automatically. |
-| `MCMATE_GRANT_LIMITS` | Set by mcmate from `permissions.grant` (JSON); the MCP can only narrow its built-in `grant_permission` limits with it. |
+| `MCMATE_GRANT_LIMITS` | Set by mcmate (JSON): the narrowing from `permissions.grant`, with which the MCP can only narrow its built-in `grant_permission` limits, and always `granters`, the people who hold `grantAccess` (see "Roles" below). In plugin mode a missing or empty `granters` list means nobody may grant. |
 | `MCMATE_PLAY_HOURS` | Set by mcmate from `playHours` (JSON) for plugin mode. A value that cannot be read closes the gate: action tools are refused until the setting is fixed (`MCMATE_PLAY_HOURS_INVALID_OPEN=1` treats it as "always open" again). |
-| `MCMATE_COORDS_GAME_CHAT` | Set by mcmate from `privacy.coordinates.gameChat` (`1` allowed, `0` blocked; a value you set yourself allows coordinates only when it is `1`, `true`, `yes` or `on`); the strict profile always blocks coordinates in game chat. When the setting is not written, the default is blocked, in standalone and in plugin mode. |
+| `MCMATE_COORDS_GAME_CHAT` | Set by mcmate from `privacy.coordinates.gameChat` (`1` allowed, `0` blocked; a value you set yourself allows coordinates only when it is `1`, `true`, `yes` or `on`); the strict profile blocks coordinates in game chat, with a pattern filter (see [Limits of the protections](#limits-of-the-protections)). When the setting is not written, the default is blocked, in standalone and in plugin mode. |
+
+### Settings that are not applied yet
+
+These settings are in the settings file and are accepted, but mcmate does not use them yet. mcmate prints a warning at start when one of them has a value other than the default. They stay in the schema so that an existing settings file keeps working.
+
+| Setting | What happens instead |
+|---|---|
+| `server.loginPlugin.kind`, `server.loginPlugin.passwordEnv` | The MCP server reads the login password only from the file named by `SERVER_LOGIN_PASSWORD_FILE` in its profile. |
+| `logging.retentionDays` | Logs are not deleted automatically; use `mcmate logs --delete --days N`. |
+| `notifications` | Notification settings are not implemented yet. |
+| `voice.stt.model` | The voice bridge uses its built-in speech-to-text model. |
+| `voice.stt.corrections` | The voice bridge always applies its own corrections. |
+| `voice.tts.engine`, `voice.tts.url` | The voice bridge uses its built-in text-to-speech. |
+| `plugins` | External plugins are not loaded (see [mcmate plugins](plugins.md)). |
+| `persona` | Standalone mode does not add the persona to the player prompt yet; plugin mode applies it. |
+
+<!-- claim: setting=server.loginPlugin.kind standalone=unapplied plugin=unapplied --> <!-- claim: setting=server.loginPlugin.passwordEnv standalone=unapplied plugin=unapplied --> <!-- claim: setting=logging.retentionDays standalone=unapplied plugin=unapplied --> <!-- claim: setting=voice.stt.model standalone=unapplied plugin=unapplied --> <!-- claim: setting=voice.stt.corrections standalone=unapplied plugin=unapplied --> <!-- claim: setting=voice.tts.engine standalone=unapplied plugin=unapplied --> <!-- claim: setting=voice.tts.url standalone=unapplied plugin=unapplied -->
 
 ## Security and the environment of child processes
 
@@ -270,17 +341,97 @@ mcmate runs several processes (the supervisor, the voice bridge, the MCP server,
 
 - **Keys go only to the process that uses them.** `mcmate start` merges `.env` with the shell environment and then selects per process: the supervisor gets the API keys of the providers that a role uses; the voice bridge gets only the tokens of the open channels and the keys of the selected voice provider (`cloud-free` only after `voice.cloud.acceptFreeTierDataUse` is `true`); in plugin mode the event hub gets the advisor provider's key; the MCP server gets no API key and no chat token (of the secrets it gets only mcmate's own local event keys). A provider that no role points to does not get its key passed on.
 - **Names that look like secrets are dropped by default.** A variable whose name contains `API_KEY`, `TOKEN`, `SECRET`, `PASSWORD`, `PASSWD` or `CREDENTIAL`, has `PAT` or `KEY` as a word of its own, or ends in `KEY` or `KEYS`, does not reach a child process unless that process is the one that uses it. `TOKENS` and `TOKENIZ...` are not read as `TOKEN`, so limits such as `MAX_THINKING_TOKENS` pass, and so does a secret you store under a name like `MY_TOKENS`. The rule reads the name only: a secret under a name with none of these parts is treated as an ordinary variable. A key under a name of your own passes only when the settings name it (`apiKeyEnv` on a provider, `tokenEnv` on a channel), and then only to the process that uses it. On Windows the names are compared without regard to case.
-- **Host markers are removed.** When you start mcmate from inside a desktop app, an editor extension or a remote session, that host leaves marker variables in the environment. They are not passed on, so the model's CLI cannot switch to the host's login. Variables that would switch the Claude child process to another provider or login (`CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`, `CLAUDE_CODE_USE_FOUNDRY` and the names that belong to them) are not passed to it either: the bot uses the provider in its settings only, and running it through those cloud platforms is not a supported setup. `MCMATE_CHILD_HOST_ENV=inherit` passes both groups again.
+- **Host markers are removed.** When you start mcmate from inside a desktop app, an editor extension or a remote session, that host leaves marker variables in the environment. They are not passed on, so the model's CLI cannot switch to the host's login. Variables that would switch the Claude child process to another provider or login (`CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`, `CLAUDE_CODE_USE_FOUNDRY` and the names that belong to them) are not passed to it either: the bot uses the provider in its settings only, and running it through those cloud platforms is not a supported setup.
 - **Isolated Claude settings folder.** With an API key, a custom `baseUrl` or the translation gateway, the Claude child process uses `.runtime/claude-config` in the install folder and never sees the Claude login of your user profile. With the opt-in Claude subscription login it uses the profile's own folder, because that is where the login lives. `MCMATE_CLAUDE_CONFIG_DIR=home` restores the old behaviour; an absolute path selects another folder. After the update a saved session of an API-key or gateway player does not resume on the first start, because its transcript is not in the new folder.
 - **The secrets file.** `.env` is written with owner-only permissions: mode 600 on Linux and macOS; on Windows mcmate tries to reduce its access list to the current user with `icacls`. That step is best effort: if it fails, the file keeps the permissions it inherits from its folder and `mcmate setup` prints a warning at its end, so check the file yourself then (`MCMATE_ENV_ACL=0` skips the step). When it works, Windows' own `SYSTEM` and `Administrators` entries can stay on the list next to yours; no other account keeps access. The event hub key in `.runtime/` is written with mode 600; on Windows it relies on the permissions of the folder it is in.
-- **"Stop".** A verified friend's "stop" cancels the running action without a model. After it, the bot cannot start a new action until that model turn has ended or a verified friend asks for something new; looking around, chat, notes and the tools that cancel or revoke keep working. A greeting, a short acknowledgement ("ok", "yes"), the bot's name alone, another "stop" or a "quit" is not such a request. `MCMATE_STOP_GATE=0` restores the old behaviour.
-- **Permission locks.** The locks of the supervisor (giving items away, force-dropping a protected item, the GUI lock of the strict profile, the build area limit, building while a plan is awaited) apply to every input form that `run_skill` accepts; a form the MCP server would not accept is refused. `MCMATE_LOCKS_LEGACY_SHAPES=1` restores the old scan; it weakens the locks and is meant for diagnosis only.
+- **"Stop".** A verified friend's "stop" cancels the running action without a model. After it, the bot cannot start a new action until that model turn has ended or a verified friend asks for something new; looking around, chat, notes and the tools that cancel or revoke keep working. A greeting, a short acknowledgement ("ok", "yes"), the bot's name alone, another "stop" or a "quit" is not such a request. The short reply ("Stopped." / "Durdum.") follows `language`.
+- **Permission locks.** The locks of the supervisor (giving items away, force-dropping a protected item, the GUI lock of the strict profile, the build area limit, building while a plan is awaited) apply to every input form that `run_skill` accepts; a form the MCP server would not accept is refused.
 - **Wrong login trap.** When the player is set up with an API key, a custom `baseUrl` or the gateway but an answer shows that a subscription login paid for the call, the supervisor cuts the turn, closes the gate like a budget limit and tells the owner. The trap watches the player's answers only: the advisor, the researcher and the plugin-mode advisor are protected by the two points above (host markers, isolated settings folder) and have no such check while they run. `MCMATE_IDENTITY_TRAP=0` turns the trap off.
 - **Saved sessions.** A saved player session is resumed only in the context it was created in (server, bot, owner, provider, login mode, system prompt). After such a change the player starts one new session. The supervisor log says why in its `oturum_devam` line (`neden`, with the names of the fields that changed, never their values); the saved record keeps only SHA-256 digests of the context. `MCMATE_SESSION_CONTEXT_CHECK=0` restores the old rule.
 - **Logs.** With `privacy.persistModelTranscripts` set to `false`, the supervisor log keeps only fields from a fixed list (ids, codes, counters) per line type, and only numbers and yes/no values for line types it does not know; model text, tool inputs and people's messages are not written. `logging.level` `quiet` drops three kinds of line only: the model's own text, tool calls and tool results. What the bot says in chat, the advisor's lines and the notices are still written with their text; to keep all text out of the log, set `privacy.persistModelTranscripts` to `false`. `MCMATE_LOG_FILTER_LEGACY=1` restores the older filter, which removed known text fields only.
+- **Status endpoint.** The MCP status endpoint (`GET http://127.0.0.1:47814/status`) gives the bot's position, dimension, players nearby, inventory, account name, health and food only to a request with the event key in the `x-mcmate-event-key` header (the supervisor and the voice bridge send it); without it the answer has only connection, activity, job and time fields and `limited: true`. `/health` needs no key.
 - **Windows command paths.** A harness or CLI that has to be started through a `.cmd` or `.bat` file is refused when its path or an argument contains one of `" % ! & | < > ^`. Point the setting at the program's `.js` or `.exe` file instead.
 
-Every switch above, and the ones that restore full inheritance (`MCMATE_CHILD_ENV_LEGACY=1`, `MCMATE_START_FULL_ENV=1`), are listed with their defaults in [Environment switches](flags.md). They exist for diagnosis and for the first days after an update; do not leave them on.
+The switches that loosen one of the protections above, and `MCMATE_CHILD_ENV_LEGACY=1` (every child process inherits the whole environment again; mcmate prints a warning at start while it is set), are listed with their defaults in [Environment switches](flags.md). They exist for diagnosis and for the first days after an update; do not leave them on.
+
+### Limits of the protections
+
+- **Privacy filters are pattern-based.** The filters for coordinates, player names, keys and tokens (game chat, notes, the knowledge library, logs) match patterns. They catch the known forms and are not an absolute block: an unusual spelling, encoding or split can get through. Reports of a way around a filter are welcome (see the [security policy](../.github/SECURITY.md)).
+- **In-game identity on an offline-mode server is only a name.** An offline-mode server does not check who a player is, and the UUID of an offline-mode player comes from the name. Anyone can join under a friend's or the owner's name, and mcmate cannot tell the difference. For permissions, items and commands, use the Discord or chat identity (`discordId`, `identities`), not the in-game name.
+- **Build and container protection is off by default on a local server.** In the local profile (a loopback server such as `127.0.0.1`; the profile is called `local`) the protection of builds and containers is off unless you set `PROTECTION=1` in the profile's environment in `mcp-profiles.json`. The strict profile for public servers always turns it on.
+
+### Generated skills sandbox
+
+The model can write a small planning function (a *generated skill*) that returns a list of steps of existing skills. mcmate runs that code only where it can isolate it.
+
+**This sandbox is not a security boundary for untrusted code.** It separates user, network, PID and `/proc` and kills the process group with SIGKILL at the time limit, but there is no separate root filesystem. Only run code from trusted sources.
+
+- **On Linux** the code runs in a child process started with `unshare` in a new user, network and pid namespace (at the time limit the whole group is killed with SIGKILL, so a signal handler in the code cannot outlive the limit), with a fresh `/proc`, the Node permission model (`--permission`, read access to its own file only), a heap limit of 64 MB and a time limit of 1.5 seconds. It receives its input on standard input (the observation, not the bot object) and only `PATH` and `LANG` as environment, so it holds no keys and has no network. The source may be 64 KiB, the output 1 MiB and the plan 64 steps. The plan is checked against the registered skills before any step runs.
+- **On Windows and macOS, and on Linux where unprivileged user namespaces are off** (Ubuntu 24.04 with its AppArmor restriction, Docker without extra rights, Colab), generated skills are switched off: the tools answer `GENERATED_SKILLS_UNSUPPORTED`. Composite skills still work. There is no separate on/off switch; the feature is on where the start-up check passes.
+
+What it does not guarantee:
+
+- The Node permission model is **not a security boundary against malicious code**; the Node documentation says so. File isolation rests on it alone.
+- There is no seccomp filter and no separate file system: code that gets past the permission model can read and write what your user can.
+- The 64 MB limit is a limit of the JavaScript heap, not of all memory the process can use.
+
+## Update
+
+### Update notice
+
+`mcmate start`, `mcmate status` and `mcmate doctor` look up the newest release and print one line when yours is older.
+
+- At most one request a day. The answer is kept in `.runtime/update-check.json`; it times out after 2 seconds, and nothing is printed when you are offline.
+- `start` never waits for the network: it shows what was kept and refreshes it in the background.
+- An npm or npx install asks the npm registry; a source install asks the newest GitHub Release.
+- Switch it off with `MCMATE_NO_UPDATE_CHECK=1` (any value except empty, `0`, `false`, `no` or `off`; the install's `.env` is read too) or `NO_UPDATE_NOTIFIER` (any value that is not empty). It is off by itself in CI (`CI`, `CONTINUOUS_INTEGRATION`, `GITHUB_ACTIONS`, `BUILD_NUMBER`, `RUN_ID`, `TF_BUILD`) and in tests. See [Environment switches](flags.md#update-notice).
+
+### `mcmate update`
+
+```sh
+mcmate update             # finds out how mcmate was installed and shows what to run
+mcmate update --yes       # runs it without asking
+mcmate update --json      # prints only the plan or the result, as JSON
+```
+
+If the bot is running, `mcmate update` asks you to run `mcmate stop` first and does nothing else. What it does depends on the install:
+
+| Install | `mcmate update` |
+|---|---|
+| npm, global | Runs `npm i -g mcmate@latest` after you confirm (the default answer is No); `--yes` skips the question. Without a terminal and without `--yes` it only prints the command. |
+| npm, inside a project | Suggests `npm i mcmate@latest` in that project. |
+| `npx` | Suggests `npx mcmate@latest`. |
+| Git checkout | Runs `git pull --ff-only` and `npm run bootstrap`. With local changes it runs nothing and tells you. |
+| Source folder without git (unpacked archive) | Points to the newest Release page. |
+
+Check the result with `mcmate doctor`. Your settings and data are not touched. If you use voice, keep the `allow-scripts` setting from [Install from npm](#install-from-npm) so an update does not lose the voice module.
+
+### Upgrading from 0.1.0
+
+- Stop mcmate before you update and start it again afterwards, so that the voice bridge, the event hub and the MCP server all run the new version.
+- If you use a harness plugin, install it again the way you installed it (see [Harness plugins](plugins/README.md)): the installed copy keeps the old waker until you do.
+- `grant_permission`: the `friend` role alone no longer lets a person grant permissions. Give the people who should grant `grantAccess` in `people[].permissions` (the owner always may). The request has to come through Discord, voice or a chat channel, so in plugin mode a channel bridge must run.
+- Old environment variable names, the old local key headers and the switches marked *Deprecated* in [Environment switches](flags.md) still work and print one warning line each; removed switches are ignored with a warning. The tables are on that page.
+- The tool names the model sees changed (`ask_advisor`, `schematic_*`), so a saved player session starts fresh once after the update. If you keep your own copy of the player prompt (your own `CLAUDE.md` in the data folder, or an edited `packages/bot/CLAUDE.md`), rename the tools in it.
+
+## Uninstall
+
+1. Stop the bot: `mcmate stop`. If you installed the service, remove it first: `mcmate service uninstall`.
+2. Remove the package: `npm rm -g mcmate`.
+3. npm does not touch your settings and data. To delete them as well, delete the data folder (only after you copied anything you want to keep: it holds `.env` with your keys, notes and the knowledge library). If you used `--root` or `MCMATE_ROOT`, delete that folder instead.
+
+```sh
+# Windows (PowerShell)
+Remove-Item -Recurse -Force "$env:APPDATA\mcmate"
+
+# macOS
+rm -rf ~/"Library/Application Support/mcmate"
+
+# Linux
+rm -rf "${XDG_DATA_HOME:-$HOME/.local/share}/mcmate"
+```
+
+A source checkout is removed by deleting its folder.
 
 ## Troubleshooting
 
@@ -321,4 +472,29 @@ Every sender is matched to a person through `people[]`: Minecraft name (verified
 - The owner is `owner.minecraftName`; add the owner to `people[]` with `role: "owner"` and a `discordId` so Discord
   and chat messages are recognised as the owner. `mcmate setup` asks for it, and for each friend's role.
 - A guest's "stop" reaches the bot as chat; it does not cancel anything.
-- Plugin mode uses the same people list: the event hub marks events `owner` / `friend` / `guest`.
+- A person whose `role` is not `owner`, `trusted` or `friend` (a typo such as `Guest` or `admin` too) is a guest
+  everywhere; a person without `role` is a friend.
+- Build and area permissions (`grant_permission`): only the setup's owner, or a person the owner gave grantAccess, may
+  grant, and only with **their own explicit permission sentence** on Discord, voice or a chat channel (the web panel
+  too) in the last 5 minutes. The bot never asks for a confirmation: say it when you mean it. Sentences that open a
+  permission (the code recognises them; the model does not decide):
+  - "you can use the chest", "you may open the barrel", "go ahead and take it", "help yourself", "feel free to use the
+    furnace", "it's yours", "permission granted", "I give you permission"
+  - "sandığı kullanabilirsin", "eve girebilirsin", "izin veriyorum", "al kullan", "iznin var"
+
+  Anything else opens nothing: small talk ("how are you?"), a greeting ("hi there"), a question ("can you use the
+  chest?"), a command ("open the chest", "dig"), "stop" or "leave the game", in-game chat, and any sentence with a
+  negation ("don't take it", "sandığı kullanma", "izin vermiyorum"). The permission is bound to the person who wrote
+  the sentence, that channel and that message (its event id is written into the permission's note); one sentence
+  covers one spot (the same x,y,z in the same dimension). When the sentence names a place the bot remembers
+  (`mark_location`, for example "you can use the chest at home" with a place called "home", or "evin sandığını
+  kullanabilirsin"), the permission must be at that place (within 16 blocks, same dimension). The same rule applies in
+  both modes; an MCP server that a client starts directly, without `mcmate mcp` (see [MCP clients](mcp-clients.md)),
+  has no people list and does not check it.
+- Stopping the bot: say **`stop`** (or **`dur`**) on voice, Discord, a chat channel or in game; the bot's name may come
+  before it. No model is involved. Short waits ("wait a minute", "hold on", "dur bir dakika", "biraz bekle") and
+  explicit cancels of an action ("stop mining", "stop following me", "kazmayı bırak") are stops too; "don't stop",
+  "sakın durma" and "keep mining" are not. Say "continue" (or "devam") to go on.
+- Plugin mode uses the same people list: the event hub marks events `owner` / `friend` / `guest`. Of the table above,
+  plugin mode applies the `grantAccess` row (`mcmate mcp` passes its holders to the MCP server); the other rows are not
+  applied there.

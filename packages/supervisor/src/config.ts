@@ -6,7 +6,7 @@ import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import type { ProviderConfig, RolesConfig } from './provider/types.js'
 import { loadInstallSettings, type InstallSettings } from './settings/load.js'
-import { findCheckoutRoot, isOssLayout, packageRoot, resolveConfigPath } from './settings/paths.js'
+import { defaultRoot, findCheckoutRoot, isOssLayout, isPackagedCode, packageRoot, resolveConfigPath } from './settings/paths.js'
 import type { Person, Settings } from './settings/schema.js'
 
 /**
@@ -25,16 +25,65 @@ export function kokBul(env: NodeJS.ProcessEnv = process.env, dosya = fileURLToPa
  */
 export function kurulumKokuBul(env: NodeJS.ProcessEnv = process.env, dosya = fileURLToPath(import.meta.url)): string {
   const e = env.MCMATE_ROOT?.trim() || env.MCAI_KOK?.trim()
-  return e ? path.resolve(e) : findCheckoutRoot(path.join(path.dirname(dosya), 'settings', 'x.js'))
+  // Görev 30: without a root variable a packaged install (npm/npx) uses the user's data folder (settings/paths.ts defaultRoot).
+  return e ? path.resolve(e) : defaultRoot({ codeRoot: kodKokuBul(dosya) })
+}
+
+/** Görev 30: the checkout / package folder this code runs from (holds tools/ and the packages; read-only when packaged). */
+export function kodKokuBul(dosya = fileURLToPath(import.meta.url)): string {
+  return findCheckoutRoot(path.join(path.dirname(dosya), 'settings', 'x.js'))
 }
 
 export const MC_AI_ROOT = kokBul()
 export const INSTALL_ROOT = kurulumKokuBul()
+/** Görev 30: code checkout and its package root (where the shipped bot files, MCP build and presets are). */
+export const CODE_ROOT = kodKokuBul()
+export const CODE_PACKAGE_ROOT = packageRoot(CODE_ROOT)
+/** Görev 30: true for an npm/npx install: every write goes under INSTALL_ROOT, nothing into CODE_ROOT. */
+export const PACKAGED = isPackagedCode({ codeRoot: CODE_ROOT })
+/** The bot folder of the install root: bot data (profile AGENT_DB), the owner's GERCEK-IZIN.txt, the model's working folder. */
 export const BOT_DIR = path.join(MC_AI_ROOT, 'bot')
+/** Görev 30: the bot folder shipped with the code (rules, MCP profiles, notification table); same as BOT_DIR in a checkout. */
+export const BOT_CODE_DIR = path.join(CODE_PACKAGE_ROOT, 'bot')
 export const SUPERVISOR_DIR = path.join(MC_AI_ROOT, 'supervisor')
-export const LOG_DIR = path.join(SUPERVISOR_DIR, 'loglar')
+/** Supervisor log folder: <package root>/supervisor/loglar in a checkout, <install root>/data/logs/supervisor when packaged. */
+export const LOG_DIR = supervisorLogDir()
 export const SECRET_DIR = path.join(INSTALL_ROOT, 'gizli')
 export const GERCEK_IZIN_FILE = path.join(BOT_DIR, 'GERCEK-IZIN.txt')
+// Görev 30: a packaged install starts with an empty data root. The bot folder there is the working folder of every
+// model process (player, advisor; also in the plugin-mode event hub), which cannot start in a missing folder.
+// Review A: only a process that was handed its root creates it while this module loads (the supervisor and the event
+// hub that `mcmate` starts get MCMATE_ROOT). The CLI imports this module too (settings/connection.js): a read-only
+// command, or a run whose --root names another root, must not create folders in the default data folder. The
+// supervisor's entry (index.ts) calls ensureBotDir() itself, also when it was started without a root variable.
+export function ensureBotDir(dir = BOT_DIR, packaged = PACKAGED): void {
+  if (!packaged) return
+  try { fs.mkdirSync(dir, { recursive: true }) } catch {}
+}
+if (PACKAGED && (process.env.MCMATE_ROOT?.trim() || process.env.MCAI_KOK?.trim())) ensureBotDir()
+
+/** Görev 30: default supervisor log folder (MCMATE_SUPERVISOR_LOG still moves it, index.ts). */
+export function supervisorLogDir(packaged = PACKAGED, kurulum = INSTALL_ROOT, paket = MC_AI_ROOT): string {
+  return packaged ? path.join(kurulum, 'data', 'logs', 'supervisor') : path.join(paket, 'supervisor', 'loglar')
+}
+
+/**
+ * Görev 30: a shipped bot file (CLAUDE.md, mcp-profiles.json, notifications.json, ...). `dir` is the folder asked for.
+ * In a packaged install, when `dir` is the install's bot folder and the file is not there, the copy shipped with the
+ * code is used (the data root holds no program files; a user copy in <root>/bot still wins). A checkout (also with
+ * MCMATE_ROOT) reads `dir` only, as before.
+ */
+export function botDosyasi(ad: string, dir = BOT_DIR, exists: (p: string) => boolean = fs.existsSync, kodDir = BOT_CODE_DIR, packaged = PACKAGED): string {
+  const f = path.join(dir, ad)
+  if (!packaged || dir !== BOT_DIR || kodDir === dir || exists(f)) return f
+  const k = path.join(kodDir, ad)
+  return exists(k) ? k : f
+}
+
+/** Görev 30: the open-source layout test for an install root; a packaged install (always that layout) answers true. */
+export function ossDuzeni(root: string, exists: (p: string) => boolean = fs.existsSync, packaged = PACKAGED, kod = CODE_ROOT): boolean {
+  return isOssLayout(root, exists) || (packaged && isOssLayout(kod, exists))
+}
 
 /** Open-source name file: `mcmate login` writes the learned in-game name here (no trailing newline). */
 export const NAME_FILE_REL = path.join('data', 'minecraft-name.txt')
@@ -61,7 +110,7 @@ export function oyunAdiDosyasi(
   const eski = path.join(paket, LEGACY_NAME_FILE_REL)
   if (env.MCMATE_NAME_FILE_LEGACY === '1') return exists(yeni) || !exists(eski) ? yeni : eski
   for (const f of [veri, yeni, eski]) if (exists(f)) return f
-  return isOssLayout(kurulum, exists) ? veri : yeni
+  return ossDuzeni(kurulum, exists) ? veri : yeni
 }
 
 /** The name file as shown in messages: relative to the install root, forward slashes. */
@@ -387,7 +436,7 @@ export interface ProfilSecimi {
  * varsayılan 'gercek' yazılsa bile bayrak yoksa reddedilir.
  */
 /** Profile env keys that hold file/folder paths; relative values are resolved against the install root. */
-export const PROFIL_YOL_ANAHTARLARI = ['AGENT_DB', 'MINECRAFT_PROFILES_FOLDER', 'MCAI_LOG_DIR', 'MCAI_STATE_FILE', 'SERVER_LOGIN_PASSWORD_FILE']
+export const PROFIL_YOL_ANAHTARLARI = ['AGENT_DB', 'MINECRAFT_PROFILES_FOLDER', 'MCMATE_LOG_DIR', 'MCMATE_STATE_FILE', 'MCAI_LOG_DIR', 'MCAI_STATE_FILE', 'SERVER_LOGIN_PASSWORD_FILE']
 
 /**
  * Relative paths in a profile (script arguments such as `mcp/dist/mcp-server.js`, and the path keys above) are
@@ -398,6 +447,8 @@ export function profilYollariniCoz(
   argumanlar: string[],
   env: Record<string, string>,
   kok: string,
+  kodKok: string | null = PACKAGED ? CODE_PACKAGE_ROOT : null,
+  exists: (p: string) => boolean = fs.existsSync,
 ): { argumanlar: string[]; env: Record<string, string> } {
   const yolMu = (a: string) => !a.startsWith('-') && !path.isAbsolute(a) && /[\\/]|\.[cm]?js$/i.test(a)
   const out = { ...env }
@@ -405,7 +456,13 @@ export function profilYollariniCoz(
     const v = out[k]
     if (v && v.trim() && !path.isAbsolute(v)) out[k] = path.resolve(kok, v)
   }
-  return { argumanlar: argumanlar.map((a) => (yolMu(a) ? path.resolve(kok, a) : a)), env: out }
+  // Görev 30: in a packaged install the script arguments (`mcp/dist/mcp-server.js`) are program files: they resolve
+  // against the code's package root when the install root has no such file. Data paths (the keys above) stay under kok.
+  const argYolu = (a: string) => {
+    const p = path.resolve(kok, a)
+    return kodKok && kodKok !== kok && !exists(p) ? path.resolve(kodKok, a) : p
+  }
+  return { argumanlar: argumanlar.map((a) => (yolMu(a) ? argYolu(a) : a)), env: out }
 }
 
 export function selectProfile(
@@ -440,7 +497,7 @@ export function selectProfile(
 }
 
 export function loadProfile(gercek: boolean, dir = BOT_DIR, botAdi = readBotName()): ProfilSecimi {
-  return selectProfile(readJson<McpProfilDosyasi>(path.join(dir, 'mcp-profiles.json')), { gercek, botAdi })
+  return selectProfile(readJson<McpProfilDosyasi>(botDosyasi('mcp-profiles.json', dir)), { gercek, botAdi })
 }
 
 /**

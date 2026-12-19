@@ -12,5 +12,5 @@ test('giris sessizligi: hava dolu, kuru, sessizlik bitmis, olu ya da bayrak kapa
   assert.equal(loginQuietWaterBreak({ quietLeftMs: 0, inWater: true, air: 3, lifeState: 'alive' }, {}), false)
   assert.equal(loginQuietWaterBreak({ quietLeftMs: 9000, inWater: true, air: 3, lifeState: 'respawning' }, {}), false)
   assert.equal(loginQuietWaterBreak({ quietLeftMs: 9000, inWater: true, air: undefined, lifeState: 'alive' }, {}), false)
-  assert.equal(loginQuietWaterBreak({ quietLeftMs: 9000, inWater: true, air: 3, lifeState: 'alive' }, { MCAI_SESSIZLIK_SU_DELME: '0' }), false)
+  assert.equal(loginQuietWaterBreak({ quietLeftMs: 9000, inWater: true, air: 3, lifeState: 'alive' }, { MCMATE_LOGIN_QUIET_WATER_ESCAPE: '0' }), false)
 })
