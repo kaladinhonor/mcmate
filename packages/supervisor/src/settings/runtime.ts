@@ -107,7 +107,7 @@ export const SETTINGS_FIELDS: Readonly<Record<string, { standalone: FieldStatus;
   'logging.retentionDays': { standalone: U, plugin: U, note: 'logs are not deleted automatically; use `mcmate logs --delete --days N`' },
   'privacy.persistModelTranscripts': { standalone: A, plugin: U, note: 'the harness keeps its own transcripts' },
   'privacy.coordinates.gameChat': both('MCMATE_COORDS_GAME_CHAT; the public_strict profile always blocks coordinates'),
-  'privacy.coordinates.discord': { standalone: U, plugin: U, note: 'coordinates are not removed from Discord messages yet' },
+  'privacy.coordinates.discord': both('voice bridge (the only Discord writer in both modes): false masks coordinates in every Discord text, private message and speech, and the quick "where are you" answer declines; read when the bridge starts'),
   notifications: { standalone: U, plugin: U, note: 'notification settings are not implemented yet' },
   'voice.language': both('voice bridge: cloud speech language defaults and the fixed feedback phrases; falls back to `language`'),
   'voice.wakeWords': both(),
@@ -256,6 +256,9 @@ export function settingsMcpEnv(cfg: unknown, mode: SettingsMode, env: NodeJS.Pro
   const gc = valueAt(cfg, 'privacy.coordinates.gameChat')
   if (typeof gc === 'boolean') out.MCMATE_COORDS_GAME_CHAT = gc ? '1' : '0'
   else if (env.MCAI_CHAT_SAFETY_LEGACY !== '1') out.MCMATE_COORDS_GAME_CHAT = COORDS_GAME_CHAT_DEFAULT ? '1' : '0'
+  // Görev 31 (M3): game event text of the MCP follows `language` in both modes (schema default `en`).
+  const lang = valueAt(cfg, 'language')
+  out.MCMATE_LANGUAGE = typeof lang === 'string' && lang.trim() ? lang.trim() : 'en'
   if (mode === 'plugin') {
     const calls = num(valueAt(cfg, 'budgets.player.maxCallsPerHour'))
     if (calls !== undefined && Number.isInteger(calls) && calls > 0) out.MCMATE_PLUGIN_MAX_TOOL_CALLS_PER_HOUR = String(calls)

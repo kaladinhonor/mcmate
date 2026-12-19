@@ -108,8 +108,8 @@ test('Ö3: durIstegiMi ses köprüsüyle ortak derlem (her söyleyiş dur; uzun 
   // Botun oyun adı da uyandırma sayılır
   assert.equal(durIstegiMi('Madenci42 dur', ['Madenci42']), true)
   assert.equal(durIstegiMi('Madenci42 dur', []), false)
-  // Eski kalıp "botleyim dur"u tanımıyordu (Z3)
-  assert.equal(durIstegiMi('botleyim dur', [], { MCMATE_STOP_LEGACY: '1' }), false)
+  // Eski kalıp "botleyim dur"u tanımıyordu (Z3). Görev 31: eski kalıp bayrağı kaldırıldı; tanımlı olsa da güncel kural karar verir.
+  assert.equal(durIstegiMi('botleyim dur', ['Botley'], { MCMATE_STOP_LEGACY: '1' }), true)
 })
 
 function sahteSunucu(cevap = 200) {
@@ -168,13 +168,15 @@ test('Ö3: doğrulanmış dur → /cancel + modelsiz "Durdum." (ses), modele yal
   s.pushEvent(parseEvent({ source: 'discord_voice', discordId: id, text: 'dur bakalım ne var' }))
   assert.equal(s.queue.shift()!.shouldQuery, true)
   assert.equal(mcp.gelen.length, 2)
-  // MCMATE_STOP_TO_MODEL=1: eski yol (iptal + model turu)
+  // Görev 31: MCMATE_STOP_TO_MODEL=1 (eski yol: iptal + model turu) kaldırıldı; tanımlı olsa da dur modelsiz kalır.
   process.env.MCMATE_STOP_TO_MODEL = '1'
   try {
-    s.pushEvent(parseEvent({ source: 'discord_voice', discordId: id, text: 'botley dur' }))
+    const r3 = s.pushEvent(parseEvent({ source: 'discord_voice', discordId: id, text: 'botley dur' }))
+    assert.equal(r3.modelsizDur, true)
     const e = s.queue.shift()!
-    assert.equal(e.shouldQuery, true)
-    assert.match(formatEvent(e), /kısaca onayla/)
+    assert.equal(e.shouldQuery, false)
+    assert.doesNotMatch(formatEvent(e), /kısaca onayla/)
+    await s.sonModelsizDur
   } finally {
     delete process.env.MCMATE_STOP_TO_MODEL
   }
@@ -184,7 +186,7 @@ test('Ö3: doğrulanmış dur → /cancel + modelsiz "Durdum." (ses), modele yal
   kopru.srv.close()
   const L = satirlar(dir)
   const md = L.filter((o) => o.t === 'modelsiz_dur')
-  assert.equal(md.length, 2)
+  assert.equal(md.length, 3, 'the third stop (flag set) is model-free too (Görev 31)')
   assert.equal(md[0].ok, true)
   assert.equal(L.filter((o) => o.t === 'modelsiz_iptal').length, 3)
 })

@@ -35,6 +35,7 @@ import { KonusmaPenceresi, karar, sozKarari, olayGonder, olayAnahtari } from './
 import { SoylemeKuyrugu, wavToDiscordPcm, oynaticidaCal, pcmSureMs } from './speak.js';
 import { apiSunucusu, sayAnahtariZorunlu, DM_USER_ID, BRIDGE_CAPS } from './http-api.js';
 import { hizliCevapDene, cevabiKuyrugaAl, niyetBul } from './quick-reply.js';
+import { discordTextFilter, discordCoordinatesAllowed } from './coords.js';
 import { istekIsle, yeniIstekId, zamanSatiri } from './request-flow.js';
 import { kimlikBul } from './discord-identity.js';
 import { SesKanali } from './voice-channel.js';
@@ -219,6 +220,9 @@ const saglayici = saglayiciKur({ ayar: settingsOf(ayarlar), yerel: yerelSaglayic
 
 // Task 26 (B17b): the fixed short answers follow the configured language (feedback-text.js); the cached WAV is per language.
 const GERI_BILDIRIM = feedbackTextsFor(settingsOf(ayarlar));
+// Görev 31 (C5): privacy.coordinates.discord false → every text this bridge sends to Discord (text channel, private
+// message, command answer, speech) has its coordinates masked (coords.js). Read at start, like the other settings.
+const discordMetni = discordTextFilter(settingsOf(ayarlar));
 const SESLER = {
   onay: { yol: path.join(SES_VERI, 'sesler', ...GERI_BILDIRIM.ackFile.split('/')), metin: GERI_BILDIRIM.ack, pcm: null },
   // Görev 22 A: soğuk başlangıçta (STT/TTS yükleniyor) kısa geri bildirim.
@@ -305,7 +309,7 @@ const zaman = (id, adim, ek = {}, t = Date.now()) => { if (id) log(zamanSatiri(i
 async function yaziGonder(text) {
   if (!client) throw new Error('Discord yok');
   const kanal = await client.channels.fetch(ayarlar.yaziKanaliId);
-  await kanal.send({ content: text, allowedMentions: { parse: [] } });
+  await kanal.send({ content: discordMetni(text), allowedMentions: { parse: [] } });
 }
 
 /**
@@ -316,11 +320,11 @@ async function ozelMesajGonder(userId, text) {
   if (!client) throw new Error('Discord yok');
   if (!DM_USER_ID.test(String(userId))) throw new Error('geçersiz kullanıcı kimliği');
   const kisi = await client.users.fetch(String(userId));
-  await kisi.send({ content: String(text).slice(0, 2000), allowedMentions: { parse: [] } });
+  await kisi.send({ content: discordMetni(String(text)).slice(0, 2000), allowedMentions: { parse: [] } });
 }
 
 const kuyruk = new SoylemeKuyrugu({
-  ttsAl: (text) => { if (!saglayici.hazirMi.tts) birSaniyeCal('tts'); return saglayici.tts(text); },
+  ttsAl: (text) => { if (!saglayici.hazirMi.tts) birSaniyeCal('tts'); return saglayici.tts(discordMetni(text)); },
   // A07-6: bot sesli cevap verince açık konuşma pencereleri bir kez yenilenir (onay sesi saymaz)
   sesCal: async (pcm) => { await sesCal(pcm); pencere.botKonustu(); },
   yaziGonder,
@@ -363,7 +367,12 @@ const tumKelimeler = () => [...kelimeListesi(), ...ikinciller()];
 /** Modelsiz hızlı cevap (A6). Cevaplandıysa true; değilse normal yol (süpervizör). */
 async function hizliCevapla(metin, kaynak, arkadas) {
   if (!ayarlar.hizliCevap || !arkadas) return false; // A06-1: misafire konum/durum yok
-  const c = await hizliCevapDene(metin, { kelimeler: tumKelimeler(), durumUrl: ayarlar.durumUrl, zamanAsimiMs: ayarlar.durumZamanAsimiMs, arkadas });
+  // Görev 31: the event key unlocks position/inventory/health on the MCP /status (C6); the position answer follows
+  // privacy.coordinates.discord (C5).
+  const c = await hizliCevapDene(metin, {
+    kelimeler: tumKelimeler(), durumUrl: ayarlar.durumUrl, zamanAsimiMs: ayarlar.durumZamanAsimiMs, arkadas,
+    anahtar: olayAnahtari(), coordsDiscord: discordCoordinatesAllowed(settingsOf(ayarlar)), dil: voiceLanguage(settingsOf(ayarlar)),
+  });
   if (!c) return false;
   cevabiKuyrugaAl(kuyruk, c, kaynak);
   log(`[hızlı] ${c.niyetler.join('+')} modelsiz cevaplandı (${c.ms} ms, ${kaynak})`);
@@ -584,7 +593,7 @@ function dinlemeyiBirak() {
 async function komutCevapla(kaynak, metin, { bekle = false, baglam } = {}) {
   try {
     if (kaynak === 'yazi' && baglam?.channel) {
-      await baglam.channel.send({ content: metin, allowedMentions: { parse: [] } });
+      await baglam.channel.send({ content: discordMetni(metin), allowedMentions: { parse: [] } });
       return;
     }
     kuyruk.ekle({ text: metin, channel: 'voice' });

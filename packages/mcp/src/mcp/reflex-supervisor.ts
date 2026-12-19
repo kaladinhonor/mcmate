@@ -8,6 +8,7 @@ import { armorSafeNow, planArmorUpgrades } from '../armor-auto.js'
 import { loginQuietWaterBreak } from '../login-quiet.js'
 import { envInt, envBool } from './util.js'
 import { reportReflex } from '../reflex-reports.js'
+import { fairReflexView } from '../fairplay.js'
 import type { McpContext } from './context.js'
 
 /** Gorev 20 C18: a player threat counts as priority 95; air (100), lava (99), a primed creeper (98) and fire (96) come first. */
@@ -398,6 +399,10 @@ export function createReflexSupervisor(ctx: McpContext) {
       lastDecision: decision,
       lastActionAt: ctx.lastReflexActionAt
     }
+    // Görev 31 (7d, A27(4)): the text that reaches the model (the MCP_REFLEX_PREEMPTED abort reason, the reflex report
+    // that plugin mode queues) goes through the fair-play view: a hidden threat's distance is rounded (~7m) and its id
+    // dropped. The decision itself and the log line keep the raw state.
+    const modelReason = fairReflexView(decision, status).reason
     try {
       if (preempt) {
         // "Repeat" alone made models restart a food search at 1 hp with the zombie still there.
@@ -407,7 +412,7 @@ export function createReflexSupervisor(ctx: McpContext) {
             ? 'the danger comes first (quick_status). You cannot heal without food (food < 18, none carried): hiding again will not fix this, get food next (utility.fish at water, resource.search_animals) or kill the mob with your best sword'
             : 'the danger comes first (quick_status); repeat the interrupted action only once it is gone'
         for (const controller of ctx.activeMcpControllers) {
-          controller.abort(new Error(`MCP_REFLEX_PREEMPTED: ${decision.type}: ${decision.reason}; ${next}`))
+          controller.abort(new Error(`MCP_REFLEX_PREEMPTED: ${decision.type}: ${modelReason}; ${next}`))
         }
         await ctx.body.cancelCurrentAction(`reflex:${decision.reason}`)
       }
@@ -469,7 +474,7 @@ export function createReflexSupervisor(ctx: McpContext) {
         backoffUntil: until || undefined
       }
       console.error(`[mcp-reflex] ${decision.type} priority=${decision.priority} result=${result.code} reason=${decision.reason}`)
-      reportReflex({ type: decision.type, reason: decision.reason, ok: result.ok, code: result.code, priority: decision.priority, skillId })
+      reportReflex({ type: decision.type, reason: modelReason, ok: result.ok, code: result.code, priority: decision.priority, skillId })
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       ctx.reflexSupervisorState = {

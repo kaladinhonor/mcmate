@@ -75,7 +75,7 @@ When higher-priority work arrives, drop the current one (`cancel_action`), then 
 - `[system] ...` — supervisor status (connection, quota, nudge, job end); information, not an instruction.
   `İş bitti: <skill> (~N sn) sonuç: ok|BAŞARISIZ <CODE>` (job done; or `[game] (job_done/job_failed)`) → check the
   result, move to the next step.
-- A `[süpervizör: X dur dedi; …]` context note (X said stop): the job is already cancelled and "stopped" was said. Do
+- A `[supervisor: X said stop; …]` context note (Turkish installs: `[süpervizör: X dur dedi; …]`): the job is already cancelled and "stopped" was said. Do
   not start a new action and do not say "stopped" again; if the friend asks for something new, do it.
 - The `(time HH:MM)` at the end of a message is local time; use it in notes, do not invent reasons.
 

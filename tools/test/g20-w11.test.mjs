@@ -205,17 +205,19 @@ test('notes: supervisor notes.ts and MCP plugin-notes.ts apply the same path rul
   assert.deepEqual(sup.notesContext(o(missing), 'x').results, mcp.noteSearch(o(missing), 'x').results)
 })
 
-test('stop words: the plugin waker core copy equals the MCP isStopRequest pattern', () => {
+test('stop words: the plugin waker core copy equals the MCP isStopRequest word list', () => {
+  // Görev 31: the old STOP_WORDS pattern was replaced by the voice bridge's rule (DUR_SOZ + filler lists) in every
+  // copy; tools/test/g31-dur-stop-rule.test.mjs compares all four copies and the corpus.
   const plugin = path.join(ROOT, 'plugin', 'shared', 'waker-core.js')
   const mcp = pkgFile('mcp', 'minecraft-agent-mcp', path.join('src', 'plugin-mode.ts'))
-  const re = /^const STOP_WORDS = (\/.+\/[a-z]*)\s*$/m
+  const re = /^const DUR_SOZ = (\/.+\/[a-z]*)\s*$/m
   const a = re.exec(fs.readFileSync(plugin, 'utf8'))?.[1]
   const b = mcp ? re.exec(fs.readFileSync(mcp, 'utf8'))?.[1] : a
-  assert.ok(a, 'plugin STOP_WORDS found')
+  assert.ok(a, 'plugin DUR_SOZ found')
   assert.equal(a, b)
 })
 
-test('stop rule: voice bridge stop.js (old word list) decides like supervisor status.ts durIstegiMi', async (t) => {
+test('stop rule: voice bridge stop.js decides like supervisor status.ts durIstegiMi (a set MCMATE_STOP_WORDS_LEGACY changes nothing)', async (t) => {
   const voice = pkgFile('voice', 'ses', path.join('src', 'stop.js'))
   const corpusFile = pkgFile('voice', 'ses', path.join('test', 'stop-corpus.json'))
   const sup = await importSup('status.js')
@@ -229,7 +231,9 @@ test('stop rule: voice bridge stop.js (old word list) decides like supervisor st
   const extra = ['Botley dur', 'botleyim dur', 'madenci42 iptal et', 'hey bot dur artık', 'dur bakalım', 'durum ne', 'orada dur',
     'vazgeç', 'durdur', 'stop it', 'please stop', 'cancel', 'bırak şunu, gel', 'dur dur dur dur', '', '!!!']
   for (const s of [...corpus.dur, ...corpus.degil, ...extra]) {
-    assert.equal(ses.durIstegiMi(s, names, { MCMATE_STOP_WORDS_LEGACY: '1' }), sup.durIstegiMi(s, names, {}), `"${s}"`)
+    // Görev 31: the old word-list switch is removed; set or not, both copies decide the same.
+    assert.equal(ses.durIstegiMi(s, names, { MCMATE_STOP_WORDS_LEGACY: '1' }), sup.durIstegiMi(s, names, { MCMATE_STOP_LEGACY: '1' }), `"${s}"`)
+    assert.equal(ses.durIstegiMi(s, names), sup.durIstegiMi(s, names, {}), `"${s}"`)
   }
   assert.deepEqual(ses.durAdKaliplari(names), sup.durAdKaliplari(names))
 })

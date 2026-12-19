@@ -1,7 +1,9 @@
 // Task 26 (B13): one atomic file write for the voice package (temporary file + rename). On Windows a virus scanner,
 // indexer or sync tool can hold the target for a moment and renameSync fails with EPERM / EBUSY / EACCES; the rename
 // is retried a few times with a short wait. On failure the temporary file is removed and the last error is thrown.
-// Same algorithm as the supervisor's atomic-write.ts (each package keeps its own copy: no cross-package imports).
+// TWIN of the supervisor's atomic-write.ts: same algorithm and the same defaults (5 retries, 50 ms); the MCP copy waits 30 ms
+// by default and only the supervisor copy has the `mode` option and renameWithRetrySync. Each package keeps its own
+// copy (no cross-package imports); tools/test/g31-twins.test.mjs pins what the copies share.
 import fs from 'node:fs';
 import path from 'node:path';
 

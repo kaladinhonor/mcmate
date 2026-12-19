@@ -1,19 +1,23 @@
-// Görev 20 A40(2): tek atomik dosya yazımı (tmp + rename). Windows'ta virüs tarayıcı / indeksleyici / eşitleme aracı
-// hedefi kısa süre kilitleyince renameSync EPERM/EBUSY/EACCES verir; birkaç kez kısa beklemeyle yeniden denenir.
-// Başarısızlıkta geçici dosya silinir. (MCP deposunda aynı işin kopyası ayrı tutulur.)
+// Atomic file write (temporary file + rename), Task 20 A40(2). On Windows a virus scanner, the indexer or a sync tool can
+// hold the target for a moment and renameSync fails with EPERM / EBUSY / EACCES; the rename is retried a few times with
+// a short wait. On failure the temporary file is removed and the last error is thrown.
+// TWIN of minecraft-agent-mcp/src/atomic-write.ts and ses/src/atomic-write.js (see tools/test/g31-twins.test.mjs).
+// The copies are the same algorithm and the same default retry count (5). They differ on purpose, and the contract test
+// pins each difference: the default wait is 50 ms here and in ses/, 30 ms in the MCP server (changing it would change
+// timing, so it is documented and not equalised); only this copy has the `mode` option and renameWithRetrySync.
 import fs from 'node:fs'
 import path from 'node:path'
 
 const GECICI_KODLAR = new Set(['EPERM', 'EBUSY', 'EACCES'])
 
 export interface AtomicWriteOptions {
-  /** Yeniden deneme sayısı (ilk denemeden sonra). Varsayılan 5. */
+  /** Retries after the first attempt (default 5). */
   retries?: number
-  /** Denemeler arası bekleme (ms). Varsayılan 50. */
+  /** Wait between attempts in ms (default 50; the MCP copy defaults to 30). */
   delayMs?: number
-  /** Klasörü oluştur (varsayılan true). */
+  /** Create the parent folder (default true). */
   mkdir?: boolean
-  /** Test: rename uygulaması. */
+  /** Tests: the rename implementation. */
   renameSync?: (from: string, to: string) => void
   /**
    * POSIX mode of the temporary file (and so of the target after the rename), e.g. 0o600 for a credential store.
@@ -48,7 +52,7 @@ export function renameWithRetrySync(from: string, to: string, o: Pick<AtomicWrit
   }
 }
 
-/** Dosyayı atomik yazar; geçici kilit hatalarında rename yeniden denenir, son hata fırlatılır. */
+/** Writes the file atomically; the rename is retried on a transient lock error and the last error is thrown. */
 export function atomicWriteFileSync(file: string, data: string | Uint8Array, o: AtomicWriteOptions = {}): void {
   if (o.mkdir !== false) fs.mkdirSync(path.dirname(file), { recursive: true })
   const tmp = `${file}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`

@@ -184,7 +184,8 @@ export const PASSIVE_TOOLS: ReadonlySet<string> = new Set([
 /**
  * Guard name of a call: run_skill(social.chat) counts as chat (allowed while stopped); every other call keeps its name.
  * Gorev 20 A13: a social.chat call that carries nested steps or a nested skill (run_skill unwraps
- * `params.steps` / `params.skillId` into a batch) is an action. Old behaviour: MCMATE_PLUGIN_GUARD_STEPS_LEGACY=1.
+ * `params.steps` / `params.skillId` into a batch) is an action. Görev 31: the old-behaviour switch
+ * MCMATE_PLUGIN_GUARD_STEPS_LEGACY=1 (any social.chat call counted as chat) was removed and is ignored.
  * The input is read with the same unwrapping run_skill itself uses (run-skill-calls.ts), so a wrapper shape added
  * there cannot drift from this guard: chat means exactly one call, written directly as social.chat, not in the
  * background, and nothing else in the input that looks like a call.
@@ -192,7 +193,6 @@ export const PASSIVE_TOOLS: ReadonlySet<string> = new Set([
 export function guardToolName (tool: string, input: unknown): string {
   const i = input as { skillId?: unknown, background?: unknown } | null | undefined
   if (tool !== 'run_skill' || i?.skillId !== 'social.chat' || i.background === true) return tool
-  if (process.env.MCMATE_PLUGIN_GUARD_STEPS_LEGACY === '1') return 'social_chat'
   const flat = flattenRunSkillCalls(input)
   const chatOnly = !flat.rejected && flat.shape === 'single' && !flat.background && flat.calls.length === 1
     && flat.calls[0]?.skillId === 'social.chat' && flat.shadow.length === 0 && !flat.tooDeep
@@ -313,18 +313,68 @@ export class EventQueue {
 
 // ---------------------------------------------------------------- stop / resume phrases
 
-const STOP_WORDS = /(?:^|[^\p{L}\p{N}_])(stop|halt|freeze|stop playing|dur|durdur|duur|bırak|birak|kes)(?=$|[^\p{L}\p{N}_])/iu
-const RESUME_WORDS = /(?:^|[^\p{L}\p{N}_])(resume|continue|carry on|keep playing|go on|devam|devam et|devam edebilirsin)(?=$|[^\p{L}\p{N}_])/iu
+// Görev 31 M1: the voice bridge's model-free stop rule (reference: ses/src/stop.js), copied here because the packages
+// do not import each other. The same twin lives in supervisor/src/status.ts and plugin/shared/waker-core.js; the word
+// lists must be the same text and all four must decide ses/test/stop-corpus.json the same way
+// (tools/test/g31-dur-stop-rule.test.mjs). Before, any message up to 80 characters holding "kes", "bırak" or "dur"
+// was a lasting stop here ("ağacı kes", "orada dur"), while "iptal" and "yeter" were missed.
+// Only a short, explicit stop: wake names (with suffixes) and filler may come before or after; every other word must
+// be a stop word.
 
-/** A short message whose intent is "stop" (fail-safe: an ambiguous short message with a stop word stops). */
-export function isStopRequest (message: string): boolean {
-  const m = message.trim()
-  return m.length > 0 && m.length <= 80 && STOP_WORDS.test(m)
+function durKatla (metin: string): string[] {
+  return String(metin ?? '')
+    .toLocaleLowerCase('tr-TR')
+    .replace(/[ıİ]/g, 'i').replace(/ş/g, 's').replace(/ç/g, 'c').replace(/ğ/g, 'g').replace(/ö/g, 'o').replace(/ü/g, 'u')
+    .replace(/[^a-z0-9\s]+/g, ' ')
+    .split(/\s+/)
+    .filter(Boolean)
+}
+const DUR_BOT = /^bot(?:um|a|cum|cugum|cigim)?$/
+const AD_EKI = /^(?:im|cim|cigim|e|a|i|in|um|ya|ye|yi)$/
+const DUR_DOLGU = ['hey', 'ey', 'ya', 'yahu', 'abi', 'kanka', 'lan', 'be', 'tamam', 'lutfen', 'hemen', 'artik', 'simdi', 'hadi', 'oglum', 'dostum']
+const DUR_DOLGU_EK = ['please', 'it', 'playing']
+const DUR_SOZ = /^(?:dur+|dursana|durun|durunuz|durdur|durdurun|stop|halt|freeze|iptal|birak|yeter|kes|vazgec|cancel|abort)$/
+const DOLGU = new Set([...DUR_DOLGU, ...DUR_DOLGU_EK])
+
+function durAdKaliplari (adlar: readonly string[]): string[][] {
+  return adlar.map((a) => durKatla(a)).filter((p) => p.join('').length >= 3).sort((x, y) => y.length - x.length)
 }
 
+function adEslesir (tok: readonly string[], i: number, kaliplar: readonly string[][]): number {
+  const t = tok[i]!
+  for (const k of kaliplar) {
+    if (k.length > 1) { if (k.every((p, j) => tok[i + j] === p)) return k.length; continue }
+    if (t === k[0] || (t.startsWith(k[0]!) && AD_EKI.test(t.slice(k[0]!.length)))) return 1
+  }
+  return 0
+}
+
+/**
+ * A short message whose intent is "stop" (the voice bridge's rule). `names`: wake names to skip, e.g. the bot's name
+ * (MCMATE_BOT_NAME); "bot", "botum" are always skipped.
+ */
+export function isStopRequest (message: string, names: readonly string[] = []): boolean {
+  const tok = durKatla(message)
+  if (!tok.length || tok.length > 7) return false
+  const kaliplar = durAdKaliplari(names.filter(Boolean))
+  const kalan: string[] = []
+  for (let i = 0; i < tok.length; i++) {
+    const t = tok[i]!
+    const n = adEslesir(tok, i, kaliplar)
+    if (n) { i += n - 1; continue }
+    if (DUR_BOT.test(t) || DOLGU.has(t)) continue
+    if (t === 'et' && kalan[kalan.length - 1] === 'iptal') continue
+    kalan.push(t)
+  }
+  return kalan.length > 0 && kalan.length <= 3 && kalan.every((t) => DUR_SOZ.test(t))
+}
+
+const RESUME_WORDS = /(?:^|[^\p{L}\p{N}_])(resume|continue|carry on|keep playing|go on|devam|devam et|devam edebilirsin)(?=$|[^\p{L}\p{N}_])/iu
+
+/** A short message with a resume word and no stop word ("don't continue, stop" is not a resume). Unchanged by Görev 31. */
 export function isResumeRequest (message: string): boolean {
   const m = message.trim()
-  return m.length > 0 && m.length <= 80 && RESUME_WORDS.test(m) && !STOP_WORDS.test(m)
+  return m.length > 0 && m.length <= 80 && RESUME_WORDS.test(m) && !durKatla(m).some((t) => DUR_SOZ.test(t))
 }
 
 // ---------------------------------------------------------------- guard

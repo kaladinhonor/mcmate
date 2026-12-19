@@ -7,6 +7,7 @@ import { registerPluginTools, registerPluginPrompts, type ClassOneDelivery } fro
 import { HubClient, ReplyEpochs } from '../plugin-hub-client.js'
 import { onReflexReport } from '../reflex-reports.js'
 import { noteAppend } from '../plugin-notes.js'
+import { stopJobAndSkills } from './lifecycle.js'
 import type { McpContext } from './context.js'
 
 export function createPluginEvents(ctx: McpContext) {
@@ -15,7 +16,8 @@ export function createPluginEvents(ctx: McpContext) {
     if (!ctx.pluginGuard || !ctx.pluginQueue) return
     // Gorev 20 A18(3): opens the grant_permission request window for this friend.
     ctx.pluginGuard.noteFriendRequest(user)
-    if (isStopRequest(message)) {
+    // Görev 31 M1: the voice bridge's stop rule; the bot's name (MCMATE_BOT_NAME) counts as a wake name.
+    if (isStopRequest(message, ctx.plugin.botName ? [ctx.plugin.botName] : [])) {
       ctx.pluginGuard.stop({ source: 'friend', by: user, reason: `${user} said stop`, permanent: false })
       // Gorev 26: a failed cancel is logged (the stop state above already refuses every new action).
       void ctx.pluginHalt(`${user} said stop`).catch((error) => { console.error(`[plugin] stop: the running action could not be cancelled (${error instanceof Error ? error.name : 'error'}); new actions are refused`) })
@@ -40,8 +42,10 @@ export function installPluginMode(ctx: McpContext) {
     const guard = ctx.pluginGuard
     // Gorev 26: a broken play-hours or time-zone value is said once at start (stderr is the MCP log), never silently.
     for (const line of pluginPolicyWarnings(process.env)) console.error(line)
+    // Görev 31 M2: the foreground skill's AbortController is aborted too (stopJobAndSkills), not only the job and the
+    // current primitive.
     ctx.pluginHalt = async (reason: string) => {
-      await ctx.stopBackgroundJob(`plugin stop: ${reason}`)
+      await stopJobAndSkills(ctx, `plugin stop: ${reason}`)
       try { await ctx.body.cancelCurrentAction(`plugin stop: ${reason}`) } catch { /* not connected */ }
     }
     const pluginCfg = { ...ctx.plugin, friends: ctx.plugin.friends.length ? ctx.plugin.friends : ctx.serverProfile.friends }

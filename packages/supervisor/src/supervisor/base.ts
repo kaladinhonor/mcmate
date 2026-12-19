@@ -185,7 +185,7 @@ export abstract class SupervisorBase {
   bosDurtuSerisi = 0
   /**
    * Task 26 C13: stop gate (stop-gate.ts). Closed by a verified "stop" (events.ts), checked first in the PreToolUse
-   * hook below, opened when the stopped turn ends or a new request arrives. MCMATE_STOP_GATE=0: no gate.
+   * hook below, opened when the stopped turn ends or a new request arrives. The gate is always on (Görev 31).
    */
   readonly stopGate = new StopGate()
 

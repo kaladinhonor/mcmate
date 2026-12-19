@@ -12,10 +12,35 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 - **`mcmate doctor`** shows how mcmate was installed (kind, code folder and settings folder), whether a newer release exists, and whether the optional native voice modules load, with the command that fixes a missing one.
 - **Release workflow:** the release publishes the package to npm when the `NPM_TOKEN` secret exists, with provenance; without the secret that step is skipped.
 - `docs/setup.md` gains "Install from npm", "Data folder of an npm or npx install", "Update" and "Uninstall"; the source install moves to its own section.
+- **Development checks.** `npm run lint` (ESLint, JavaScript only), `npm run test:coverage` (a coverage report, no threshold), a CodeQL workflow (JavaScript/TypeScript and Python) and a hygiene gate (`tools/hygiene-gate.mjs`: no `@ts-ignore`-style directives, TODO markers, `eval`, `new Function` or `innerHTML` in the sources) run in CI. `.github/CONTRIBUTING.md` lists the tests that are skipped and why.
+- `docs/measurements.md`: the cost, token, memory and behaviour measurements of the development runs, with their limits, and what has not been measured.
 
 ### Changed
 - **Data folder of an npm or npx install.** A packaged install never writes into its own folder. Settings and data go to `%APPDATA%\mcmate` on Windows, `~/Library/Application Support/mcmate` on macOS and `$XDG_DATA_HOME/mcmate` (else `~/.local/share/mcmate`) on Linux: `config.json`, `.env`, `.runtime/`, `data/` (notes, knowledge library, spend ledger, logs in `data/logs/{supervisor,mcp,sessions}`, voice files in `data/voice/`) and the bot's working folder `bot/`. `--root` and `MCMATE_ROOT` still win. A source checkout keeps everything inside the checkout, as before. `mcmate service install` writes the folder into the service definition.
 - The README leads with `npx mcmate setup` and `npm i -g mcmate`; the clone-based install is a section of its own, "Install from source (for developers)". An npm badge joins the CI and release badges.
+- **One stop rule.** The MCP server in plugin mode, the harness waker, the supervisor and the voice bridge recognise "stop" with the same rule, checked against one corpus. The supervisor now also takes "vazgeç", "durdur", "cancel", "abort", "please stop", "stop it", "halt", "freeze" and "stop playing" as a stop. A verified person whose role lacks the `stop` permission no longer cancels the running job.
+- Generated skills: the user-namespace probe runs the exact sandbox command; a machine where it fails (no `/proc` mount, util-linux older than 2.32) turns generated skills off with `GENERATED_SKILLS_UNSUPPORTED`. `capability_status` says for `learning.generated_code` whether generated skills are on here and, if not, why.
+- CI lifts the AppArmor user-namespace restriction on Ubuntu, so the Linux sandbox tests run there.
+- Documentation: Colab (Google Drive save and restore tested on a real Colab machine; the warning about unencrypted archives moved to the top), who mcmate is for, budget limits (a model without a known price counts as 0; the harness's own model spend in plugin mode), the limits of the privacy filters, in-game identity on offline-mode servers, protection in the local profile, the generated-skills sandbox, `mcmate mcp`, the `@discordjs/voice` pin and the settings that are not applied yet.
+
+### Removed
+- The switches that only brought back the "stop" behaviour from before 0.1.0: `MCMATE_STOP_GATE`, `MCMATE_STOP_GATE_ANY_MESSAGE_OPENS`, `MCMATE_STOP_TO_MODEL`, `MCMATE_STOP_LEGACY`, `MCMATE_STOP_WORDS_LEGACY`, `MCMATE_BRIDGE_STOP_RAW_TEXT`, `MCMATE_BRIDGE_STOP_AFTER_COMMANDS`, `MCMATE_BRIDGE_LEGACY_ORDER`, `MCMATE_GAME_COMMAND_TEXT_LEGACY`, `MCMATE_STOP_QUEUE`, `MCMATE_STOP_QUEUE_CHAT`, `MCMATE_BRIDGE_STOP_UNVERIFIED_OK`, `MCMATE_PLUGIN_GUARD_STEPS_LEGACY`. They are ignored; one that is still set prints a warning line at start. See "Removed switches" in `docs/flags.md`.
+
+### Security
+- `GET /status` on the MCP status port gives the position, dimension, players nearby, inventory, account name, health and food only to a request with the event key (`x-mcai-olay` header); other local requests get the connection, activity, job and time fields with `limited: true`. `/health` stays open. The supervisor and the voice bridge send the key.
+- Generated-skill sandbox: the code also runs in a new pid and mount namespace with its own `/proc` (`unshare --pid --fork --mount-proc`), so it cannot signal other processes or attach a debugger to them, and at the time limit it is killed with SIGKILL (`--kill-child=SIGKILL`), so a SIGTERM handler cannot outlive the limit.
+- Reflex texts sent to the model (`MCP_REFLEX_PREEMPTED`, plugin reflex events) no longer give the exact distance of a threat the bot cannot see.
+
+### Fixed
+- `privacy.coordinates.discord: false` is applied in both modes: the voice bridge masks coordinates in every Discord text, private message and spoken reply, and the model-free "where are you" answer declines. The default (`true`) is unchanged.
+- The plugin `remember` tool refuses note lines that contain coordinates, as its description says.
+- Plugin mode no longer takes a short message that contains "kes", "bırak" or "dur" (for example "ağacı kes") as a lasting stop, and it recognises "iptal" and "yeter".
+- A friend's stop (supervisor `/cancel`, plugin mode stop, `cancel_action`) now also aborts the skill running in the foreground, not only the background job and the current primitive.
+- The `language` setting now applies to the model-free stop reply ("Stopped." / "Durdum."), the game event text of the MCP server and the supervisor's model-free notifications (`en` English, `tr` the Turkish text as before). The MCP server gets it in both modes.
+- The MCP instructions said the defend reflex fights while `hp>6`; they now give the real threshold (8), taken from the same constants as the code.
+- `goto_with_scaffold` now returns the scaffold blocks it placed also after a partial approach, a path error or a cancel, so the blueprint skill removes them.
+- A failed `chmod 600` on the `.env` secrets file on Linux and macOS now prints a warning instead of being ignored.
+- The `learning_create_generated_skill` description no longer claims "no general filesystem access": file access rests on the Node permission model, which is not a security boundary.
 
 ## [0.1.0] - 2026-12-19
 

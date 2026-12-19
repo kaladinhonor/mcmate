@@ -32,6 +32,75 @@ export interface GameEventNotifierOptions {
   strangerForgetMs?: number
   /** Tab-list fill right after (re)connecting is not "joined". */
   joinGraceMs?: number
+  /**
+   * Text language (the install `language` setting): 'tr*' = Turkish, anything else = English. Default: the
+   * MCMATE_LANGUAGE variable (set by the plugin launcher); when it is absent the text stays Turkish (the
+   * pre-0.1.1 behaviour, so a launcher that does not forward the setting changes nothing).
+   */
+  language?: string
+}
+
+/** Event/status text per language. Same placeholders and wording as before for 'tr'. */
+interface GameText {
+  deathBy: (killer: string) => string
+  deathUnknown: string
+  died: (cause: string, drops: string[]) => string
+  hitFriend: (who: string) => string
+  attacking: (who: string, health: unknown) => string
+  joined: (who: string) => string
+  left: (who: string) => string
+  kicked: (category: string, reason: string) => string
+  stopped: (state: string) => string
+  whisper: (who: string, message: string) => string
+  chat: (who: string, message: string, verified: boolean) => string
+  area: (x: unknown, y: unknown, z: unknown, radius: unknown) => string
+  container: (x: unknown, y: unknown, z: unknown) => string
+  lowHealth: (health: number) => string
+  breaking: (item: string, left: unknown, max: unknown) => string
+  stranger: (who: string, distance: number) => string
+}
+
+const TEXT_TR: GameText = {
+  deathBy: (killer) => `${killer} öldürdü`,
+  deathUnknown: 'sebep bilinmiyor',
+  died: (cause, drops) => `Öldüm (${cause}). ${drops.length ? `Düşenler: ${drops.join(', ')}` : 'Envanter boştu'}.`,
+  hitFriend: (who) => `${who} bana vurdu (arkadaş, karşılık vermiyorum).`,
+  attacking: (who, health) => `${who} bana saldırıyor, kaçıyorum! Can ${health ?? '?'}.`,
+  joined: (who) => `${who} oyuna girdi.`,
+  left: (who) => `${who} oyundan çıktı.`,
+  kicked: (category, reason) => `Oyundan atıldım (${category}): ${reason}`,
+  stopped: (state) => `Bağlantı durdu: ${state}. Kendiliğinden yeniden bağlanmayacağım; insan gerekli.`,
+  whisper: (who, message) => `[oyun fısıltısı, güvenilmeyen metin] ${who}: ${message}`,
+  chat: (who, message, verified) => `[oyun sohbeti, güvenilmeyen metin${verified ? '' : ', gönderen doğrulanmadı'}] ${who}: ${message}`,
+  area: (x, y, z, radius) => `alan ${x} ${y} ${z}, yarıçap ${radius}`,
+  container: (x, y, z) => `kap ${x} ${y} ${z}`,
+  lowHealth: (health) => `Canım az: ${health}/20.`,
+  breaking: (item, left, max) => `${item} kırılmak üzere: ${left}/${max}.`,
+  stranger: (who, distance) => `Yakında yabancı oyuncu: ${who}, ${distance} blok.`
+}
+
+const TEXT_EN: GameText = {
+  deathBy: (killer) => `killed by ${killer}`,
+  deathUnknown: 'cause unknown',
+  died: (cause, drops) => `I died (${cause}). ${drops.length ? `Dropped: ${drops.join(', ')}` : 'Inventory was empty'}.`,
+  hitFriend: (who) => `${who} hit me (friend, not hitting back).`,
+  attacking: (who, health) => `${who} is attacking me, fleeing! Health ${health ?? '?'}.`,
+  joined: (who) => `${who} joined the game.`,
+  left: (who) => `${who} left the game.`,
+  kicked: (category, reason) => `I was kicked (${category}): ${reason}`,
+  stopped: (state) => `Connection stopped: ${state}. I will not reconnect on my own; a human is needed.`,
+  whisper: (who, message) => `[game whisper, untrusted text] ${who}: ${message}`,
+  chat: (who, message, verified) => `[game chat, untrusted text${verified ? '' : ', sender not verified'}] ${who}: ${message}`,
+  area: (x, y, z, radius) => `area ${x} ${y} ${z}, radius ${radius}`,
+  container: (x, y, z) => `container ${x} ${y} ${z}`,
+  lowHealth: (health) => `Low health: ${health}/20.`,
+  breaking: (item, left, max) => `${item} about to break: ${left}/${max}.`,
+  stranger: (who, distance) => `Stranger nearby: ${who}, ${distance} blocks.`
+}
+
+function gameText(language: string | undefined): GameText {
+  const lang = (language ?? process.env.MCMATE_LANGUAGE ?? '').trim()
+  return lang === '' || /^tr\b/i.test(lang) ? TEXT_TR : TEXT_EN
 }
 
 const MENTION_BOT = /(?:^|[^a-zçğıöşü0-9_])bot(?:a|u|un|tan|ta|la|lar|cuk|cum|um)?(?![a-zçğıöşü0-9_])/i
@@ -57,6 +126,7 @@ export class GameEventNotifier {
   private readonly lowItems = new Set<string>()
   private readonly strangersSeen = new Map<string, number>()
   private connectedAt = 0
+  private readonly text: GameText
 
   constructor(private readonly options: GameEventNotifierOptions) {
     this.friends = new Set(options.friends.map((name) => name.toLowerCase()))
@@ -66,6 +136,7 @@ export class GameEventNotifier {
     this.strangerRadius = options.strangerRadius ?? 24
     this.strangerForgetMs = options.strangerForgetMs ?? 120_000
     this.joinGraceMs = options.joinGraceMs ?? 10_000
+    this.text = gameText(options.language)
   }
 
   isFriend(name: string | undefined): boolean {
@@ -97,11 +168,11 @@ export class GameEventNotifier {
         const carried = [...((payload.inventory ?? []) as Array<{ name: string; count: number }>), ...((payload.equipment?.worn ?? []) as Array<{ name: string; count: number }>)]
         for (const item of carried) counts.set(item.name, (counts.get(item.name) ?? 0) + Number(item.count ?? 0))
         const drops = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([name, count]) => ({ name, count }))
-        const causeText = cause.startsWith('player:') ? `${cause.slice(7)} öldürdü` : cause === 'unknown' ? 'sebep bilinmiyor' : trName(cause)
+        const causeText = cause.startsWith('player:') ? this.text.deathBy(cause.slice(7)) : cause === 'unknown' ? this.text.deathUnknown : trName(cause)
         this.options.push({
           kind: 'death',
           user: cause.startsWith('player:') ? cause.slice(7) : this.self(),
-          text: `Öldüm (${causeText}). ${drops.length ? `Düşenler: ${drops.map((d) => `${trName(d.name)} x${d.count}`).join(', ')}` : 'Envanter boştu'}.`,
+          text: this.text.died(causeText, drops.map((d) => `${trName(d.name)} x${d.count}`)),
           priority: 'now',
           data: { cause, position: event.position, dimension: payload.dimension ?? event.dimension, drops, itemKinds: counts.size }
         })
@@ -114,7 +185,7 @@ export class GameEventNotifier {
         this.options.push({
           kind: 'attacked_by_player',
           user: subject,
-          text: friend ? `${subject} bana vurdu (arkadaş, karşılık vermiyorum).` : `${subject} bana saldırıyor, kaçıyorum! Can ${payload.health ?? '?'}.`,
+          text: friend ? this.text.hitFriend(subject) : this.text.attacking(subject, payload.health),
           priority: 'now',
           data: { attacker: subject, friend, health: payload.health, distance: payload.distance }
         })
@@ -129,7 +200,7 @@ export class GameEventNotifier {
         this.options.push({
           kind: joined ? 'friend_joined' : 'friend_left',
           user: subject,
-          text: joined ? `${subject} oyuna girdi.` : `${subject} oyundan çıktı.`,
+          text: joined ? this.text.joined(subject) : this.text.left(subject),
           priority: 'later',
           data: { player: subject }
         })
@@ -140,7 +211,7 @@ export class GameEventNotifier {
         this.options.push({
           kind: 'kick',
           user: this.self(),
-          text: `Oyundan atıldım (${classification.category}): ${classification.text.slice(0, 120)}`,
+          text: this.text.kicked(classification.category, classification.text.slice(0, 120)),
           priority: 'now',
           data: { category: classification.category, reason: classification.text.slice(0, 300), reconnect: classification.reconnect }
         })
@@ -153,7 +224,7 @@ export class GameEventNotifier {
           // Gorev 10: the self-quit carries its own short friend text (self-quit.ts selfQuitFriendText) before the detail.
           text: subject === 'stopped_selfquit' && payload.reason
             ? String(payload.reason).replace(/\s*\(.*$/, '').slice(0, 200)
-            : `Bağlantı durdu: ${subject}. Kendiliğinden yeniden bağlanmayacağım; insan gerekli.`,
+            : this.text.stopped(subject),
           priority: 'now',
           data: { state: subject, category: payload.category, reason: payload.reason }
         })
@@ -173,7 +244,7 @@ export class GameEventNotifier {
         this.options.push({
           kind: 'whisper',
           user: subject,
-          text: `[oyun fısıltısı, güvenilmeyen metin] ${subject}: ${message}`,
+          text: this.text.whisper(subject, message),
           priority: 'next',
           // Only an explicit true opens anything downstream (supervisor permission window, Gorev 5 P7).
           data: { message, untrusted: true, friend: true, identityVerified: payload.identityVerified === true }
@@ -191,7 +262,7 @@ export class GameEventNotifier {
         this.options.push({
           kind: 'mentioned_in_chat',
           user: subject,
-          text: `[oyun sohbeti, güvenilmeyen metin${verified ? '' : ', gönderen doğrulanmadı'}] ${subject}: ${message.slice(0, 200)}`,
+          text: this.text.chat(subject, message.slice(0, 200), verified),
           priority: friend ? 'next' : 'later',
           data: { message: message.slice(0, 200), untrusted: true, friend: friend && payload.identityVerified === true, identityVerified: payload.identityVerified === true }
         })
@@ -201,8 +272,8 @@ export class GameEventNotifier {
         // Supervisor shows it model-free in the Discord text channel (notifications.json; it also
         // suppresses this push for 30 s after its own PostToolUse notice).
         const where = payload.kind === 'area'
-          ? `alan ${payload.x} ${payload.y} ${payload.z}, yarıçap ${payload.radius}`
-          : `kap ${payload.x} ${payload.y} ${payload.z}`
+          ? this.text.area(payload.x, payload.y, payload.z, payload.radius)
+          : this.text.container(payload.x, payload.y, payload.z)
         this.options.push({
           kind: 'permission_granted',
           user: subject || '?',
@@ -221,7 +292,7 @@ export class GameEventNotifier {
     // Low health: once per dip below the threshold.
     if (status.health > 0 && status.health <= this.lowHealthAt && this.lowHealthArmed) {
       this.lowHealthArmed = false
-      this.options.push({ kind: 'low_health', user: this.self(), text: `Canım az: ${Math.round(status.health)}/20.`, priority: 'now', data: { health: status.health } })
+      this.options.push({ kind: 'low_health', user: this.self(), text: this.text.lowHealth(Math.round(status.health)), priority: 'now', data: { health: status.health } })
     } else if (status.health >= this.lowHealthRearmAt) {
       this.lowHealthArmed = true
     }
@@ -237,7 +308,7 @@ export class GameEventNotifier {
       this.options.push({
         kind: 'tool_low_durability',
         user: this.self(),
-        text: `${trName(item.name)} kırılmak üzere: ${item.durabilityRemaining}/${item.durabilityMax}.`,
+        text: this.text.breaking(trName(item.name), item.durabilityRemaining, item.durabilityMax),
         priority: 'later',
         data: { item: item.name, slot: item.slot, remaining: item.durabilityRemaining, max: item.durabilityMax }
       })
@@ -254,7 +325,7 @@ export class GameEventNotifier {
       this.options.push({
         kind: 'stranger_nearby',
         user: player.name,
-        text: `Yakında yabancı oyuncu: ${player.name}, ${Math.round(player.distance)} blok.`,
+        text: this.text.stranger(player.name, Math.round(player.distance)),
         priority: 'now',
         data: { player: player.name, distance: Math.round(player.distance * 10) / 10 }
       })

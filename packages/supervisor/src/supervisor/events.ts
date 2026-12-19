@@ -6,7 +6,7 @@ import { grantLimits, guestPolicy, permissionsOf, roleOf, type AccessRole } from
 import { isOlayiMetni, type YonlendirmeSonucu } from '../notifications.js'
 import { yerlerDisaAktar, yerlerDosyaAdi } from '../places.js'
 import { ayniOlay, parseEvent, resolveChatIdentity, type BotEvent } from '../event-queue.js'
-import { cikisIstegiMi, durAdlari, durIstegiMi, sesDurumOzeti } from '../status.js'
+import { cikisIstegiMi, durAdlari, durCevabi, durIstegiMi, sesDurumOzeti } from '../status.js'
 import { noteHumanRequest, setTurnBinding, turnAddEvent, turnBegin } from '../permissions.js'
 import { sayViaBridge, type Channel } from '../bot-tools.js'
 import { planaBagliEki } from '../advisor.js'
@@ -89,7 +89,8 @@ export abstract class SupervisorEvents extends SupervisorBase {
     if (yetki('quit') && process.env.MCMATE_EMERGENCY_QUIT !== '0' && cikisIstegiMi(komut, [this.botAdi, ...durAdlari()]))
       return this.acilCikis(e)
     // Ö3: doğrulanmış arkadaşın (Discord ses/yazı ya da oyun içi doğrulanmış) "dur"u model turu açmaz.
-    if (yetki('stop') && durIstegiMi(komut, [this.botAdi, ...durAdlari()]) && process.env.MCMATE_STOP_TO_MODEL !== '1')
+    // Görev 31: eski "dur modele gider" yolu (MCMATE_STOP_TO_MODEL=1) kaldırıldı; bayrak tanımlı olsa da yok sayılır.
+    if (yetki('stop') && durIstegiMi(komut, [this.botAdi, ...durAdlari()]))
       return this.modelsizDur(e)
     // Görev 20 C22b/C22c: pencereyi yalnız eylem isteği açar ("dur", "oyundan çık", sıradan selam açmaz) ve yalnız
     // Discord ses/yazı ya da sohbet kanalı (oyun içi açmaz; MCMATE_GAME_GRANT_WINDOW=1 eski).
@@ -105,12 +106,10 @@ export abstract class SupervisorEvents extends SupervisorBase {
     // E6: doğrulanmış insan isteği deftere; başka arkadaşın işi sürüyorsa kısa ek (koordinatsız).
     const cakismaEki = e.dogrulandi || oyunIciArkadas ? this.istekDefteri.istek(e.user, e.text) : undefined
     if (e.source === 'game' && e.kind) return this.routeGameEvent(e)
-    if (e.dogrulandi && durIstegiMi(e.text, [this.botAdi, ...durAdlari()])) {
-      // Eski yol (MCMATE_STOP_TO_MODEL=1, A02-9): modelsiz iptal + olay "kısaca onayla" notuyla modele gider (bir tur).
-      void this.mcpIptal(e.id)
-      if (yetki('stop')) this.stopGateClose(e) // Task 26 C13: the open turn may only acknowledge, not act
-      e.ek = "[süpervizör bu 'dur'u modelsiz olarak MCP'ye iptal diye iletti; yeni eylem başlatma, kısaca onayla]"
-    } else if (e.source === 'discord_voice' && this.sonMcpDurum && Date.now() - this.sonMcpDurum.ts < durumEkiTazelikMs()) {
+    // Görev 31: the old stop-to-model branch (MCMATE_STOP_TO_MODEL=1: cancel + "acknowledge briefly" turn) is gone. A
+    // verified "stop" with the 'stop' permission returned above (modelsizDur); one whose role lacks 'stop' no longer
+    // cancels here either (that branch used to call /cancel for it): it is an ordinary message to the model.
+    if (e.source === 'discord_voice' && this.sonMcpDurum && Date.now() - this.sonMcpDurum.ts < durumEkiTazelikMs()) {
       // [ses] olayına kısa canlı durum (A02-8): model ilk quick_status turunu atlayabilsin. Koordinat yok.
       const ozet = sesDurumOzeti(this.sonMcpDurum.d, Date.now() - this.sonMcpDurum.ts)
       if (ozet) e.ek = ozet
@@ -156,11 +155,11 @@ export abstract class SupervisorEvents extends SupervisorBase {
   /**
    * Görev 20 C02: modelsiz "dur"/"oyundan çık" tanıyıcısının metni. MCP oyun içi fısıltı/anmayı modele etiketli
    * (`[oyun fısıltısı, güvenilmeyen metin] Ad: mesaj`) gönderir, oyuncunun ham mesajı `data.message`'tadır. Alan
-   * yoksa (eski MCP) etiket öneki yalnız gönderen adıyla eşleşirse soyulur. Eski: MCMATE_GAME_COMMAND_TEXT_LEGACY=1.
+   * yoksa (eski MCP) etiket öneki yalnız gönderen adıyla eşleşirse soyulur. Görev 31: eski davranış bayrağı
+   * (MCMATE_GAME_COMMAND_TEXT_LEGACY=1, etiketli metne bakmak) kaldırıldı; tanımlı olsa da yok sayılır.
    */
   komutMetni(e: BotEvent): string {
     if (e.source !== 'game' || (e.kind !== 'whisper' && e.kind !== 'mentioned_in_chat')) return e.text
-    if (process.env.MCMATE_GAME_COMMAND_TEXT_LEGACY === '1') return e.text
     const m = e.data?.message
     if (typeof m === 'string') return m
     const r = /^\[[^\]\n]{1,80}\]\s*([^\s:]{1,40}):\s?/.exec(e.text)
@@ -180,11 +179,10 @@ export abstract class SupervisorEvents extends SupervisorBase {
    * Task 26 C13: does this verified message ask for something new, so that it may re-open the stop gate inside the
    * still open turn? A greeting does not (the rule of the permission window, pencereAcarMi), and neither does
    * another "stop" or "leave the game" from someone whose role may command but not stop: after "stop" only a real
-   * request gives the stopped turn its actions back. MCMATE_STOP_GATE_ANY_MESSAGE_OPENS=1: old behaviour (every
-   * message of a verified person who may command opens the gate).
+   * request gives the stopped turn its actions back. Görev 31: the old rule (MCMATE_STOP_GATE_ANY_MESSAGE_OPENS=1,
+   * every message of a verified person who may command opened the gate) was removed; the variable is ignored.
    */
   protected stopGateRequest(e: BotEvent): boolean {
-    if (process.env.MCMATE_STOP_GATE_ANY_MESSAGE_OPENS === '1') return true
     const adlar = [this.botAdi, ...durAdlari()]
     const komut = this.komutMetni(e)
     return !selamMi(komut, adlar) && !durIstegiMi(komut, adlar) && !cikisIstegiMi(komut, adlar) && !istekDegilMi(komut, adlar)
@@ -254,16 +252,18 @@ export abstract class SupervisorEvents extends SupervisorBase {
   /**
    * Ö3 gerçek modelsiz "dur": MCP'ye iptal (kapı/kota beklemesinde bile), modelsiz kısa "Durdum." (sesli istekte
    * ses, yazılıda yazı; köprü kendi onay sesini çalmaz) ve modele YALNIZ bağlam (shouldQuery:false, tur açmaz).
-   * Görev 5'te her dur bir model turu harcıyordu. Eski: MCMATE_STOP_TO_MODEL=1.
+   * Görev 5'te her dur bir model turu harcıyordu (eski yol bayrağı MCMATE_STOP_TO_MODEL Görev 31'de kaldırıldı).
+   * Görev 31: cevap ve model notu kurulumun `language` ayarına uyar (tr → "Durdum.", diğerleri → "Stopped."; status.ts durCevabi).
    */
   modelsizDur(e: BotEvent): { accepted: boolean; merged?: boolean; modelsizDur: true } {
     const t0 = Date.now()
     this.stopGateClose(e)
     this.istekDefteri.kapat()
     const kanal: Channel = e.source === 'discord_voice' ? 'voice' : 'text'
+    const dil = installSettings().settings.language
     const iptal = this.mcpIptal(e.id).then(async (r) => {
       const iptalMs = Date.now() - t0
-      await this.notifyVoice(r.ok ? 'Durdum.' : 'Durmaya çalıştım ama oyundaki işe ulaşamadım.', kanal, e.istekId, e.replyTo)
+      await this.notifyVoice(durCevabi(dil, r.ok).cevap, kanal, e.istekId, e.replyTo)
       this.write({ t: 'modelsiz_dur', id: e.id, source: e.source, ok: r.ok, iptalMs, ms: Date.now() - t0, kanal })
     })
     this.sonModelsizDur = iptal
@@ -273,7 +273,7 @@ export abstract class SupervisorEvents extends SupervisorBase {
       ...e,
       priority: 'later',
       shouldQuery: false,
-      ek: `[süpervizör: ${kim} dur dedi; süren iş modelsiz iptal edildi ve "Durdum" denildi. Yeni eylem başlatma, buna cevap verme; sonraki isteği bekle]`,
+      ek: durCevabi(dil, true).not(kim),
     }
     const r = this.queue.push(baglam)
     this.write({ t: 'olay', id: e.id, source: e.source, priority: 'later', accepted: r.accepted, merged: r.merged, dogrulandi: true, modelsizDur: true })
@@ -282,7 +282,7 @@ export abstract class SupervisorEvents extends SupervisorBase {
   /**
    * Task 26 C13: a verified stop (or "leave the game") closes the stop gate: until the open turn has ended or a new
    * request arrives, the PreToolUse hook refuses action tools (base.ts). Callers have already checked the sender's
-   * 'stop' / 'quit' permission; a guest's "stop" never gets here. MCMATE_STOP_GATE=0: no gate (old behaviour).
+   * 'stop' / 'quit' permission; a guest's "stop" never gets here. The gate is always on (Görev 31 removed MCMATE_STOP_GATE=0).
    */
   protected stopGateClose(e: BotEvent): void {
     if (!this.stopGate.close({ at: e.receivedAt, eventId: e.id, by: e.user ?? 'a friend', source: e.source })) return
@@ -298,21 +298,21 @@ export abstract class SupervisorEvents extends SupervisorBase {
   /**
    * C riski 4: "dur" diyen kişinin kuyrukta bekleyen eski istekleri (aynı kullanıcı, dur'dan önce gelmiş, tur açan
    * Discord ya da oyun içi fısıltı/anma olayı) düşürülür ve loglanır (`dur_kuyruk_temizle`). Başkalarının istekleri,
-   * sistem/iş olayları ve bağlam kalır. Çalışan model turu kesilmez (gerekçe: S1 raporu). Eski: MCMATE_STOP_QUEUE=0.
+   * sistem/iş olayları ve bağlam kalır. Çalışan model turu kesilmez (gerekçe: S1 raporu).
    * Görev 20 C13: sohbet kanalı (web/Telegram, source 'chat') istekleri de düşer; kimlik kimlikBelirle ile MC adına
-   * çözülmüş, doğrulanmış kişiye göre eşleşir (kanaldan bağımsız). Yalnız chat kapsamını kapatma: MCMATE_STOP_QUEUE_CHAT=0.
+   * çözülmüş, doğrulanmış kişiye göre eşleşir (kanaldan bağımsız).
+   * Görev 31: kapatma bayrakları (MCMATE_STOP_QUEUE=0, MCMATE_STOP_QUEUE_CHAT=0) kaldırıldı; tanımlı olsalar da yok sayılır.
    */
   durKuyrukTemizle(e: BotEvent): string[] {
-    if (process.env.MCMATE_STOP_QUEUE === '0' || !e.user) return []
+    if (!e.user) return []
     const kim = e.user.toLowerCase()
-    const sohbet = process.env.MCMATE_STOP_QUEUE_CHAT !== '0'
     const eski = (x: BotEvent) =>
       x.shouldQuery &&
       x.receivedAt <= e.receivedAt &&
       (x.user ?? '').toLowerCase() === kim &&
       (x.source === 'discord_voice' ||
         x.source === 'discord_text' ||
-        (sohbet && x.source === 'chat' && x.dogrulandi === true) ||
+        (x.source === 'chat' && x.dogrulandi === true) ||
         (x.source === 'game' && (x.kind === 'whisper' || x.kind === 'mentioned_in_chat')))
     const dusen: string[] = []
     while (this.queue.has(eski)) {
@@ -597,7 +597,7 @@ export abstract class SupervisorEvents extends SupervisorBase {
 /**
  * Release fix 26 (second review, stop gate only): a message that asks for nothing new. Only the bot's name, a short
  * acknowledgement ("tamam", "ok", "yes", "haha"), or a short phrase around a stop word that durIstegiMi does not
- * know ("please stop", "stop it", "tamam dur"). Such a message does not open the stop gate. A question
+ * know ("stop right there", "just stop now"). Such a message does not open the stop gate. A question
  * ("what are you doing") is not in this list: it is a new message the model answers.
  */
 const ONAY_SOZ = new Set([

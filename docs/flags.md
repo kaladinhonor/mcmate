@@ -4,7 +4,7 @@
 
 Release 0.1.0 tightened several defaults. Each change has a switch that brings the older behaviour back, so you can find out whether a change causes a problem you see. The switches are meant for diagnosis and for the first days after an update: most of them make the installation less safe, so do not leave them on.
 
-The page covers the switches of this release and, [at the end](#older-switches-that-affect-safety), the older ones that turn off or loosen a check on permissions, "stop", spending or what is sent where. It is not a list of every variable the code reads.
+The page covers the switches of this release and, [at the end](#older-switches-that-affect-safety), the older ones that turn off or loosen a check on permissions, "stop", spending or what is sent where. It is not a list of every variable the code reads. Switches that only loosened a protection were removed after 0.1.0; they are listed under [Removed switches](#removed-switches).
 
 Set a switch in the install's `.env` file or in the shell that starts mcmate, unless the table names another place. "Harness" means the environment of the coding harness that loads the mcmate plugin. Settings that are part of normal use (`MCMATE_ROOT`, `MCMATE_CONFIG`, `MCMATE_TIMEZONE`, ...) are in [Setup](setup.md#environment-variables-and-plugin-mode-limits); the plugin mode settings are in [Harness plugins](plugins/README.md#settings).
 
@@ -30,15 +30,12 @@ What the default does is described in [Setup](setup.md#security-and-the-environm
 
 | Switch | Default | With the switch |
 |---|---|---|
-| `MCMATE_STOP_GATE=0` | After a verified "stop" the bot starts no new action until that model turn has ended or a friend asks for something new. | No gate: the open turn may call an action tool again. |
-| `MCMATE_STOP_GATE_ANY_MESSAGE_OPENS=1` | After a "stop", only a new request from a verified person gives the open turn its actions back; a greeting, a short acknowledgement ("ok", "yes"), the bot's name alone, another "stop" or a "quit" does not. | Every message from a verified person who may give commands opens the gate again. |
 | `MCMATE_LOCKS_LEGACY_SHAPES=1` | The supervisor's permission locks read every input form that `run_skill` accepts and refuse forms the MCP server would not accept. | The older scan (top-level call and `steps` only). Known ways around the locks work again: diagnosis only. |
 | `MCMATE_LOCKS_OUTER_ID_STRICT=1` | A `run_skill` batch of at most 4 steps whose outer skill id repeats its first step is checked step by step; the outer id is not checked as a call of its own. | The outer id is checked as a call too, so a correct batch that gives items away in that form is refused. The switch only makes the locks stricter. |
 | `MCMATE_COMPOSITE_LOCKED_STEPS=1` | Outside plugin mode, a learned composite skill may not contain a step that a lock decides on: giving items away, a forced discard, or a GUI skill while the GUI lock is on. Such a skill is refused and is not loaded again at start. A generated skill whose plan holds such a step is refused when it runs. | No check, as before. |
 | `MCMATE_GUI_LOCK` | Not set: on the strict server profile, container and inventory-window skills run only after a recent message from a verified friend, in standalone and in plugin mode. | `0`: no lock. `1`: the lock on every profile. |
 | `MCMATE_PLAY_HOURS_INVALID_OPEN=1` | Plugin mode: a `playHours` value that cannot be read closes the gate (action tools are refused, an error line is printed at start). | A broken value counts as "always open" again (a warning is printed). |
 | `MCAI_CHAT_SAFETY_LEGACY=1` | When `privacy.coordinates.gameChat` is not written, coordinates in game chat are blocked in both modes. A `MCMATE_COORDS_GAME_CHAT` value allows them only when it is `1`, `true`, `yes` or `on`. | The older reading: in plugin mode a missing setting allows coordinates, and so does every value except `0`. |
-| `MCMATE_PLUGIN_GUARD_STEPS_LEGACY=1` | Plugin mode: a `run_skill` call counts as chat (allowed while stopped) only when it is one direct chat call with nothing nested in it. | The older rule: any call whose top-level skill is chat counts as chat. |
 | `MCMATE_HOURLY_HUMAN=0` | At the hourly player limit only the bot's own activity stops; friends' requests continue up to the higher limit. | The first limit stops everything for the rest of the hour window. |
 | `MCMATE_RUNTIME_POLICY=0` | Play hours, daily and monthly budgets and safe zones are applied at run time. | They are not applied (the warning is still printed). |
 | `MCAI_SETTLE_REMINDER_LEGACY=1` | Right after the bot stops moving it sends one extra position packet, so the server and the bot agree that it stands still. | No extra packet; the next position goes out with the regular once-a-second update, as in the vanilla client. |
@@ -147,6 +144,26 @@ What the library is and how it is downloaded: [Minecraft knowledge library](know
 
 The check is also off by itself when `CI` is set (not empty, not `false` or `0`), or any of `CONTINUOUS_INTEGRATION`, `GITHUB_ACTIONS`, `BUILD_NUMBER`, `RUN_ID`, `TF_BUILD` is set, and in tests (`NODE_TEST_CONTEXT` set, or `NODE_ENV=test`).
 
+## Removed switches
+
+These switches only brought back behaviour from before release 0.1.0 and are no longer read. When one is still set, mcmate prints one warning line for it at start and uses the default.
+
+| Switch | Now |
+|---|---|
+| `MCMATE_STOP_GATE` | The stop gate is always on. |
+| `MCMATE_STOP_GATE_ANY_MESSAGE_OPENS` | After a stop, only a new request from a verified person gives the actions back. |
+| `MCMATE_STOP_TO_MODEL` | A stop is always handled without the model. |
+| `MCMATE_STOP_LEGACY` | The supervisor uses the shared stop rule. |
+| `MCMATE_STOP_WORDS_LEGACY` | The voice bridge uses the shared stop rule. |
+| `MCMATE_BRIDGE_STOP_RAW_TEXT` | The bridge sends the plain stop word to the supervisor. |
+| `MCMATE_BRIDGE_STOP_AFTER_COMMANDS` | A stop is checked before voice and text commands. |
+| `MCMATE_BRIDGE_LEGACY_ORDER` | The bridge handles a stop first. |
+| `MCMATE_GAME_COMMAND_TEXT_LEGACY` | In-game requests are read from the player's own message. |
+| `MCMATE_STOP_QUEUE` | A stop drops the sender's queued requests. |
+| `MCMATE_STOP_QUEUE_CHAT` | A stop also drops queued requests from chat channels. |
+| `MCMATE_BRIDGE_STOP_UNVERIFIED_OK` | A stop that the supervisor did not verify counts as failed. |
+| `MCMATE_PLUGIN_GUARD_STEPS_LEGACY` | A `run_skill` call with nested steps counts as an action. |
+
 ## Older switches that affect safety
 
 These switches are older than release 0.1.0. The table lists the older switches that turn off or loosen a check on who may ask the bot for what, on "stop" and "leave the game", on spending, or on what is sent where; one of them (`MCMATE_PROTECT_MOVE_LEGACY=1`) only makes a check stricter. Older switches that are not in the table are diagnostic, measurement or tuning switches (speech recognition, the advisor, model providers) or belong to the in-game behaviour code (movement, fair play, the safe quit); they are described in the source.
@@ -157,17 +174,7 @@ These switches are older than release 0.1.0. The table lists the older switches 
 | `MCMATE_GUEST_TOOLS_LEGACY=1` | A turn that only a guest (a person who is not verified) asked for may use the chat tools only; with `permissions.guests` `basic` also the read-only status tools. | No tool limit in code for a guest's turn; only the prompt tells the model to hold back. |
 | `MCMATE_ROLE_GATE_ADVISOR=0` | The role permissions `advisor` and `research` are applied: a request starts an advisor call only when the verified sender's role has `advisor`, and web research only when it has `research`. In a turn whose senders lack `advisor`, the model's own call to the advisor is refused. | The two permissions are not applied: every verified person's request can start an advisor call and web research. |
 | `MCMATE_APPROVAL_PLAN_BIND=0` | A verified person's approval or follow-up message is bound to the advisor's current plan, or to the advisor call that is running; it starts no new advisor call. | No binding: such a message starts a new advisor call when it reads like a complex request. |
-| `MCMATE_STOP_LEGACY=1` | The supervisor reads a short message as the model-free "stop" when it holds only stop words, the bot's name or a wake word (before or after) and filler words. | The older pattern: one wake word at the start, then one of a fixed list of stop phrases. A "stop" in another form is not handled at once; it reaches the model as chat. |
-| `MCMATE_STOP_TO_MODEL=1` | A verified person's "stop" is handled without the model: the running job is cancelled, a short answer is sent, that person's older requests in the queue are dropped, and the model gets the message as context only. | The older path: a "stop" from Discord or a chat channel still cancels the running job at once, but it goes to the model, which uses a turn to answer, and the older requests stay in the queue. A "stop" in an in-game whisper or mention cancels nothing at once; it reaches the model as chat. |
-| `MCMATE_STOP_QUEUE=0` | A verified "stop" or "leave the game" also drops that person's older requests that still wait in the queue. | The older requests stay in the queue and are handled after the stop. |
-| `MCMATE_STOP_QUEUE_CHAT=0` | That rule covers requests from chat channels (Telegram, the web panel) too. | Requests from chat channels stay in the queue; those from Discord and from game chat are still dropped. |
 | `MCMATE_EMERGENCY_QUIT=0` | A verified person's "leave the game" is handled without the model: the running job is cancelled and the supervisor shuts down. | The supervisor does not look for the phrase; the message reaches the model as an ordinary message. |
-| `MCMATE_GAME_COMMAND_TEXT_LEGACY=1` | For an in-game whisper or mention, the model-free "stop" and "leave the game" are looked for in the player's own words. | They are looked for in the labelled line the MCP server writes for the model. The label is part of that line, so such a "stop" or "leave the game" is not handled at once. |
-| `MCMATE_STOP_WORDS_LEGACY=1` | The bridge also takes "durdur", "vazgeç", "cancel", "abort", "please stop" and "stop it" as the model-free "stop". | The older word list without them; such a sentence goes to the model as a request. |
-| `MCMATE_BRIDGE_STOP_RAW_TEXT=1` | A sentence the bridge takes as "stop" is sent to the supervisor as the plain stop word, so both decide the same. | The sentence is sent as it was said; the supervisor, whose word and name lists are shorter, may not take it as "stop". |
-| `MCMATE_BRIDGE_STOP_AFTER_COMMANDS=1` | The bridge checks for "stop" before its own voice and text commands; a "stop" also closes a question that a command left open. | The older order: the commands are checked first. |
-| `MCMATE_BRIDGE_LEGACY_ORDER=1` | A friend's "stop" goes from the bridge to the supervisor at once, before the quick answer and without the acknowledgement sound. | The older order: the bridge has no fast path for "stop"; it tries the quick answer first and sends the sentence as an ordinary request. |
-| `MCMATE_BRIDGE_STOP_UNVERIFIED_OK=1` | Plugin mode: when the event hub answers that the sender of a "stop" is not verified, the bridge counts the stop as failed (the web panel shows an error). | Such a "stop" counts as done, although the hub stopped nothing. |
 | `MCMATE_PERMISSION_WINDOW_LEGACY=1` | `grant_permission` and giving items away are accepted only in the name of a verified person whose request is part of the running model turn and is at most 5 minutes old. A greeting, a "stop" and a "quit" do not count as such a request. | The older window: any message from a verified person with the `command` permission, a greeting or a "stop" included, allows such calls in that person's name for 5 minutes, in any turn. |
 | `MCAI_PERMISSION_WINDOW_LEGACY=1` | Plugin mode: the MCP server accepts `grant_permission` only when the named friend asked within the last 5 minutes, in a verified in-game whisper or chat line or in a verified voice, Discord or chat message. | The MCP server does not check for such a request; its limits on radius and duration still apply. |
 | `MCMATE_GAME_GRANT_WINDOW=1` | Only a request by Discord voice or text or by a chat channel opens the window for `grant_permission` and for giving items away. A verified friend's in-game whisper or mention does not. | A verified friend's in-game whisper or mention opens the window too. |

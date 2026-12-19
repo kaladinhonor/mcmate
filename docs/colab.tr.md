@@ -2,11 +2,13 @@
 
 # Google Colab (*deneysel*)
 
+> **Drive'daki anlık görüntüler şifresizdir.** Arşivlerde Microsoft giriş önbelleği ve abonelik girişleri (token'lar), model transkriptleri, hafıza ve notlar düz dosya olarak durur. Drive klasörünü açabilen herkes bunları okuyabilir ve botun hesaplarıyla giriş yapabilir. Klasörü gizli tut ([ayrıntı](#google-drive-üzerindeki-durum-klasörü)).
+
 Colab kipi mcmate'i bir Google Colab not defterinde (notebook) çalıştırır. Colab çalışma zamanı (runtime), diski çalışma zamanı bitince silinen bir Linux makinesidir. Bu yüzden mcmate çalışma zamanının yerel diskinde çalışır ve durumunu arşivler (*anlık görüntüler*, snapshot) hâlinde bir durum klasörüne, normalde Google Drive'ına kaydeder. Sonraki çalıştırma en yeni geçerli anlık görüntüyü geri yükler; bot ayarları, hafızası, notları, harcama defteri, Microsoft girişi ve kayıtlı oyuncu oturumuyla devam eder.
 
 Colab kipi kişisel kullanım ve mcmate'i denemek içindir; 7/24 barındırma değildir. Colab bir çalışma zamanını her an bitirebilir (bkz. [Colab sınırları](#colab-sınırları)); mcmate o zaman en çok son kayıttan bu yana olanları kaybeder. `mcmate colab run` açık kaynak düzenini, yani bu deponun bir klonunu ister.
 
-**Google Drive gerçek bir Colab çalışma zamanında denenmedi.** Drive üzerinden giden yol gerçek Colab'da uçtan uca çalıştırılmadı. Denenenler: kaydet, durdur, yeni makine ve geri yükle mantığı (durum klasörü bir makineden ötekine elle taşındı) ve Linux'ta canlı bir oyun. Denenmeyenler: Drive'a gerçek yazma ve Drive'dan okuma, FUSE gecikmeleri ve insan sesini alma.
+**Google Drive gerçek bir Colab makinesinde denendi, ama yalnız kısmen.** 19 Aralık 2026'da gerçek bir Colab makinesinde v0.1.0'ın `colab-state.mjs` dosyası Drive'daki bir test klasörüne iki anlık görüntü yazdı (330 ve 286 ms) ve durumu boş bir klasöre geri yükledi (144 ms). Geri yüklenen 3 dosyanın üçü de, 3 MB'lık bir not dahil, SHA-256 ile aslıyla birebir aynıydı. `drive.flush_and_unmount()` 8,4 sn sürdü; dosyaların Drive'a ulaştığı Drive API'den de görüldü. Önceki denemeler: kaydet, durdur, yeni makine ve geri yükle mantığı (durum klasörü bir makineden ötekine elle taşındı) ve Linux'ta canlı bir oyun. Denenmeyenler: notebook'tan tam bir bot oturumu, uzun süreli FUSE davranışı ve insan sesini alma. Drive erişimi geçicidir ve tek bir makineye aittir: her yeni Colab makinesi onayı tek tıkla yeniden ister.
 
 ## Notebook nasıl açılır
 
@@ -14,7 +16,7 @@ Notebook [colab/mcmate.ipynb](../colab/mcmate.ipynb) dosyasıdır. Colab'da GitH
 
 1. `/content/node` içine sabitlenmiş bir Node.js LTS sürümü kurar; arşiv açılmadan önce nodejs.org'daki `SHASUMS256.txt` ile denetlenir;
 2. `REPO_URL` deposunu `REF` noktasında `/content/mcmate` içine klonlar; orada var olan bir klon olduğu gibi korunur (pull yapılmaz; temiz klon için klasörü sil);
-3. `STATE_DIR` `/content/drive/` altındaysa Google Drive'ı bağlar (bkz. [Google Drive üzerindeki durum klasörü](#google-drive-üzerindeki-durum-klasörü));
+3. `STATE_DIR` `/content/drive/` altındaysa Google Drive'ı bağlar (Colab erişim onayını her yeni makinede tek tıkla ister; bkz. [Google Drive üzerindeki durum klasörü](#google-drive-üzerindeki-durum-klasörü));
 4. anahtarları okur (bkz. [Anahtarlar](#anahtarlar));
 5. ilk çalıştırma için bir cevap dosyası yazar: `/content/mcmate-answers.json`, içinde anahtar yoktur;
 6. `node tools/cli.mjs colab run` komutunu ön planda `--state-dir`, `--save-min`, `--max-hours`, `--answers`, `--stdin-guard` ve `SERVER_OWNER_ALLOWS_BOT` işaretliyse `--real` ile çalıştırır;
@@ -173,7 +175,7 @@ Hücrenin durdurma düğmesine bir kez bas. Notebook `mcmate colab run` sürecin
 - **Microsoft girişi** ilk çalıştırmada ve önbellek her kaybolduğunda bir cihaz kodu girmeni ister.
 - **Colab'da ses yalnız kısmen denendi.** Bir Colab çalışma zamanındaki denemede bot Discord ses kanalına girdi ve yazı gönderdi; birinin konuşmasını duyması denenmedi.
 - **Discord** ayarlarda sunucu ve kanal kimliklerini ister (`channels.discord.guildId`, `channels.discord.voiceChannelId`, `channels.discord.textChannelId`); form bunları sormaz, bu yüzden yalnız `DISCORD_TOKEN` ile Discord kapalı kalır.
-- **Üretilmiş beceri yok.** Üretilmiş beceriler bir Linux kum havuzunda (`unshare -Urn`) çalışır; Colab çalışma zamanı buna root olarak bile izin vermez. Bot bileşik becerileri yine öğrenebilir.
-- **Google Drive denenmedi.** Baştaki nota bak: Drive'a gerçek yazma ve Drive'dan okuma, FUSE gecikmeleri ve insan sesi denenmedi.
+- **Üretilmiş beceri yok.** Üretilmiş beceriler bir Linux kum havuzunda (`unshare` ile yeni kullanıcı, ağ ve pid ad alanları) çalışır; Colab çalışma zamanı buna root olarak bile izin vermez. Bot bileşik becerileri yine öğrenebilir.
+- **Google Drive yalnız kısmen denendi.** Baştaki nota bak. Denenmeyenler: notebook'tan tam bir bot oturumu, uzun süreli FUSE davranışı ve insan sesi. Drive erişimi makine başına verilir: notebook Drive'ı yeni bir Colab makinesinde bağladığında onayı tek tıkla yeniden verirsin.
 - **Anlık görüntüler büyür.** `privacy.persistModelTranscripts` değeri `false` değilse her anlık görüntü oyuncunun bütün transkriptlerini içerir.
 - **Drive'da giriş verisi.** Anlık görüntüler token'ları düz dosyalarda tutar (bkz. [Google Drive üzerindeki durum klasörü](#google-drive-üzerindeki-durum-klasörü)).

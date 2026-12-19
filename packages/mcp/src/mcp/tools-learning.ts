@@ -60,7 +60,7 @@ export function registerLearningTools(ctx: McpContext) {
   })
 
   ctx.registerTool('learning_create_generated_skill', {
-    description: 'Create, sandbox-validate and promote one reusable generated Minecraft planning skill in a single safe operation. Source must evaluate to a pure sync/async JS function receiving {params, observation, world} and returning [{skillId, params, stopAfter?}]. It has no network access, no general filesystem access, tight time/memory limits, and every emitted child call must match an already registered Minecraft skill schema. Use this for genuinely reusable behavior patterns, not simple one-off actions.',
+    description: 'Create, sandbox-validate and promote one reusable generated Minecraft planning skill in a single safe operation. Source must evaluate to a pure sync/async JS function receiving {params, observation, world} and returning [{skillId, params, stopAfter?}]. Linux only (off on Windows/macOS): it runs in user/network/pid namespaces with no network and tight time/memory limits; file access rests on the Node permission model, which is not a security boundary. Every emitted child call must match an already registered Minecraft skill schema. Use this for genuinely reusable behavior patterns, not simple one-off actions.',
     inputSchema: z.object({
       id: z.string().regex(/^generated\.[a-z0-9_.-]+$/i).max(128),
       description: z.string().min(1).max(2000),

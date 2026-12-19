@@ -20,6 +20,8 @@ jobs:
         run: node tools/docs-i18n-check.mjs --root .
       - name: References (imports, scripts, workflows and document links point at files that exist)
         run: node tools/ref-gate.mjs --root .
+      - name: Code hygiene (no ts-ignore, TODO markers, eval, innerHTML in the sources)
+        run: node tools/hygiene-gate.mjs --root .
   test:
     needs: gates
     strategy:
@@ -38,9 +40,38 @@ jobs:
       - run: npm run vendor:stack   # builds the pinned protocol stack from source commits
       - run: npm ci --include=dev   # postinstall applies vendor patches after checking the original files
       - run: npm run build
+      - name: Lint (ESLint, JavaScript only; TypeScript is checked by the compiler)
+        if: ${{ matrix.os == 'ubuntu-latest' && matrix.node == 26 }}
+        run: npm run lint
+      - name: Allow unprivileged user namespaces (Linux sandbox tests of generated skills)
+        if: runner.os == 'Linux'
+        # Ubuntu 24.04 restricts them through AppArmor, which skips the sandbox integration tests. A failure here
+        # is logged and the job goes on: those tests then skip as before.
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || echo "::warning::could not lift the user namespace restriction; the Linux sandbox tests will be skipped"
       - run: npm test               # unit tests only; no network, no server, no model keys
+        if: ${{ !(matrix.os == 'ubuntu-latest' && matrix.node == 26) }}
         env:
           MCMATE_TEST_REQUIRE_BUILD: '1'   # a missing build fails the tool tests instead of skipping them
+      - name: Unit tests with coverage report (the same tests, run once; report only, no threshold)
+        if: ${{ matrix.os == 'ubuntu-latest' && matrix.node == 26 }}
+        run: |
+          set -o pipefail
+          mkdir -p .cache/coverage
+          npm run test:coverage 2>&1 | tee .cache/coverage/test.log
+        env:
+          MCMATE_TEST_REQUIRE_BUILD: '1'
+      - name: Coverage summary
+        if: ${{ !cancelled() && matrix.os == 'ubuntu-latest' && matrix.node == 26 }}
+        run: |
+          test -f .cache/coverage/test.log || exit 0
+          { echo '### Coverage (line / branch / function)'; echo; echo '```'; sed -n '/start of coverage report/,/end of coverage report/p' .cache/coverage/test.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Coverage artifact
+        if: ${{ !cancelled() && matrix.os == 'ubuntu-latest' && matrix.node == 26 }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage
+          path: .cache/coverage/
+          if-no-files-found: warn
       - name: CLI from the clone (npx mcmate --help)
         if: runner.os != 'Windows'
         run: |

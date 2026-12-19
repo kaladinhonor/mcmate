@@ -7,7 +7,8 @@ import { WorldModel } from './world-model.js'
 import { AgentMemory } from './memory.js'
 import { type ReflexDecision } from './reflexes.js'
 import { PolicyBody, defaultAgentPolicy } from './policy.js'
-import { generatedSkillsSupport } from './generated-sandbox.js'
+import { annotateGeneratedSkillsCapability, generatedSkillsSupport } from './generated-sandbox.js'
+import { capabilityStatus } from './capabilities.js'
 import { DEFAULT_MINECRAFT_VERSION, parseProtectedCenters, resolveAuthSettings, resolveMinecraftVersion, resolveServerProfile } from './server-profile.js'
 import { installConsoleMasking } from './secrets.js'
 import { type PatchStatus } from './patch-integrity.js'
@@ -414,6 +415,7 @@ export async function runMcpServer(options: McpServerRunOptions = {}): Promise<{
   }
 
   const generatedSupport = generatedSkillsSupport()
+  annotateGeneratedSkillsCapability(capabilityStatus, generatedSupport)
   if (!generatedSupport.supported) {
     for (const name of ['learning_propose_generated', 'learning_validate_generated', 'learning_promote_generated', 'learning_create_generated_skill']) registeredTools.get(name)?.disable()
     console.error(`[mcp] ${generatedSupport.reason}`)

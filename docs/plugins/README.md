@@ -190,14 +190,15 @@ The generated plugin manifests set `MCMATE_HARNESS`, so `plugin_status` shows `r
 - Play hours: outside the configured hours, and also when the `playHours` setting cannot be read, action tools are refused with `PLUGIN_PLAY_HOURS` (a `[plugin] ERROR` line is printed at start for a broken value).
 - GUI lock: on the strict server profile, the container and inventory-window skills of `run_skill` (open a block, click, transfer or take a slot) run only within 5 minutes after a message from a verified friend; otherwise `PLUGIN_GUI_LOCKED`. Closing a window is always allowed. `MCMATE_GUI_LOCK=0` turns the lock off, `1` turns it on for every profile. Plugin mode has no per-role permission for it: any verified friend counts.
 - Coordinates are not written to game chat unless `privacy.coordinates.gameChat` is `true`.
+- With `privacy.coordinates.discord` set to `false`, the voice bridge removes coordinates from Discord messages and spoken replies.
 - When a limit is reached, action tools are refused with a clear code (`PLUGIN_STOPPED`, `PLUGIN_TOOL_BUDGET`, `PLUGIN_ACTION_BUDGET`, `PLUGIN_SESSION_LIMIT`). Read-only tools, memory and `cancel_action` keep working. `plugin_status` shows the state of these gates under `guard`.
 - At the session time limit, or after a safe quit, the stop is permanent until the server restarts.
+- Generated skills: the `learning_create_generated_skill` tool (and, in the full tool profile, `learning_propose_generated`, `learning_validate_generated` and `learning_promote_generated`) works only on Linux where the sandbox check passes; on Windows, macOS and elsewhere it answers `GENERATED_SKILLS_UNSUPPORTED`. The harness model decides when to call it. The sandbox is not a hard security boundary: see [Generated skills sandbox](../setup.md#generated-skills-sandbox).
 
 ## What plugin mode does not have
 
 - Spoken replies only through the bridge (`say_to_friends`), when a channel runs.
 - No money budget for the player model and no context compaction: the harness's own limits and billing apply, and mcmate cannot see that cost. `budgets.dailyUsd` and `budgets.monthlyUsd` limit only the advisor, which also has its own hourly budget.
-- No coordinate mask for Discord messages (`privacy.coordinates.discord` is not applied in any mode yet).
 - Event push only through Claude Code Channels (research preview, development flag, interactive sessions) or the OpenCode, Command Code and DeepSeek Harness plugins. Other harnesses poll with `wait_for_events`.
 - No real servers.
 - No npm package in 0.1.0: plugins run the clone they were built from (`--launcher local`, the default).

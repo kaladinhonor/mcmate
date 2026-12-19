@@ -4,7 +4,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { BOT_DIR, botDosyasi } from './config.js'
-import type { BotEvent, Priority } from './event-queue.js'
+import { EVENT_LABELS, eventLabels, type BotEvent, type Priority } from './event-queue.js'
 import type { Channel } from './bot-tools.js'
 
 /** Modele iletim: öncelik, 'baglam' (model turu açmadan bağlama ekle) ya da null (iletme). */
@@ -56,6 +56,30 @@ export const VARSAYILAN_TABLO: BildirimTablosu = {
     // Görev 7 (M1 devri): MCP setback fırtınası (MCAI_SETBACK_OLAY=1, mcpEnv verir); yalnız bağlam, model turu açmaz.
     setback_storm: { bildirim: null, model: 'baglam' },
   },
+}
+
+/**
+ * G31 M3: the table keys and the shipped templates (bot/notifications.json) are Turkish. With language 'en' the
+ * model-free notice uses the English text below; only a template that is exactly one of the shipped Turkish ones is
+ * replaced, so an owner's own wording is never rewritten. 'tr' (the owner's setting) shows the template as written.
+ */
+export const SABLON_EN: Readonly<Record<string, string>> = Object.freeze({
+  'Öldüm: {text}': 'I died: {text}',
+  'Dikkat, {user} bana saldırıyor!': 'Watch out, {user} is attacking me!',
+  'Canım azaldı: {text}': 'Health is low: {text}',
+  'Yakında yabancı: {text}': 'Stranger nearby: {text}',
+  'Oyundan atıldım: {text}': 'I was kicked: {text}',
+  'Oyun bağlantım koptu: {text}': 'My game connection dropped: {text}',
+  '[oyun fısıltı] {user}: {text}': '[game whisper] {user}: {text}',
+  '[oyun sohbeti] {user}: {text}': '[game chat] {user}: {text}',
+  'İzin kaydedildi ({user} adına): {text}': 'Permission recorded (for {user}): {text}',
+})
+
+export type BildirimDili = 'en' | 'tr'
+
+/** Default language: the install `language` setting, which index.ts hands to setEventLabelLanguage at start. */
+export function varsayilanDil(): BildirimDili {
+  return eventLabels() === EVENT_LABELS.tr ? 'tr' : 'en'
 }
 
 const KANALLAR: Channel[] = ['voice', 'text', 'both']
@@ -178,6 +202,7 @@ export class BildirimYonlendirici {
     public tablo: BildirimTablosu,
     public arkadaslar: Set<string>,
     private readonly now: () => number = Date.now,
+    private readonly dil: () => BildirimDili = varsayilanDil,
   ) {}
 
   kural(kind: string): TurKurali {
@@ -208,7 +233,10 @@ export class BildirimYonlendirici {
     this.son.set(anahtar, t)
     if (this.son.size > 500) for (const [a, z] of this.son) if (t - z > 10 * 60_000) this.son.delete(a)
     const out: YonlendirmeSonucu = { karar: 'yonlendir' }
-    if (k.bildirim) out.say = { text: sablonDoldur(k.bildirim.sablon, e), channel: k.bildirim.kanal }
+    if (k.bildirim) {
+      const sablon = this.dil() === 'en' ? (SABLON_EN[k.bildirim.sablon] ?? k.bildirim.sablon) : k.bildirim.sablon
+      out.say = { text: sablonDoldur(sablon, e), channel: k.bildirim.kanal }
+    }
     if (k.model) {
       const baglam = k.model === 'baglam'
       // Uçtan uca testte bot, süpervizörün zaten bildirdiği olayı (ör. arkadaş vuruşu) tekrar say ile söyledi.

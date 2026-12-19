@@ -4,6 +4,8 @@
 
 **An AI companion that joins your Minecraft: Java Edition server as its own player, talks with you and plays alongside you, inside the limits you set.**
 
+**Who it is for.** mcmate is for people who run their own Minecraft: Java server and are comfortable with a terminal and Node.js. It is not a one-click app yet. You need Node.js 24+ (24.17+ for Discord voice), a Minecraft: Java Edition **26.3** server (only 26.3; other versions are not supported), a separate Minecraft: Java account for the bot, and either an API key or a coding harness. The local voice models are Turkish first (speech-to-text, wake word and the local text-to-speech voices); use cloud voice for other languages.
+
 [![CI](https://github.com/kaladinhonor/mcmate/actions/workflows/ci.yml/badge.svg)](https://github.com/kaladinhonor/mcmate/actions/workflows/ci.yml)
 [![GitHub release](https://img.shields.io/github/v/release/kaladinhonor/mcmate)](https://github.com/kaladinhonor/mcmate/releases)
 [![npm](https://img.shields.io/npm/v/mcmate)](https://www.npmjs.com/package/mcmate)
@@ -15,13 +17,13 @@
 - **Bring any model.** A *player* model acts in the game and an *advisor* model plans bigger jobs. Anthropic is the default; OpenAI, Gemini, OpenRouter, Ollama and any OpenAI-compatible endpoint work through a local translation gateway (*experimental*).
 - **No API key needed.** Let your installed OpenCode (including its free models) or Codex CLI be the player (*experimental*), or install mcmate as a plugin in your coding harness.
 - **Talk to it anywhere.** In-game chat, Discord text and voice, Telegram and a local web panel. Speech-to-text and text-to-speech run locally or in the cloud.
-- **Safe by default.** Owner, friend and guest roles, safe zones, play hours, an hourly budget, optional daily and monthly budgets, and a "stop" that needs no model.
+- **Safe by default.** Owner, friend and guest roles, safe zones, play hours, an hourly budget, optional daily and monthly budgets, and a "stop" that needs no model. A model with no known price counts as 0 in the money budgets and the log says so; in plugin mode the harness's own model spend is not part of mcmate's budget.
 - **Remembers.** Notes and memory shared between the standalone supervisor and plugin mode.
-- **Runs where you do.** Windows, Linux and macOS, as a service, in Docker or in a Google Colab notebook (both *experimental*). The tests run on all three systems; live play has been tried on Windows and Linux, not yet on macOS. English and Turkish interface.
+- **Runs where you do.** Windows, Linux and macOS, as a service, in Docker or in a Google Colab notebook (both *experimental*). The tests run on all three systems; live play has been tried on Windows and Linux, not yet on macOS. The tests run against fakes, not a live Minecraft server; the live runs we have are in [docs/measurements.md](docs/measurements.md). English and Turkish interface.
 
 ## Quick start
 
-Requirements: Node.js 24+ (24.17+ for Discord voice), a Minecraft: Java Edition 26.3 server you are allowed to use, and a model: an API key, a local Ollama, or an installed OpenCode / Codex CLI. Windows, Linux and macOS. Git is needed only to [install from source](#install-from-source-for-developers).
+Requirements: Node.js 24+ (24.17+ for Discord voice), a Minecraft: Java Edition 26.3 server you are allowed to use (26.3 only), a separate Minecraft: Java account for the bot (never your main account), and a model: an API key, a local Ollama, or an installed coding harness (OpenCode / Codex CLI). Windows, Linux and macOS. Git is needed only to [install from source](#install-from-source-for-developers).
 
 ```sh
 npx mcmate setup      # language, model per role, server, bot name, owner and friends
@@ -62,7 +64,7 @@ npx mcmate start
 | What mcmate adds | Event queue, Discord / voice / Telegram, memory, advisor, budgets, "stop" | MCP tools, skills (persona, rules, how to play), memory, event queue, tool limits, "stop" |
 | Best for | Unattended play, voice replies, real servers | Playing with the harness you already use, on your own local server |
 
-Plugin mode applies safe zones, the hourly tool-call limit and play hours (the MCP action gate). The daily and monthly money budgets (`budgets.dailyUsd`, `budgets.monthlyUsd`) limit only what mcmate itself spends there, which is the advisor (`ask_advisor`): the harness pays for the player model and mcmate cannot see that cost. The Discord coordinate mask (`privacy.coordinates.discord`) is **not applied in any mode** yet. <!-- claim: setting=privacy.coordinates.discord standalone=unapplied plugin=unapplied --> Details and environment variables: [docs/setup.md](docs/setup.md#environment-variables-and-plugin-mode-limits); the switches that restore a default this release changed: [docs/flags.md](docs/flags.md).
+Plugin mode applies safe zones, the hourly tool-call limit and play hours (the MCP action gate). The daily and monthly money budgets (`budgets.dailyUsd`, `budgets.monthlyUsd`) limit only what mcmate itself spends there, which is the advisor (`ask_advisor`): the harness pays for the player model and mcmate cannot see that cost. The Discord coordinate mask (`privacy.coordinates.discord` set to `false`) works in both modes: the voice bridge removes coordinates from every Discord message and spoken reply. <!-- claim: setting=privacy.coordinates.discord standalone=applied plugin=applied --> Details and environment variables: [docs/setup.md](docs/setup.md#environment-variables-and-plugin-mode-limits); the switches that restore a default this release changed: [docs/flags.md](docs/flags.md).
 
 **Harnesses.** A *wake class* says how game and chat events reach the model: class 1, the plugin pushes them into the session itself; class 2, mcmate drives the harness from outside through one ACP client; class 3, the model polls with `wait_for_events`.
 
@@ -73,11 +75,11 @@ Plugin mode applies safe zones, the hourly tool-call limit and play hours (the M
 | Codex CLI | yes | 3 (class 2 is planned) | `codex-app-server` (*experimental*, tested against a simulated server) |
 | Antigravity, Gemini CLI, Cursor | yes | 3 (class 2 is planned) | — |
 | Any other MCP client (VS Code, Zed, Warp, …) | MCP config | 3 | — |
-| DeepSeek Harness (recommended for DeepSeek models; written and tested with `@deepseek-ai/dsh` `0.3.0-rc.4`, accepted range `>=0.3.0-rc.4 <0.4.0`; needs `pnpm`) | yes | 1 | — |
-| Command Code (supported alternative for DeepSeek models; no interrupt) | yes | 1 | — |
+| DeepSeek Harness (recommended for DeepSeek models; written and tested with `@deepseek-ai/dsh` `0.3.0-rc.4`, accepted range `>=0.3.0-rc.4 <0.4.0`; needs `pnpm`; *experimental*, DSH is a developer preview) | yes | 1 | — |
+| Command Code (supported alternative for DeepSeek models; no interrupt; *experimental*, Command Code calls its mod API experimental) | yes | 1 | — |
 | Amp, Copilot CLI, Pi, Crush | planned | 1 (planned) | — |
 
-**Providers.** Anthropic (default), OpenAI, Google Gemini, OpenRouter, Ollama, any OpenAI-compatible endpoint, and opt-in subscription logins (ChatGPT, Claude, GitHub Copilot). Non-Anthropic players are *experimental*. See [docs/providers.md](docs/providers.md).
+**Providers.** Anthropic (default), OpenAI, Google Gemini, OpenRouter, Ollama, any OpenAI-compatible endpoint, and opt-in subscription logins (ChatGPT, Claude, GitHub Copilot). A subscription login may violate the provider's terms of service, and the risk is yours ([details](docs/providers.md#subscription-logins-opt-in)). Non-Anthropic players are *experimental*. See [docs/providers.md](docs/providers.md).
 
 ## How it works
 
@@ -97,8 +99,9 @@ flowchart LR
 ## Docs
 
 - [Setup](docs/setup.md): install, wizard, where data is stored, update, uninstall, voice prerequisites, security, service, Docker, roles
-- [Google Colab](docs/colab.md): run the bot in a Colab notebook with its state saved to Google Drive (*experimental*)
+- [Google Colab](docs/colab.md): run the bot in a Colab notebook with its state saved to Google Drive (*experimental*; the snapshots on Drive are not encrypted and hold sign-in tokens)
 - [Minecraft knowledge library](docs/knowledge.md): game data and minecraft.wiki pages kept on your computer, so the bot looks facts up locally instead of guessing
+- [Measurements](docs/measurements.md): what we measured (cost, time, memory, voice latency), where and how, and what we did not measure
 - [Environment switches](docs/flags.md): the switches that restore a default this release changed, and the older ones that affect safety
 - [Providers and models](docs/providers.md): API keys, local models, subscription logins, harness as player
 - [Harness plugins](docs/plugins/README.md): Claude Code, Codex, OpenCode, Antigravity, Gemini CLI, Cursor

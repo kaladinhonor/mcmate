@@ -43,8 +43,46 @@ export const KEY_HEADER = 'x-mcai-olay'
 /** Görev 25: marks a poll from a waker that delivers events as prompts (value: the harness id). */
 export const WAKER_HEADER = 'x-mcmate-waker'
 const ROLES = new Set(['owner', 'friend', 'guest'])
-// Same words as the MCP's isStopRequest (minecraft-agent-mcp/src/plugin-mode.ts; tools/test/g20-w11.test.mjs checks).
-const STOP_WORDS = /(?:^|[^\p{L}\p{N}_])(stop|halt|freeze|stop playing|dur|durdur|duur|bırak|birak|kes)(?=$|[^\p{L}\p{N}_])/iu
+// Görev 31 M1: the voice bridge's model-free stop rule (reference: ses/src/stop.js), a twin copy (this file has no
+// dependency). The same rule is in the MCP (minecraft-agent-mcp/src/plugin-mode.ts isStopRequest) and the supervisor
+// (supervisor/src/status.ts durIstegiMi): the word lists must be the same text and all four decide
+// ses/test/stop-corpus.json the same way (tools/test/g31-dur-stop-rule.test.mjs). Before, any short message holding
+// "kes", "bırak" or "dur" was a stop here ("ağacı kes"), and "iptal" / "yeter" were missed.
+function durKatla(metin) {
+  return String(metin ?? '')
+    .toLocaleLowerCase('tr-TR')
+    .replace(/[ıİ]/g, 'i').replace(/ş/g, 's').replace(/ç/g, 'c').replace(/ğ/g, 'g').replace(/ö/g, 'o').replace(/ü/g, 'u')
+    .replace(/[^a-z0-9\s]+/g, ' ')
+    .split(/\s+/)
+    .filter(Boolean)
+}
+const DUR_BOT = /^bot(?:um|a|cum|cugum|cigim)?$/
+const AD_EKI = /^(?:im|cim|cigim|e|a|i|in|um|ya|ye|yi)$/
+const DUR_DOLGU = ['hey', 'ey', 'ya', 'yahu', 'abi', 'kanka', 'lan', 'be', 'tamam', 'lutfen', 'hemen', 'artik', 'simdi', 'hadi', 'oglum', 'dostum']
+const DUR_DOLGU_EK = ['please', 'it', 'playing']
+const DUR_SOZ = /^(?:dur+|dursana|durun|durunuz|durdur|durdurun|stop|halt|freeze|iptal|birak|yeter|kes|vazgec|cancel|abort)$/
+const DOLGU = new Set([...DUR_DOLGU, ...DUR_DOLGU_EK])
+
+/** Short explicit stop: wake names (`names`, with suffixes), "bot"/"botum" and filler aside, only stop words remain. */
+export function isStopText(text, names = []) {
+  const tok = durKatla(text)
+  if (!tok.length || tok.length > 7) return false
+  const kaliplar = names.map((a) => durKatla(a)).filter((p) => p.join('').length >= 3).sort((x, y) => y.length - x.length)
+  const kalan = []
+  for (let i = 0; i < tok.length; i++) {
+    const t = tok[i]
+    let n = 0
+    for (const k of kaliplar) {
+      if (k.length > 1) { if (k.every((p, j) => tok[i + j] === p)) { n = k.length; break } continue }
+      if (t === k[0] || (t.startsWith(k[0]) && AD_EKI.test(t.slice(k[0].length)))) { n = 1; break }
+    }
+    if (n) { i += n - 1; continue }
+    if (DUR_BOT.test(t) || DOLGU.has(t)) continue
+    if (t === 'et' && kalan[kalan.length - 1] === 'iptal') continue
+    kalan.push(t)
+  }
+  return kalan.length > 0 && kalan.length <= 3 && kalan.every((t) => DUR_SOZ.test(t))
+}
 
 export function roleOf(e) {
   if (ROLES.has(e?.role)) return e.role
@@ -53,11 +91,13 @@ export function roleOf(e) {
 
 export const fromMcp = (e) => e?.source === 'game' || e?.source === 'system'
 
-/** A verified owner's/friend's short "stop" (voice/Discord/chat), or the MCP's own "stopped" notice (game chat stop). */
-export function isStop(e) {
+/**
+ * A verified owner's/friend's short "stop" (voice/Discord/chat), or the MCP's own "stopped" notice (game chat stop).
+ * `names`: wake names to skip (optional; the voice bridge already sends a recognised stop as the plain word "dur").
+ */
+export function isStop(e, names = []) {
   if (fromMcp(e)) return e.source === 'system' && e.kind === 'stopped'
-  const text = String(e?.text ?? '').trim()
-  return roleOf(e) !== 'guest' && text.length > 0 && text.length <= 80 && STOP_WORDS.test(text)
+  return roleOf(e) !== 'guest' && isStopText(e?.text, names)
 }
 
 /** "stop" | "now" | "later" | "next" */

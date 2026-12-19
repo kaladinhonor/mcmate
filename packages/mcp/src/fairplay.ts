@@ -73,10 +73,26 @@ export function fairEventView<T extends { position?: Vec3; payload?: Record<stri
  * ondalik mesafe tamsayiya iner ve threatId atilir. Girdi degismez.
  */
 export function fairReflexView<T extends { reason?: string; threatId?: number }>(decision: T, status: Pick<QuickStatus, 'nearby'>, env: NodeJS.ProcessEnv = process.env): T {
-  if (!fairplayEnabled(env) || decision?.threatId == null) return decision
-  if (status.nearby?.visibleHostiles?.some((entity) => entity.id === decision.threatId)) return decision
+  if (!fairplayEnabled(env) || !decision) return decision
+  const visible = status.nearby?.visibleHostiles ?? []
+  if (decision.threatId == null) return fairReasonByName(decision, visible)
+  if (visible.some((entity) => entity.id === decision.threatId)) return decision
   const { threatId: _threatId, ...rest } = decision
   return { ...rest, ...(typeof decision.reason === 'string' ? { reason: decision.reason.replace(/(\d+)\.\d+m\b/g, (_m, whole) => `~${whole}m`) } : {}) } as T
+}
+
+/**
+ * Görev 31 (7d): decisions that name a threat without an id ("Low health (6) with creeper at 3.4m", "Drowned at 2.1m
+ * while in water") come from visible AND tracked (hidden) hostiles. Each "<mob> at <d.d>m" whose mob is not visible
+ * at that distance is rounded the same way; a visible one stays exact.
+ */
+function fairReasonByName<T extends { reason?: string }>(decision: T, visible: ReadonlyArray<{ name: string; distance: number }>): T {
+  if (typeof decision.reason !== 'string') return decision
+  const reason = decision.reason.replace(/\b([A-Za-z_]+) at (\d+)\.(\d+)m\b/g, (all, name: string, whole: string, frac: string) => {
+    const at = Number(`${whole}.${frac}`)
+    return visible.some((entity) => entity.name === name.toLowerCase() && Math.abs(entity.distance - at) <= 0.051) ? all : `${name} at ~${whole}m`
+  })
+  return reason === decision.reason ? decision : { ...decision, reason }
 }
 
 /**

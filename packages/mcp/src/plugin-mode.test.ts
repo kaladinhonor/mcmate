@@ -89,8 +89,10 @@ test('guard: read-only tools pass while stopped; budgets, session limit and resu
 })
 
 test('stop/resume phrases (English and Turkish), short messages only', () => {
-  for (const s of ['stop', 'Bot stop!', 'dur', 'McmateBot, durdur', 'stop playing']) assert.equal(isStopRequest(s), true, s)
-  for (const s of ['', 'stopwatch time', 'hello', 'x'.repeat(100) + ' stop']) assert.equal(isStopRequest(s), false, s)
+  // Görev 31 M1: the voice bridge's rule; the bot's name is passed as a wake name (plugin-wiring.ts passes MCMATE_BOT_NAME).
+  for (const s of ['stop', 'Bot stop!', 'dur', 'stop playing']) assert.equal(isStopRequest(s), true, s)
+  assert.equal(isStopRequest('McmateBot, durdur', ['McmateBot']), true)
+  for (const s of ['', 'stopwatch time', 'hello', 'x'.repeat(100) + ' stop', 'ağacı kes']) assert.equal(isStopRequest(s), false, s)
   for (const s of ['continue', 'devam et', 'ok carry on']) assert.equal(isResumeRequest(s), true, s)
   assert.equal(isResumeRequest("don't continue, stop"), false)
 })

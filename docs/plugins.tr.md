@@ -16,7 +16,7 @@ Eklenti, bir **manifest** ve bir **üretici** (`create(config)`) dışa aktaran 
 | `tts` | Yazıdan konuşmaya motoru | `synthesize({ text, language })` |
 | `skills` | Oyun içi beceri paketi | `skills: [{ name, description, inputSchema, run }]` |
 
-Eklentiler senin yetkilerinle yerel kod çalıştırır; yalnız güvendiğin eklentileri kur. Oyun içi sınırları (izinler, güvenli bölgeler, bütçeler, "dur") beceri kodunun dışında, çekirdek uygular; 0.1.0 dış beceri paketi yüklemediği için bu yalnız yerleşik becerilerle sınandı. Harness eklenti modunda güvenli bölgeleri, oyun saatlerini ve araç çağrısı sınırını MCP sunucusu uygular; günlük ve aylık para bütçeleri orada yalnız danışmanı sınırlar, Discord koordinat maskesi (`privacy.coordinates.discord`) ise henüz hiçbir modda uygulanmıyor (bkz. [kurulum](setup.tr.md#ortam-değişkenleri-ve-eklenti-modu-sınırları)). <!-- claim: setting=privacy.coordinates.discord standalone=unapplied plugin=unapplied -->
+Eklentiler senin yetkilerinle yerel kod çalıştırır; yalnız güvendiğin eklentileri kur. Oyun içi sınırları (izinler, güvenli bölgeler, bütçeler, "dur") beceri kodunun dışında, çekirdek uygular; 0.1.0 dış beceri paketi yüklemediği için bu yalnız yerleşik becerilerle sınandı. Harness eklenti modunda güvenli bölgeleri, oyun saatlerini ve araç çağrısı sınırını MCP sunucusu uygular; günlük ve aylık para bütçeleri orada yalnız danışmanı sınırlar, Discord koordinat maskesi (`privacy.coordinates.discord`) ise iki modda da ses köprüsünde uygulanır (bkz. [kurulum](setup.tr.md#ortam-değişkenleri-ve-eklenti-modu-sınırları)). <!-- claim: setting=privacy.coordinates.discord standalone=applied plugin=applied -->
 
 ## Manifest
 

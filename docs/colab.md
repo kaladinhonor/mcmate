@@ -2,11 +2,13 @@
 
 # Google Colab (*experimental*)
 
+> **Snapshots on Drive are not encrypted.** The archives hold the Microsoft sign-in cache and subscription logins (tokens), the model transcripts, the memory and the notes as plain files. Anyone who can open the Drive folder can read them and sign in with the bot's accounts. Keep the folder private ([details](#state-folder-on-google-drive)).
+
 Colab mode runs mcmate in a Google Colab notebook. A Colab runtime is a Linux machine whose disk is deleted when the runtime ends, so mcmate works on the runtime's local disk and saves its state as archives (*snapshots*) to a state folder, normally on your Google Drive. The next run restores the newest valid snapshot and the bot carries on with its settings, memory, notes, spend ledger, Microsoft sign-in and saved player session.
 
 Colab mode is for personal use and for trying mcmate out; it is not a 24/7 host. Colab can end a runtime at any time (see [Colab limits](#colab-limits)); mcmate then loses at most what happened since the last save. `mcmate colab run` needs the open-source layout, that is, a clone of this repository.
 
-**Google Drive is not tested on a real Colab runtime.** The path through Drive has not been run end to end on real Colab. What was tested: the logic of save, stop, new machine and restore (the state folder was moved by hand from one machine to the other) and a live game on Linux. What was not tested: real writes to and reads from Drive, FUSE delays and receiving human speech.
+**Google Drive was tried on a real Colab machine, but only in part.** On 19 December 2026, on a real Colab machine, the `colab-state.mjs` of v0.1.0 wrote two snapshots to a test folder on Drive (330 ms and 286 ms) and restored the state into an empty folder (144 ms). All 3 restored files, a 3 MB note among them, matched the originals byte for byte by SHA-256. `drive.flush_and_unmount()` took 8.4 s, and the Drive API also showed that the files had reached Drive. Earlier tests: the logic of save, stop, new machine and restore (the state folder was moved by hand from one machine to the other) and a live game on Linux. What was not tested: a full bot session from the notebook, long-running FUSE behaviour and receiving human speech. Drive access is temporary and belongs to one machine: every new Colab machine asks you to approve it again, with one click.
 
 ## Open the notebook
 
@@ -14,7 +16,7 @@ The notebook is [colab/mcmate.ipynb](../colab/mcmate.ipynb). In Colab, open it f
 
 1. installs a pinned Node.js LTS release in `/content/node`; the archive is checked against `SHASUMS256.txt` from nodejs.org before it is unpacked;
 2. clones `REPO_URL` at `REF` into `/content/mcmate`; an existing checkout there is kept as it is (no pull; delete the folder for a fresh clone);
-3. mounts Google Drive when `STATE_DIR` is under `/content/drive/` (see [State folder on Google Drive](#state-folder-on-google-drive));
+3. mounts Google Drive when `STATE_DIR` is under `/content/drive/` (Colab asks you to approve the access, with one click, on every new machine; see [State folder on Google Drive](#state-folder-on-google-drive));
 4. reads the keys (see [Keys](#keys));
 5. writes an answers file for the first run, `/content/mcmate-answers.json`, which holds no keys;
 6. runs `node tools/cli.mjs colab run` in the foreground with `--state-dir`, `--save-min`, `--max-hours`, `--answers`, `--stdin-guard` and, when `SERVER_OWNER_ALLOWS_BOT` is ticked, `--real`;
@@ -173,7 +175,7 @@ From the [Colab FAQ](https://research.google.com/colaboratory/faq.html):
 - **Microsoft login** needs you to enter a device code on the first run, and again whenever the cache is gone.
 - **Voice on Colab is only partly tested.** In a test on a Colab runtime the bot joined a Discord voice channel and posted text; hearing someone speak was not tested.
 - **Discord** needs the server and channel IDs in the settings (`channels.discord.guildId`, `channels.discord.voiceChannelId`, `channels.discord.textChannelId`); the form does not ask for them, so with `DISCORD_TOKEN` alone Discord stays off.
-- **No generated skills.** Generated skills run in a Linux sandbox (`unshare -Urn`), which a Colab runtime does not permit, not even as root. The bot can still learn composite skills.
-- **Google Drive is untested.** See the note at the top: real Drive writes and reads, FUSE delays and human speech were not tested.
+- **No generated skills.** Generated skills run in a Linux sandbox (`unshare` with new user, network and pid namespaces), which a Colab runtime does not permit, not even as root. The bot can still learn composite skills.
+- **Google Drive is only partly tested.** See the note at the top. Not tried: a full bot session from the notebook, long-running FUSE behaviour and human speech. Drive access is granted per machine: when the notebook mounts Drive on a new Colab machine, you approve it again with one click.
 - **Snapshots grow.** Every snapshot holds all of the player's transcripts unless `privacy.persistModelTranscripts` is `false`.
 - **Sign-in data on Drive.** The snapshots hold tokens in plain files (see [State folder on Google Drive](#state-folder-on-google-drive)).

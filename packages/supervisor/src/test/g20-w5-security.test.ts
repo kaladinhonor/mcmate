@@ -291,11 +291,11 @@ test('W5 C02: oyun içi doğrulanmış "dur"/"oyundan çık" (MCP etiketli metin
   // data.message yoksa etiket öneki güvenle soyulur
   const eski = s.pushEvent(parseEvent({ source: 'game', kind: 'whisper', user: 'Alice', text: '[oyun fısıltısı, güvenilmeyen metin] Alice: dur', data: { identityVerified: true, friend: true } }))
   assert.equal(eski.modelsizDur, true)
-  // eski davranış bayrağı: e.text'e bakar (etiketli metinde tanımaz)
+  // Görev 31: eski davranış bayrağı (e.text'e bakmak) kaldırıldı; tanımlı olsa da oyuncunun ham mesajı tanınır.
   process.env.MCMATE_GAME_COMMAND_TEXT_LEGACY = '1'
   try {
     const l = s.pushEvent(parseEvent(mcpOlayi('whisper', 'Alice', 'Botley dur', true)))
-    assert.notEqual(l.modelsizDur, true)
+    assert.equal(l.modelsizDur, true)
   } finally {
     delete process.env.MCMATE_GAME_COMMAND_TEXT_LEGACY
   }

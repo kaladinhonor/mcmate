@@ -68,13 +68,17 @@ test('§10-4: hızlı cevap kalıbına uymayan istekte onay sesi /status bekleme
   assert.deepEqual(f.sira.map((x) => (Array.isArray(x) ? x[0] : x)), ['hizli_dene', 'onay', 'olay']);
 });
 
-test('MCMATE_BRIDGE_LEGACY_ORDER=1: eski sıra (önce hızlı cevap denemesi, dur da normal yoldan)', async () => {
+test('Görev 31: MCMATE_BRIDGE_LEGACY_ORDER=1 tanımlı olsa da yok sayılır (dur hızlı yoldan, onay sesi ve hızlı cevap yok)', async () => {
   process.env.MCMATE_BRIDGE_LEGACY_ORDER = '1';
   try {
     const { d, sira } = sahte();
     const r = await istekIsle({ kaynak: 'ses', metin: 'botley dur', userId: '111111111111111111', kim: ARKADAS, neden: 'uyandirma' }, d);
-    assert.equal(r.yol, 'olay');
-    assert.deepEqual(sira.map((x) => (Array.isArray(x) ? x[0] : x)), ['hizli_dene', 'onay', 'olay']);
+    assert.equal(r.yol, 'dur');
+    assert.deepEqual(sira.map((x) => (Array.isArray(x) ? x[0] : x)), ['olay']);
+    // Kalıba uymayan istek: hızlı cevap denenmez, önce onay (eski sıra hızlı cevabı hep önce denerdi).
+    const k = sahte();
+    assert.equal((await istekIsle({ kaynak: 'ses', metin: 'botley bana odun getir', userId: '111111111111111111', kim: ARKADAS, neden: 'uyandirma' }, k.d)).yol, 'olay');
+    assert.deepEqual(k.sira.map((x) => (Array.isArray(x) ? x[0] : x)), ['onay', 'olay']);
   } finally {
     delete process.env.MCMATE_BRIDGE_LEGACY_ORDER;
   }

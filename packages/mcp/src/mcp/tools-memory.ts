@@ -9,6 +9,7 @@ import { pluginGrantDenial } from '../plugin-mode.js'
 import { applyGrantLimits, grantLimitsFromEnv } from '../block-protection.js'
 import { jsonResult } from './util.js'
 import { fairEventView } from '../fairplay.js'
+import { stopJobAndSkills } from './lifecycle.js'
 import type { McpContext } from './context.js'
 
 export function registerMemoryTools(ctx: McpContext) {
@@ -163,7 +164,8 @@ export function registerMemoryTools(ctx: McpContext) {
     description: 'Immediately stop pathfinding/combat action currently controlled by the body.',
     inputSchema: z.object({ reason: z.string().optional() })
   }, async ({ reason }) => {
-    await ctx.stopBackgroundJob(reason ?? 'cancel_action')
+    // Görev 31 M2: the background job and every foreground skill's AbortController, then the current primitive.
+    await stopJobAndSkills(ctx, reason ?? 'cancel_action')
     await ctx.body.cancelCurrentAction(reason)
     return jsonResult({ ok: true }, ctx.mirrorMode)
   })

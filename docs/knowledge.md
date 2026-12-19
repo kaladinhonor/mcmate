@@ -107,7 +107,7 @@ Stores one verified game fact that the bot found on the web, so the next lookup 
 - A minecraft.wiki page address (`https://minecraft.wiki/w/...`) stores that whole page in `wiki/`, with its revision and license, like a page fetched on demand.
 - Any other address keeps only the summary (cut to at most 1200 characters) and the link, as a note in `notes/`. The license is the one given, else `unknown (summary and link only)`.
 
-`minecraft_library_add` refuses notes that name a known player (owner, friends, the bot, players online) or contain coordinates; the stored source link keeps no query string or fragment. Three numbers count as a position when a position word (at, coords), a bracket or a player-name-shaped word comes before them, or when they do not count up; numbers with thousands separators (29,999,984) and lists of four or more numbers are game facts.
+`minecraft_library_add` refuses notes that name a known player (owner, friends, the bot, players online) or contain coordinates; the stored source link keeps no query string or fragment. This name and coordinate check is pattern-based: it catches the known forms and is not an absolute block. Three numbers count as a position when a position word (at, coords), a bracket or a player-name-shaped word comes before them, or when they do not count up; numbers with thousands separators (29,999,984) and lists of four or more numbers are game facts.
 
 ### knowledge_obtain and loot
 
@@ -168,7 +168,7 @@ minecraft.wiki's `robots.txt` disallows the MediaWiki API (`api.php`) and `?acti
 
 See [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md), section J. The `data/` folder is in `.gitignore`.
 
-The library holds game knowledge only. mcmate writes no chat, memory, settings or other data about you into it; the bot's memory and notes live elsewhere. The description of `minecraft_library_add` tells the model to store only game facts from a source it read, never chat, player names, coordinates or anything about people; the tool itself rejects a note whose text contains a player name or coordinates, and the source link keeps no query or fragment. The requests go only to Mojang, GitHub (misode/mcmeta) and minecraft.wiki, and carry no information about you beyond what every web request carries.
+The library holds game knowledge only. mcmate writes no chat, memory, settings or other data about you into it; the bot's memory and notes live elsewhere. The description of `minecraft_library_add` tells the model to store only game facts from a source it read, never chat, player names, coordinates or anything about people; the tool itself rejects a note whose text contains a player name or coordinates, and the source link keeps no query or fragment. The tool's checks are patterns, not an absolute block. The requests go only to Mojang, GitHub (misode/mcmeta) and minecraft.wiki, and carry no information about you beyond what every web request carries.
 
 ## Troubleshooting
 

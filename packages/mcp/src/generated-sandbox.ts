@@ -28,8 +28,18 @@ export interface GeneratedSandboxOptions {
 const UNSHARE = '/usr/bin/unshare'
 
 /**
- * Generated planning code only runs inside a Linux user+network namespace
- * (`unshare -Urn`). Windows/macOS have no equivalent here, so the feature is
+ * Gorev 31 F2-10: the one set of unshare options, used by both the probe and the real run (a probe with other
+ * options could say "supported" and the run then fail). New user, network, pid and mount namespaces
+ * (`unshare -Urnp --fork --mount-proc`): no network, no host pid can be signalled (process.kill and
+ * process._debugProcess get ESRCH), a fresh /proc that lists only the sandbox. `--kill-child=SIGKILL`: with
+ * --fork the timeout kills unshare, and the kernel then kills the sandboxed Node too.
+ * Files are still guarded only by Node's permission model, which is not a security boundary.
+ */
+export const SANDBOX_UNSHARE_ARGS: readonly string[] = Object.freeze(['--user', '--map-root-user', '--net', '--pid', '--fork', '--kill-child=SIGKILL', '--mount-proc', '--'])
+
+/**
+ * Generated planning code only runs inside Linux user/network/pid/mount namespaces
+ * (SANDBOX_UNSHARE_ARGS). Windows/macOS have no equivalent here, so the feature is
  * switched off there with a clear error instead of crashing on spawn.
  */
 export function generatedSkillsSupport(
@@ -37,36 +47,52 @@ export function generatedSkillsSupport(
   unshareExists: () => boolean = () => existsSync(UNSHARE),
   namespacesWork: () => string | null = probeUserNamespaces
 ): { supported: boolean; reason?: string } {
-  if (platform !== 'linux') return { supported: false, reason: `GENERATED_SKILLS_UNSUPPORTED: generated skills need a Linux user/network namespace sandbox (${UNSHARE}); not available on ${platform}. Use composite skills instead.` }
+  if (platform !== 'linux') return { supported: false, reason: `GENERATED_SKILLS_UNSUPPORTED: generated skills need a Linux namespace sandbox (${UNSHARE}); not available on ${platform}. Use composite skills instead.` }
   if (!unshareExists()) return { supported: false, reason: `GENERATED_SKILLS_UNSUPPORTED: ${UNSHARE} is missing; install util-linux or use composite skills.` }
   const problem = namespacesWork()
-  if (problem) return { supported: false, reason: `GENERATED_SKILLS_UNSUPPORTED: ${UNSHARE} -Urn is not permitted here (${problem}); unprivileged user namespaces are disabled (e.g. Ubuntu 24.04 AppArmor: kernel.apparmor_restrict_unprivileged_userns=1, or a container without CAP_SYS_ADMIN). Use composite skills instead.` }
+  if (problem) return { supported: false, reason: `GENERATED_SKILLS_UNSUPPORTED: ${UNSHARE} ${SANDBOX_UNSHARE_ARGS.slice(0, -1).join(' ')} is not permitted here (${problem}); unprivileged user namespaces are disabled (e.g. Ubuntu 24.04 AppArmor: kernel.apparmor_restrict_unprivileged_userns=1, or a container without CAP_SYS_ADMIN), /proc cannot be mounted, or util-linux is older than 2.32. Use composite skills instead.` }
   return { supported: true }
+}
+
+/**
+ * Gorev 31 F2-12: one line for the existing capability output (capability_status, catalog search) saying
+ * whether generated skills run on this machine and, if not, why. Until now the reason went only to stderr.
+ */
+export function annotateGeneratedSkillsCapability<T extends { id: string }>(entries: T[], support: { supported: boolean; reason?: string }): void {
+  const entry = entries.find((item) => item.id === 'learning.generated_code')
+  if (entry) Object.assign(entry, { availability: support.supported ? 'enabled on this machine' : `disabled on this machine: ${(support.reason ?? 'GENERATED_SKILLS_UNSUPPORTED').replace(/\s+/g, ' ')}` })
 }
 
 let probeCache: string | null | undefined
 
+/** The probe's view of spawnSync (a fake in tests). */
+export type ProbeSpawn = (file: string, args: string[], options: { timeout: number; killSignal: NodeJS.Signals; encoding: 'utf8'; env: NodeJS.ProcessEnv }) => { error?: Error; status: number | null; stderr: string }
+
 /**
  * `/usr/bin/unshare` existing is not enough: Ubuntu 24.04 (GitHub Actions ubuntu-latest included) ships it but
- * restricts unprivileged user namespaces through AppArmor, so `unshare -Urn` fails with EPERM. Run it once
- * (cached for the process) and report the failure instead of failing later inside the sandbox.
+ * restricts unprivileged user namespaces through AppArmor, so unshare fails with EPERM. Run the real sandbox
+ * command once and report the failure instead of failing later inside the sandbox.
  * Returns null when it works, else a short reason.
  */
-export function probeUserNamespaces(): string | null {
-  if (probeCache !== undefined) return probeCache
+export function probeUserNamespacesWith(spawn: ProbeSpawn): string | null {
   try {
-    const r = spawnSync(UNSHARE, ['-Urn', '--', process.execPath, '-e', '0'], { timeout: 5000, encoding: 'utf8', env: { PATH: '/usr/bin:/bin', LANG: 'C', LC_ALL: 'C' } })
-    if (r.error) probeCache = r.error.message
-    else if (r.status !== 0) probeCache = ((r.stderr || `exit ${r.status}`).trim().split('\n')[0] ?? '').slice(0, 200)
-    else probeCache = null
+    const r = spawn(UNSHARE, [...SANDBOX_UNSHARE_ARGS, process.execPath, '-e', '0'], { timeout: 5000, killSignal: 'SIGKILL', encoding: 'utf8', env: { PATH: '/usr/bin:/bin', LANG: 'C', LC_ALL: 'C' } })
+    if (r.error) return r.error.message
+    if (r.status !== 0) return ((r.stderr || `exit ${r.status}`).trim().split('\n')[0] ?? '').slice(0, 200)
+    return null
   } catch (error) {
-    probeCache = error instanceof Error ? error.message : String(error)
+    return error instanceof Error ? error.message : String(error)
   }
+}
+
+/** probeUserNamespacesWith(spawnSync), cached for the process. */
+export function probeUserNamespaces(): string | null {
+  if (probeCache === undefined) probeCache = probeUserNamespacesWith((file, args, options) => spawnSync(file, args, options))
   return probeCache
 }
 
 /** Runs the sandbox command; `input` is written to the child's stdin (Gorev 20 A46(2)). */
-export type SandboxExec = (file: string, args: string[], options: { timeout: number; maxBuffer: number; env: NodeJS.ProcessEnv; cwd: string; input: string }) => Promise<{ stdout: string; stderr: string }>
+export type SandboxExec = (file: string, args: string[], options: { timeout: number; killSignal: NodeJS.Signals; maxBuffer: number; env: NodeJS.ProcessEnv; cwd: string; input: string }) => Promise<{ stdout: string; stderr: string }>
 
 const defaultExec: SandboxExec = (file, args, options) => new Promise((resolve, reject) => {
   const { input, ...rest } = options
@@ -113,12 +139,14 @@ export class GeneratedSkillSandbox {
       const maxBuffer = this.options.maxOutputBytes ?? 1024 * 1024
       const memoryMb = this.options.memoryMb ?? 64
       const { stdout, stderr } = await this.exec(UNSHARE, [
-        '-Urn', '--', process.execPath,
+        ...SANDBOX_UNSHARE_ARGS, process.execPath,
         `--max-old-space-size=${memoryMb}`,
         '--permission', `--allow-fs-read=${file}`,
         file
       ], {
         timeout,
+        // F2-10: SIGTERM could be swallowed by a handler in the generated code; SIGKILL to unshare plus --kill-child cannot.
+        killSignal: 'SIGKILL',
         maxBuffer,
         env: { PATH: '/usr/bin:/bin', LANG: 'C', LC_ALL: 'C' },
         cwd: dir,

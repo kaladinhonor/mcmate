@@ -1,7 +1,6 @@
 // mcmate CLI alt komutları: start/stop/status, doctor, logs, setup, config, models, login, service, create, mcp, plugin (cli.mjs'ten bölündü).
 import fs from 'node:fs'
 import path from 'node:path'
-import { spawn } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
 import { createI18n } from './i18n.mjs'
 import { ENV_FILE_NAME, SECRET_KEY, codeFile, codeRootFor, envAclResult, flatten, getPath, loadInstallEnv, loadSchema, parseValue, readConfig, secretPathIn, setPath, writeConfig } from './mcmate/config-store.mjs'

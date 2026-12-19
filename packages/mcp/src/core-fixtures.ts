@@ -2,7 +2,7 @@
 import type { Observation, Body, PrimitiveAction, WorldEvent, SkillResult } from './contracts.js'
 import { generatedSkillsSupport } from './generated-sandbox.js'
 
-// Generated skills run only inside a Linux user/network namespace (unshare -Urn);
+// Generated skills run only inside Linux user/network/pid namespaces (SANDBOX_UNSHARE_ARGS);
 // on Windows the feature is disabled with GENERATED_SKILLS_UNSUPPORTED instead.
 export const generatedSkip = generatedSkillsSupport().supported ? false : `needs Linux unshare sandbox: ${generatedSkillsSupport().reason}`
 

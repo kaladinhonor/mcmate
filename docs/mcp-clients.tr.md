@@ -26,6 +26,18 @@ MCP sunucusu tek başına oyuncu döngüsü **değildir**. Araçları başka bir
 
 Microsoft hesabı için önce `mcmate login` çalıştır. Bot için kendi ana hesabını asla kullanma ve bir hesabı kişiler arasında paylaşma.
 
+## `mcmate mcp` ile başlat
+
+`mcp-server.js` dosyasını kendin çağırmak yerine istemci `mcmate mcp` komutunu çalıştırabilir. Komut mcmate ayarlarını (bot adı, arkadaşlar, not klasörü, dil) okur ve aynı MCP sunucusunu stdio üzerinden **eklenti modunda** başlatır: hızlı araç profili, eklenti araçları (örneğin `wait_for_events` ve `stop_playing`) ve eklenti sınırları (güvenli bölgeler, oyun saatleri, saatlik araç çağrısı sınırı). Yalnız yerel (loopback) sunucuyu kabul eder; gerçek sunucu profili reddedilir. Eklenti modunun ne eklediği için bkz. [Harness eklentileri](plugins/README.tr.md).
+
+```sh
+mcmate mcp --dry-run          # başlatma planını yazdırır, hiçbir şey başlatmaz
+mcmate mcp --profile NAME     # mcp-profiles.json içinden başka bir profil kullanır
+mcmate mcp --no-connect       # Minecraft'a bağlanmaz (tools/list için)
+```
+
+İstemci ayarında `npm i -g mcmate` sonrası `"command": "mcmate", "args": ["mcp"]`, paketli kurulumda `"command": "npx", "args": ["-y", "mcmate", "mcp"]` kullan. Klonda `node /path/to/mcmate/tools/cli.mjs mcp` kullan.
+
 ## İstemci yapılandırması
 
 Kopyalamaya hazır dosyalar [`config/mcp-clients/`](../config/mcp-clients/) altında. `/path/to/mcmate` yerine kendi kurulum yolunu yaz (Windows'ta düz eğik çizgi kullan, ör. `C:/apps/mcmate`).
@@ -48,7 +60,7 @@ Kopyalamaya hazır dosyalar [`config/mcp-clients/`](../config/mcp-clients/) alt�
 - **Araç adları:** bütün araçlar `snake_case` ve en çok 64 karakterdir; her istemcinin adlandırma kuralından geçer. `building.build_house` gibi beceri kimlikleri araç adı değil, `run_skill` argümanıdır.
 - **Uzun süren beceriler:** bazı beceriler dakikalarca sürer. İstemcinin araç zaman aşımını artır: Codex `tool_timeout_sec = 300`, Gemini CLI `"timeout": 600000` (ms), Antigravity `"timeoutSeconds": 600`.
 - **Gemini modelleri:** Gemini JSON Schema'nın yalnız bir alt kümesini kabul eder ve 10-20 etkin araçla en iyi çalışır. `--fast` (ya da `MCP_TOOL_PROFILE=fast`) kullan; gerekirse istemcinin araç süzgecini de kullan (Gemini CLI'da `includeTools`, Antigravity'de `enabledTools`).
-- **Durdurma:** o anki eylemi durdurmak için `cancel_action` çağır. Süpervizördeki "stop" komutu aynı işi model çağrısı olmadan yapar.
+- **Durdurma:** o anki eylemi durdurmak için `cancel_action` çağır. Süpervizördeki "stop" komutu aynı işi model çağrısı olmadan yapar. İstemcinin kendi döngüsünü duraklatmak ya da kesmek botu **durdurmaz**: çalışmakta olan bir beceri ya da arka plan işi MCP sunucusunda sürer. Durdurmak için modelin `cancel_action` çağırması gerekir; eklenti modunda (`mcmate mcp`) `stop_playing` da çağırabilir: o, çalışan işi iptal eder ve `resume_playing` gelene kadar eylem araçlarını durdurur (bir arkadaşın verdiği dur bu yolla kaldırılamaz).
 
 ## Sorun giderme
 

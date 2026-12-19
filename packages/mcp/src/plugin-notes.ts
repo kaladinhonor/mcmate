@@ -6,6 +6,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { atomicWriteFileSync } from './atomic-write.js'
+import { containsCoordinates } from './chat-safety.js'
 
 export class NotePathError extends Error {
   readonly code = 'NOTE_PATH_INVALID'
@@ -84,6 +85,9 @@ export function noteRead (o: NotesOptions, rel: unknown): { path: string, sha256
 export function noteAppend (o: NotesOptions, rel: unknown, line: unknown, now = new Date()): { path: string, status: 'created' | 'appended', sha256: string } {
   if (typeof line !== 'string' || !line.trim()) throw new NotePathError('text is empty')
   const text = line.replace(/\s+/g, ' ').trim()
+  // Gorev 31 (C7b): the `remember` tool promises "never store coordinates"; the same pattern rule as game chat
+  // (chat-safety.ts) now enforces it. Pattern based: a position written out in words is not caught.
+  if (containsCoordinates(text)) throw new NotePathError('coordinates are not stored in memory notes (a leaked note would show where the base is); write the place by name or landmark instead')
   const abs = resolveNotePath(o.root, rel)
   checkDepth(o.root, abs)
   const st = fs.statSync(abs, { throwIfNoEntry: false })

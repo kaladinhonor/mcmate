@@ -8,7 +8,6 @@ import http from 'node:http'
 import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { COMMANDS, main, supervisorArgs } from '../cli.mjs'
 import { askAnswers, buildConfig } from '../mcmate/setup.mjs'
 import { makeRecord, readProcesses, recordProcess, stopOwned, verifyOwned } from '../mcmate/runtime.mjs'
@@ -18,8 +17,6 @@ import { createI18n } from '../i18n.mjs'
 import PL from '../platform.mjs'
 import { SUP_DIST, supBuilt } from './layout.mjs'
 
-const HERE = path.dirname(fileURLToPath(import.meta.url))
-const ROOT = path.resolve(HERE, '..', '..')
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'mcmate-ops-'))
 const SECRET_A = 'example-provider-value-9001'
 const SECRET_B = 'example-channel-value-9002'

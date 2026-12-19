@@ -9,7 +9,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
-import { ROOT, MCP_DIST, importSup, importVoice } from './layout.mjs'
+import { MCP_DIST, importSup, importVoice } from './layout.mjs'
 import { createEventHub, writeKeyFile, verifySender, chatPersonFor as hubChatPersonFor } from '../mcmate/event-hub.mjs'
 import { HUB_KEY_FILE } from '../mcmate/mcp-launch.mjs'
 import { makeRecord, recordProcess, stopOwned } from '../mcmate/runtime.mjs'
@@ -23,7 +23,6 @@ const { channelEventError } = await importVoice('channels/contract.js')
 const require = createRequire(import.meta.url)
 const sendEvent = require('../send-event.cjs')
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'mcmate-contract-'))
-const KEY = 'k'.repeat(8) + 'A1b2C3d4E5f6G7h8I9j0K1l2'
 
 /** Loopback-only fetch (the tests must not reach any other address). */
 const localFetch = (url, opts) => {

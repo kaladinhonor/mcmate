@@ -39,7 +39,7 @@ const RESULT = (o: Record<string, unknown> = {}) =>
   ({ type: 'result', subtype: 'success', is_error: false, duration_ms: 1, duration_api_ms: 1, num_turns: 1, total_cost_usd: 0, usage: {}, ...o }) as any
 const ASSISTANT = (id: string) => ({ type: 'assistant', message: { id, model: 'claude-haiku-5-5', content: [] } }) as any
 
-test('C13: sohbet kanalından (web/Telegram) "dur" o kişinin kuyruktaki eski sohbet isteğini düşürür; MCMATE_STOP_QUEUE_CHAT=0 eski', async () => {
+test('C13: sohbet kanalından (web/Telegram) "dur" o kişinin kuyruktaki eski sohbet isteğini düşürür; MCMATE_STOP_QUEUE_CHAT=0 tanımlı olsa da (Görev 31)', async () => {
   const s = sup()
   s.pushEvent(parseEvent({ source: 'chat', channel: 'web', userRef: 'web:panel', text: 'git elmas kaz' }))
   const r = s.pushEvent(parseEvent({ source: 'chat', channel: 'web', userRef: 'web:panel', text: 'dur' }))
@@ -51,7 +51,7 @@ test('C13: sohbet kanalından (web/Telegram) "dur" o kişinin kuyruktaki eski so
     const s2 = sup()
     s2.pushEvent(parseEvent({ source: 'chat', channel: 'web', userRef: 'web:panel', text: 'git elmas kaz' }))
     s2.pushEvent(parseEvent({ source: 'chat', channel: 'web', userRef: 'web:panel', text: 'dur' }))
-    assert.equal(s2.queue.snapshot().some((x) => x.shouldQuery && x.text === 'git elmas kaz'), true)
+    assert.equal(s2.queue.snapshot().some((x) => x.shouldQuery && x.text === 'git elmas kaz'), false, 'the removed switch keeps nothing')
     await s2.sonModelsizDur
     await s2.stop()
   } finally {

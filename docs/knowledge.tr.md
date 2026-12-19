@@ -107,7 +107,7 @@ Botun web'de bulduğu doğrulanmış bir oyun bilgisini saklar; böylece sonraki
 - Bir minecraft.wiki sayfa adresi (`https://minecraft.wiki/w/...`) o sayfanın tamamını revizyonu ve lisansıyla `wiki/` içine saklar; ihtiyaç anında çekilen bir sayfa gibi.
 - Başka her adreste yalnız özet (en çok 1200 karaktere kısaltılır) ve bağlantı `notes/` içinde bir not olarak tutulur. Lisans verilen lisanstır, verilmemişse `unknown (summary and link only)`.
 
-`minecraft_library_add`, bilinen bir oyuncunun (sahip, arkadaşlar, bot, sunucudakiler) adını ya da koordinat içeren notu reddeder; kaydedilen kaynak bağlantısında sorgu ve parça kısmı tutulmaz. Üç sayı, önünde bir konum kelimesi (at, coords), parantez ya da oyuncu adı biçiminde bir kelime varsa ya da artan sırada değilse koordinat sayılır; binlik ayraçlı sayılar (29,999,984) ve dört ya da daha fazla sayılık listeler oyun bilgisidir.
+`minecraft_library_add`, bilinen bir oyuncunun (sahip, arkadaşlar, bot, sunucudakiler) adını ya da koordinat içeren notu reddeder; kaydedilen kaynak bağlantısında sorgu ve parça kısmı tutulmaz. Bu ad ve koordinat denetimi desen tabanlıdır: bilinen biçimleri yakalar, mutlak bir engel değildir. Üç sayı, önünde bir konum kelimesi (at, coords), parantez ya da oyuncu adı biçiminde bir kelime varsa ya da artan sırada değilse koordinat sayılır; binlik ayraçlı sayılar (29,999,984) ve dört ya da daha fazla sayılık listeler oyun bilgisidir.
 
 ### knowledge_obtain ve ganimet
 
@@ -168,7 +168,7 @@ minecraft.wiki'nin `robots.txt` dosyası MediaWiki API'sini (`api.php`) ve `?act
 
 Bkz. [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md), J bölümü. `data/` klasörü `.gitignore` içindedir.
 
-Kütüphane yalnız oyun bilgisi tutar. mcmate oraya sohbet, hafıza, ayar ya da seninle ilgili başka bir veri yazmaz; botun hafızası ve notları başka yerdedir. `minecraft_library_add`'in açıklaması modele yalnız okuduğu bir kaynaktan oyun bilgisi saklamasını, asla sohbet, oyuncu adı, koordinat ya da insanlarla ilgili bir şey saklamamasını söyler; araç, metninde oyuncu adı ya da koordinat geçen bir notu kendisi reddeder ve kaynak bağlantısında sorgu ya da parça tutulmaz. İstekler yalnız Mojang'a, GitHub'a (misode/mcmeta) ve minecraft.wiki'ye gider ve her web isteğinin taşıdığından fazla bir bilgini taşımaz.
+Kütüphane yalnız oyun bilgisi tutar. mcmate oraya sohbet, hafıza, ayar ya da seninle ilgili başka bir veri yazmaz; botun hafızası ve notları başka yerdedir. `minecraft_library_add`'in açıklaması modele yalnız okuduğu bir kaynaktan oyun bilgisi saklamasını, asla sohbet, oyuncu adı, koordinat ya da insanlarla ilgili bir şey saklamamasını söyler; araç, metninde oyuncu adı ya da koordinat geçen bir notu kendisi reddeder ve kaynak bağlantısında sorgu ya da parça tutulmaz. Aracın denetimleri desendir, mutlak bir engel değildir. İstekler yalnız Mojang'a, GitHub'a (misode/mcmeta) ve minecraft.wiki'ye gider ve her web isteğinin taşıdığından fazla bir bilgini taşımaz.
 
 ## Sorun giderme
 

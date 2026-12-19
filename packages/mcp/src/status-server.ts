@@ -1,7 +1,14 @@
 // Status endpoint (A6): GET http://127.0.0.1:STATUS_PORT/status.
-// Loopback only, no secrets. The voice bridge answers "where are you / what are you
+// Loopback only. The voice bridge answers "where are you / what are you
 // doing / inventory / health" from it without a model call. Coordinates go to Discord
 // only, never to in-game chat.
+//
+// Gorev 31 (C6): another local user or process could read the bot's position, the players
+// nearby and the inventory from /status. Those fields (and the account name, health, food)
+// now go only to a request with the event key in the x-mcai-olay header: MCAI_OLAY_ANAHTARI
+// (standalone; the supervisor passes it) or the hub key file MCMATE_EVENT_HUB_KEY_FILE
+// (plugin mode; read per request). Without a valid key the answer has only the
+// non-sensitive fields (PUBLIC_STATUS_FIELDS) and `limited: true`. /health stays open.
 //
 // Gorev 5 (A06-2): Host must be 127.0.0.1:<port> or localhost:<port> and an Origin
 // header is refused (browser CSRF / DNS rebinding). The only write route is the
@@ -15,6 +22,7 @@
 
 import { createServer, type IncomingMessage, type Server } from 'node:http'
 import { timingSafeEqual } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 
 export interface StatusBody {
   connected: boolean
@@ -95,6 +103,52 @@ function keyMatches(given: unknown, expected: string): boolean {
   return a.length === b.length && timingSafeEqual(a, b)
 }
 
+/** Gorev 31 (C6): header and key shape of the event key (same as the supervisor /event and the hub). */
+export const STATUS_KEY_HEADER = 'x-mcai-olay'
+const EVENT_KEY_SHAPE = /^[A-Za-z0-9_-]{24,128}$/
+
+/**
+ * Keys that unlock the full /status body: MCAI_OLAY_ANAHTARI (standalone: the supervisor gives the MCP the key
+ * it writes to <root>/.runtime/olay-anahtari) and the content of MCMATE_EVENT_HUB_KEY_FILE (plugin mode: the same
+ * file; read on every call, so a restarted hub's new key works at once). Values that are not key shaped are
+ * ignored. Never logged.
+ */
+export function statusKeysFromEnv(env: NodeJS.ProcessEnv = process.env): string[] {
+  const keys: string[] = []
+  const fromEnv = env.MCAI_OLAY_ANAHTARI?.trim()
+  if (fromEnv && EVENT_KEY_SHAPE.test(fromEnv)) keys.push(fromEnv)
+  const file = env.MCMATE_EVENT_HUB_KEY_FILE?.trim()
+  if (file) {
+    try {
+      const fromFile = readFileSync(file, 'utf8').trim()
+      if (EVENT_KEY_SHAPE.test(fromFile) && !keys.includes(fromFile)) keys.push(fromFile)
+    } catch {
+      // no file (hub not started yet): no key from it
+    }
+  }
+  return keys
+}
+
+/** Fields any local caller may read; the rest of the body needs the event key. */
+export const PUBLIC_STATUS_FIELDS: readonly string[] = Object.freeze(['connected', 'activity', 'settling', 'job', 'lastJob', 'connectionState', 'time', 'error'])
+
+/** The body without the sensitive fields, marked `limited: true`. */
+export function publicStatusBody(body: unknown): Record<string, unknown> {
+  const out: Record<string, unknown> = {}
+  if (body && typeof body === 'object') {
+    for (const field of PUBLIC_STATUS_FIELDS) if (field in body) out[field] = (body as Record<string, unknown>)[field]
+  }
+  out.limited = true
+  return out
+}
+
+/** Constant-time check of the header against every configured key (each compared, no early exit). */
+function statusKeyMatches(given: unknown, keys: readonly string[]): boolean {
+  let ok = false
+  for (const key of keys) if (keyMatches(given, key)) ok = true
+  return ok
+}
+
 export interface StatusServerActions {
   /** Model-free cancel of the current action/job. Absent: POST /cancel is 404. */
   cancel?: () => unknown | Promise<unknown>
@@ -102,6 +156,8 @@ export interface StatusServerActions {
   cancelKey?: string
   /** Gorev 7 E1: safe quit; the parsed JSON body is passed as is. Absent: POST /safe-quit is 404. */
   safeQuit?: (body: Record<string, unknown>) => Promise<{ ok: boolean; bekledMs: number; neden: string }>
+  /** Gorev 31 (C6): keys that unlock the full GET /status body. Default: statusKeysFromEnv() on every request. */
+  statusKeys?: () => readonly string[]
 }
 
 export function startStatusServer(
@@ -171,6 +227,7 @@ export function startStatusServer(
     } catch (error) {
       body = { connected: false, error: String(error instanceof Error ? error.message : error).slice(0, 200) }
     }
+    if (url === '/status' && !statusKeyMatches(request.headers[STATUS_KEY_HEADER], (actions.statusKeys ?? statusKeysFromEnv)())) body = publicStatusBody(body)
     send(200, body)
   })
   server.on('error', (error: NodeJS.ErrnoException) => log(`[status] ${port} dinlenemedi (${error.code ?? error.message}); durum ucu kapali`))

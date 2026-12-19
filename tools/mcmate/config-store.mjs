@@ -261,6 +261,10 @@ export function restrictToOwner(file, { platform = process.platform, env = proce
 /** Result of the last Windows ACL step for `file` (see restrictToOwner); undefined when writeEnvSecrets did not write it. */
 export const envAclResult = (file) => ENV_ACL.get(path.resolve(file))
 
+/** G31 M11: result of the last POSIX chmod 600 step for `file` (true applied, false failed); undefined on Windows or when not written. */
+const ENV_CHMOD = new Map()
+export const envChmodResult = (file) => ENV_CHMOD.get(path.resolve(file))
+
 /**
  * Merges secrets into the .env file and sets mode 600 (owner read/write only; on Windows chmod only clears the
  * read-only bit, so the file's ACL is reduced to the current user instead: restrictToOwner).
@@ -269,7 +273,7 @@ export const envAclResult = (file) => ENV_ACL.get(path.resolve(file))
  * Release fix 26 (class 5): only a missing file counts as empty. Any other read error (no permission, file locked,
  * I/O error) stops the write; answering it with an overwrite erased every stored key.
  */
-export function writeEnvSecrets(file, values, { platform = process.platform, env = process.env, run } = {}) {
+export function writeEnvSecrets(file, values, { platform = process.platform, env = process.env, run, chmod = fs.chmodSync, warn = (msg) => process.stderr.write(`${msg}\n`) } = {}) {
   let text = ''
   try { text = fs.readFileSync(file, 'utf8') } catch (e) {
     if (e?.code !== 'ENOENT') throw new Error(`cannot read ${file} (${e?.code ?? e?.message ?? 'error'}); the file was not changed`)
@@ -289,7 +293,17 @@ export function writeEnvSecrets(file, values, { platform = process.platform, env
   }
   fs.mkdirSync(path.dirname(file), { recursive: true })
   fs.writeFileSync(file, `${lines.join('\n')}\n`, { encoding: 'utf8', mode: 0o600 })
-  try { fs.chmodSync(file, 0o600) } catch {}
+  // G31 M11: on POSIX a failed chmod left the secrets file readable by others without a word. The write stands (the file
+  // was created with mode 600 when new); the warning names the file and the error code only, never a value.
+  try {
+    chmod(file, 0o600)
+    if (platform !== 'win32') ENV_CHMOD.set(path.resolve(file), true)
+  } catch (e) {
+    if (platform !== 'win32') {
+      ENV_CHMOD.set(path.resolve(file), false)
+      try { warn(`warning: could not set mode 600 on ${file} (${e?.code ?? e?.message ?? 'error'}); check that only you can read it.`) } catch {}
+    }
+  }
   ENV_ACL.set(path.resolve(file), restrictToOwner(file, { platform, env, ...(run ? { run } : {}) }))
   return written
 }

@@ -2,8 +2,11 @@
 // On Windows an antivirus scanner, the search indexer or a sync tool can hold the target for a moment; a bare
 // renameSync then fails with EPERM/EBUSY/EACCES, the caller's state is not saved and the temporary file stays behind.
 // The connection state (permanent stop, login budget) and the memory notes are written through this helper, so one
-// transient lock no longer loses them. The supervisor package keeps its own copy of the same logic (the packages do
-// not import each other). Synchronous on purpose: the callers are synchronous and the wait is bounded (150 ms).
+// transient lock no longer loses them. TWIN: the supervisor package and the voice bridge keep their own copies of the
+// same algorithm (the packages do not import each other); tools/test/g31-twins.test.mjs pins what they share. Differences,
+// on purpose: the default wait is 30 ms here and 50 ms in the other copies (changing it would change timing), and
+// the `mode` option and renameWithRetrySync exist only in the supervisor copy.
+// Synchronous on purpose: the callers are synchronous and the wait is bounded (150 ms).
 import fs from 'node:fs'
 import path from 'node:path'
 

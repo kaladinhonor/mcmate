@@ -1,7 +1,13 @@
-// Modelsiz "dur" tanıma (Görev 7 Ö3). supervisor/src/status.ts durIstegiMi ile AYNI kural; ikisi de
-// ses/test/stop-corpus.json ile test edilir. Yalnız açık ve kısa durdurma sözü: uyandırma kelimesi (ekli biçimleri)
-// ve dolgu (tamam, lütfen, hemen...) önde ya da arkada olabilir; geri kalan her kelime bir durdurma sözü olmalı.
-// "dur bakalım ne var", "durum ne", "orada dur" DUR DEĞİL.
+// Modelsiz "dur" tanıma (Görev 7 Ö3). Başvuru kopyası: aynı kural dört yerde ikiz olarak durur ve hepsi
+// ses/test/stop-corpus.json ile sınanır (tools/test/g31-dur-stop-rule.test.mjs: sözcük listeleri aynı metin, korpus
+// kararı aynı): supervisor/src/status.ts durIstegiMi, minecraft-agent-mcp/src/plugin-mode.ts isStopRequest,
+// plugin/shared/waker-core.js isStop. Birini değiştiren dördünü değiştirir.
+// Yalnız açık ve kısa durdurma sözü: uyandırma kelimesi (ekli biçimleri) ve dolgu (tamam, lütfen, hemen...) önde ya da
+// arkada olabilir; geri kalan her kelime bir durdurma sözü olmalı. "dur bakalım ne var", "durum ne", "orada dur",
+// "ağacı kes" DUR DEĞİL.
+// Görev 20 A41(2): durdur, vazgeç, cancel, abort, "please stop", "stop it" de dur. Görev 31: eklenti kipinin
+// İngilizce sözleri (halt, freeze, "stop playing") ortak kurala girdi; eski sözlük bayrağı (MCMATE_STOP_WORDS_LEGACY)
+// kaldırıldı, tanımlı olsa da yok sayılır.
 
 function durKatla(metin) {
   return String(metin ?? '')
@@ -29,22 +35,17 @@ function adEslesir(tok, i, kaliplar) {
   }
   return 0;
 }
-const DUR_DOLGU = new Set(['hey', 'ey', 'ya', 'yahu', 'abi', 'kanka', 'lan', 'be', 'tamam', 'lutfen', 'hemen', 'artik', 'simdi', 'hadi', 'oglum', 'dostum']);
-const DUR_SOZ = /^(?:dur+|dursana|durun|durunuz|stop|iptal|birak|yeter|kes)$/;
-// Görev 20 A41(2): kaçırılan yaygın sözler (durdur, vazgeç, cancel, abort, "please stop", "stop it"). Köprü bu sözleri
-// süpervizöre kanonik "dur" olarak iletir (request-flow.js), süpervizör sözlüğü geride kalsa da iptal eder.
-// Eski sözlük: MCMATE_STOP_WORDS_LEGACY=1.
-const DUR_SOZ_YENI = /^(?:dur+|dursana|durun|durunuz|durdur|durdurun|stop|iptal|birak|yeter|kes|vazgec|cancel|abort)$/;
-const DUR_DOLGU_YENI = new Set([...DUR_DOLGU, 'please', 'it']);
+const DUR_DOLGU = ['hey', 'ey', 'ya', 'yahu', 'abi', 'kanka', 'lan', 'be', 'tamam', 'lutfen', 'hemen', 'artik', 'simdi', 'hadi', 'oglum', 'dostum'];
+/** Yalnız dur sözünün yanında atlanan İngilizce dolgu ("please stop", "stop it", "stop playing"); tek başına dur değil. */
+const DUR_DOLGU_EK = ['please', 'it', 'playing'];
+const DUR_SOZ = /^(?:dur+|dursana|durun|durunuz|durdur|durdurun|stop|halt|freeze|iptal|birak|yeter|kes|vazgec|cancel|abort)$/;
+const DOLGU = new Set([...DUR_DOLGU, ...DUR_DOLGU_EK]);
 
 /**
  * @param {string} metin
  * @param {string[]} [adlar] uyandırma adları (botun adı, ayarlardaki uyandırma kelimeleri ve varyantları; ekli biçimler de sayılır)
  */
-export function durIstegiMi(metin, adlar = [], env = process.env) {
-  const eski = env?.MCMATE_STOP_WORDS_LEGACY === '1';
-  const SOZ = eski ? DUR_SOZ : DUR_SOZ_YENI;
-  const DOLGU = eski ? DUR_DOLGU : DUR_DOLGU_YENI;
+export function durIstegiMi(metin, adlar = []) {
   const tok = durKatla(metin);
   if (!tok.length || tok.length > 7) return false;
   const kaliplar = durAdKaliplari(adlar);
@@ -57,6 +58,6 @@ export function durIstegiMi(metin, adlar = [], env = process.env) {
     if (t === 'et' && kalan[kalan.length - 1] === 'iptal') continue;
     kalan.push(t);
   }
-  // "it"/"please" tek başına dur değildir: en az bir gerçek dur sözü şart (DOLGU yalnız atlanır).
-  return kalan.length > 0 && kalan.length <= 3 && kalan.every((t) => SOZ.test(t));
+  // Dolgu yalnız atlanır: en az bir gerçek dur sözü şart ("it", "please" tek başına dur değil).
+  return kalan.length > 0 && kalan.length <= 3 && kalan.every((t) => DUR_SOZ.test(t));
 }

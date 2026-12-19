@@ -45,8 +45,10 @@ const PROFILES: Profile[] = [
 ]
 // sha256 of the texts before Görev 25 (taken from the build before the change): class 2/3/undeclared must not change.
 // Görev 28: re-pinned after the research/play lines named minecraft_lookup and minecraft_library_add (classes 2/3/undeclared still identical).
-const OLD_INSTRUCTIONS = ['6b52c3874763b03a3eceea71072ea76ead2320ef2009c9f46ba3a7f0d5b23bcd', '1d15e8a68c9372ea7c31c7c8356e48e8a008a748796dd84a4b937b889f14aa0e', '7bff35fd551dab7991dc7f06d244c2f407430dc810e4b88c961770fb0aeaf001', 'e85aeb5c2914c3d4d14d67a5af4e113e2d599b26cb74780ec67bd3b5a1a03a03']
-const OLD_GUIDES = ['58d3643afdf892a74dc4df6f72b005ad48fdb619880e49b043fda500a85dc1ea', 'd1c4d9140b2d844b6780ea478cd206a01a842ffcc21ec83c8bd7bb0bec73972c', '38b1a0a3686d8a5797ced0978bbe2c007945560b7995f4e72c3a1e165a91ec72', '45e74f415b6e152c3727a48cedd426d04cd6b1dd1009487e811c08a6a2be8af9']
+// Görev 31 (M4): re-pinned after the reflex line says the real defend threshold (hp>8 instead of hp>6); with that one
+// substitution reverted the texts hash to the previous pins (checked when re-pinning).
+const OLD_INSTRUCTIONS = ['3162b5d62df355fdc5839129883287b7fb2cca25a2a04b5a3309b21a6bc77d0a', '1d15e8a68c9372ea7c31c7c8356e48e8a008a748796dd84a4b937b889f14aa0e', 'e8da218238a5da82d61a00d6ba844e27f53d396739d537dabd6cb1f98d9e51d8', 'e85aeb5c2914c3d4d14d67a5af4e113e2d599b26cb74780ec67bd3b5a1a03a03']
+const OLD_GUIDES = ['fd0e5aacaa7cddf716055d5309895b2bdbfbb0731207f9d2703a19eb2c675456', '30287848e9d619e114a1aadf8c50e5512e7b3464b6a86d482b5d7a8eff9a7bc1', '28bc911a5182af2a33aa1ac4cf624b5fa21a6f1702870b97ce0a2acd8c374d4d', '8505c5235876f9a123c805b7dc50228c803df5d8f1ac0e3b29d8ba3f867c4a1e']
 // Görev 28: the 'Unknown skill' line of PLUGIN_PLAY names minecraft_lookup (deliberate; classes 2/3 still share it).
 const OLD_PLAY = '2cb89ad286664d378b7096f0e1cae14cdb62e2dde1245ebb9ba425e36a95465e'
 

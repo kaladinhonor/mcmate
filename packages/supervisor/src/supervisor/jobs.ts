@@ -47,12 +47,17 @@ export abstract class SupervisorJobs extends SupervisorTurns {
     this.semaInsa.isSonucu({ ok: r.ok, skill: r.skill })
   }
 
-  /** MCP durum ucu (STATUS_PORT): bağlı mı, arka plan işi sürüyor mu. Ulaşılamazsa null. */
+  /**
+   * MCP durum ucu (STATUS_PORT): bağlı mı, arka plan işi sürüyor mu. Ulaşılamazsa null.
+   * Görev 31 (C6): MCP envanter, yakındaki oyuncular, konum, can/açlık alanlarını yalnız olay anahtarlı isteğe verir;
+   * süpervizör MCP'ye verdiği anahtarı (cfg.olayAnahtari) x-mcai-olay başlığıyla gönderir.
+   */
   async mcpDurum(): Promise<McpDurum | null> {
     const port = this.statusPort
     if (!port) return null
     try {
-      const r = await fetch(`http://127.0.0.1:${port}/status`, { signal: AbortSignal.timeout(1500) })
+      const headers: Record<string, string> = this.cfg.olayAnahtari ? { 'x-mcai-olay': this.cfg.olayAnahtari } : {}
+      const r = await fetch(`http://127.0.0.1:${port}/status`, { headers, signal: AbortSignal.timeout(1500) })
       return r.ok ? ((await r.json()) as McpDurum) : null
     } catch {
       return null

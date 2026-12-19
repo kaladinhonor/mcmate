@@ -97,7 +97,8 @@ test('G26 GUI lock: the old chat-guard flag cannot turn a GUI call into passive 
   const before = process.env.MCMATE_PLUGIN_GUARD_STEPS_LEGACY
   process.env.MCMATE_PLUGIN_GUARD_STEPS_LEGACY = '1'
   try {
-    assert.equal(guardToolName('run_skill', f6), 'social_chat', 'the legacy flag names this call chat (passive)')
+    // Görev 31: the flag was removed; set or not, this call is an action (it used to be named chat).
+    assert.equal(guardToolName('run_skill', f6), 'run_skill', 'the removed legacy flag no longer names this call chat')
     assert.equal(check(guardWith(true), f6)?.code, 'PLUGIN_GUI_LOCKED', 'the lock reads the real input, not the guard name')
   } finally {
     if (before === undefined) delete process.env.MCMATE_PLUGIN_GUARD_STEPS_LEGACY

@@ -40,5 +40,32 @@ export function applyEnvAliases(env: NodeJS.ProcessEnv, table: EnvAliasTable | n
 export function migrateLegacyEnv(root: string, env: NodeJS.ProcessEnv = process.env, warn: (m: string) => void = console.warn): Array<[string, string]> {
   const used = applyEnvAliases(env, loadEnvAliasTable(root))
   if (used.length) warn(`WARNING: legacy environment variable names are deprecated; rename: ${used.map(([a, b]) => `${a} -> ${b}`).join(', ')}`)
+  for (const line of removedEnvWarnings(env)) warn(line)
   return used
+}
+
+/**
+ * Görev 31: switches that only brought back behaviour from before release 0.1.0 and were removed. Setting one has no
+ * effect (the default applies); start prints one warning line per name that is still set. Keep this list identical in
+ * both copies (tools/env-compat.mjs and packages/supervisor/src/env-compat.ts) and in docs/flags.md "Removed switches".
+ */
+export const REMOVED_ENV: Readonly<Record<string, string>> = Object.freeze({
+  MCMATE_STOP_GATE: 'the stop gate is always on',
+  MCMATE_STOP_GATE_ANY_MESSAGE_OPENS: 'after a stop only a new request from a verified person gives actions back',
+  MCMATE_STOP_TO_MODEL: 'a stop is always handled without the model',
+  MCMATE_STOP_LEGACY: 'the supervisor uses the shared stop rule',
+  MCMATE_STOP_WORDS_LEGACY: 'the voice bridge uses the shared stop rule',
+  MCMATE_BRIDGE_STOP_RAW_TEXT: 'the bridge sends the plain stop word to the supervisor',
+  MCMATE_BRIDGE_STOP_AFTER_COMMANDS: 'stop is checked before voice and text commands',
+  MCMATE_BRIDGE_LEGACY_ORDER: 'the bridge handles a stop first',
+  MCMATE_GAME_COMMAND_TEXT_LEGACY: 'in-game requests are read from the player\'s own message',
+  MCMATE_STOP_QUEUE: 'a stop drops the sender\'s queued requests',
+  MCMATE_STOP_QUEUE_CHAT: 'a stop also drops queued chat-channel requests',
+  MCMATE_BRIDGE_STOP_UNVERIFIED_OK: 'a stop the supervisor did not verify counts as failed',
+  MCMATE_PLUGIN_GUARD_STEPS_LEGACY: 'a run_skill call with nested steps counts as an action',
+})
+
+/** One warning line per removed switch that is set in `env`. */
+export function removedEnvWarnings(env: NodeJS.ProcessEnv): string[] {
+  return Object.keys(REMOVED_ENV).filter((n) => env[n] !== undefined).map((n) => `WARNING: ${n} was removed and is ignored: ${REMOVED_ENV[n]}`)
 }

@@ -4,7 +4,7 @@
 
 0.1.0 sürümü birkaç varsayılanı sıkılaştırdı. Her değişikliğin, eski davranışı geri getiren bir anahtarı vardır; böylece gördüğün bir soruna o değişikliğin yol açıp açmadığını bulabilirsin. Anahtarlar teşhis ve güncellemeden sonraki ilk günler içindir: çoğu kurulumu daha az güvenli yapar, açık bırakma.
 
-Sayfa bu sürümün anahtarlarını ve [sonda](#güvenliği-etkileyen-eski-anahtarlar) izinlere, "dur"a, harcamaya ya da neyin nereye gönderildiğine ilişkin bir denetimi kapatan ya da gevşeten eski anahtarları kapsar. Kodun okuduğu bütün değişkenlerin listesi değildir.
+Sayfa bu sürümün anahtarlarını ve [sonda](#güvenliği-etkileyen-eski-anahtarlar) izinlere, "dur"a, harcamaya ya da neyin nereye gönderildiğine ilişkin bir denetimi kapatan ya da gevşeten eski anahtarları kapsar. Kodun okuduğu bütün değişkenlerin listesi değildir. Yalnız bir korumayı gevşeten anahtarlar 0.1.0'dan sonra kaldırıldı; [Kaldırılan anahtarlar](#kaldırılan-anahtarlar) bölümünde listelenir.
 
 Tablo başka bir yer söylemiyorsa anahtarı kurulumun `.env` dosyasına ya da mcmate'i başlatan kabuğa yaz. "Harness", mcmate eklentisini yükleyen kodlama harness'ının ortamı demektir. Olağan kullanımın parçası olan ayarlar (`MCMATE_ROOT`, `MCMATE_CONFIG`, `MCMATE_TIMEZONE`, ...) [Kurulum](setup.tr.md#ortam-değişkenleri-ve-eklenti-modu-sınırları) sayfasında; eklenti modu ayarları [Harness eklentileri](plugins/README.tr.md#ayarlar) sayfasındadır.
 
@@ -30,15 +30,12 @@ Varsayılanın ne yaptığı [Kurulum](setup.tr.md#güvenlik-ve-alt-süreçlerin
 
 | Anahtar | Varsayılan | Anahtarla |
 |---|---|---|
-| `MCMATE_STOP_GATE=0` | Doğrulanmış bir "dur"dan sonra bot, o model turu bitene ya da bir arkadaş yeni bir şey isteyene kadar yeni eylem başlatmaz. | Kapı yok: açık tur yeniden eylem aracı çağırabilir. |
-| `MCMATE_STOP_GATE_ANY_MESSAGE_OPENS=1` | "Dur"dan sonra açık tura eylemlerini yalnız doğrulanmış bir kişinin yeni isteği geri verir; selam, kısa bir onay ("tamam", "evet"), yalnız botun adı, ikinci bir "dur" ya da "oyundan çık" vermez. | Komut verebilen doğrulanmış bir kişinin her mesajı kapıyı yeniden açar. |
 | `MCMATE_LOCKS_LEGACY_SHAPES=1` | Süpervizörün izin kilitleri `run_skill`'in kabul ettiği her girdi biçimini okur ve MCP sunucusunun kabul etmeyeceği biçimleri reddeder. | Eski tarama (yalnız üst düzey çağrı ve `steps`). Kilitleri aşmanın bilinen yolları yeniden çalışır: yalnız teşhis için. |
 | `MCMATE_LOCKS_OUTER_ID_STRICT=1` | Dış beceri kimliği ilk adımını yineleyen, en çok 4 adımlı bir `run_skill` toplu işi adım adım denetlenir; dış kimlik ayrı bir çağrı olarak denetlenmez. | Dış kimlik de çağrı olarak denetlenir; bu biçimde yazılmış, eşya veren doğru bir toplu iş reddedilir. Anahtar kilitleri yalnız sıkılaştırır. |
 | `MCMATE_COMPOSITE_LOCKED_STEPS=1` | Eklenti modu dışında, öğrenilmiş bir bileşik beceri bir kilidin karar verdiği adımı içeremez: eşya verme, zorla atma ya da GUI kilidi açıkken bir GUI becerisi. Böyle bir beceri reddedilir ve açılışta yeniden yüklenmez. Planında böyle bir adım olan üretilmiş beceri de çalıştırılırken reddedilir. | Eskisi gibi denetim yok. |
 | `MCMATE_GUI_LOCK` | Ayarsız: sıkı sunucu profilinde sandık ve envanter penceresi becerileri, bağımsız modda da eklenti modunda da yalnız doğrulanmış bir arkadaşın yakın zamandaki mesajından sonra çalışır. | `0`: kilit yok. `1`: kilit her profilde. |
 | `MCMATE_PLAY_HOURS_INVALID_OPEN=1` | Eklenti modu: okunamayan `playHours` değeri kapıyı kapatır (eylem araçları reddedilir, açılışta hata satırı yazılır). | Bozuk değer yeniden "her zaman açık" sayılır (uyarı yazılır). |
 | `MCAI_CHAT_SAFETY_LEGACY=1` | `privacy.coordinates.gameChat` yazılmamışsa oyun sohbetinde koordinat iki modda da engellenir. `MCMATE_COORDS_GAME_CHAT` değeri yalnız `1`, `true`, `yes` ya da `on` ise izin verir. | Eski okuma: eklenti modunda eksik ayar koordinata izin verir; `0` dışındaki her değer de izin verir. |
-| `MCMATE_PLUGIN_GUARD_STEPS_LEGACY=1` | Eklenti modu: bir `run_skill` çağrısı yalnız içinde başka hiçbir şey olmayan tek ve doğrudan bir sohbet çağrısıysa sohbet sayılır (durdurulmuşken izinli). | Eski kural: üst düzey becerisi sohbet olan her çağrı sohbet sayılır. |
 | `MCMATE_HOURLY_HUMAN=0` | Saatlik oyuncu sınırında yalnız botun kendi etkinliği durur; arkadaş istekleri daha yüksek sınıra kadar sürer. | İlk sınır saat penceresinin kalanında her şeyi durdurur. |
 | `MCMATE_RUNTIME_POLICY=0` | Oyun saatleri, günlük ve aylık bütçeler ve güvenli bölgeler çalışma anında uygulanır. | Uygulanmaz (uyarı yine yazılır). |
 | `MCAI_SETTLE_REMINDER_LEGACY=1` | Bot durduktan hemen sonra bir ek konum paketi gönderir; böylece sunucu ile bot, botun durduğu konusunda aynı değeri taşır. | Ek paket yok; sonraki konum, vanilla istemcideki gibi saniyede bir yapılan olağan güncellemeyle gider. |
@@ -147,6 +144,26 @@ Kütüphanenin ne olduğu ve nasıl indirildiği: [Minecraft bilgi kütüphanesi
 
 Denetim ayrıca `CI` tanımlıysa (boş değil, `false` ya da `0` değil), `CONTINUOUS_INTEGRATION`, `GITHUB_ACTIONS`, `BUILD_NUMBER`, `RUN_ID` ya da `TF_BUILD` tanımlıysa ve testlerde (`NODE_TEST_CONTEXT` tanımlı ya da `NODE_ENV=test`) kendiliğinden kapalıdır.
 
+## Kaldırılan anahtarlar
+
+Bu anahtarlar yalnız 0.1.0 sürümünden önceki davranışı geri getiriyordu ve artık okunmuyor. Biri hâlâ tanımlıysa mcmate başlangıçta onun için bir uyarı satırı yazar ve varsayılanı kullanır.
+
+| Anahtar | Artık |
+|---|---|
+| `MCMATE_STOP_GATE` | Dur kapısı hep açıktır. |
+| `MCMATE_STOP_GATE_ANY_MESSAGE_OPENS` | "Dur"dan sonra eylemleri yalnız doğrulanmış bir kişinin yeni isteği geri verir. |
+| `MCMATE_STOP_TO_MODEL` | "Dur" her zaman modelsiz işlenir. |
+| `MCMATE_STOP_LEGACY` | Süpervizör ortak dur kuralını kullanır. |
+| `MCMATE_STOP_WORDS_LEGACY` | Ses köprüsü ortak dur kuralını kullanır. |
+| `MCMATE_BRIDGE_STOP_RAW_TEXT` | Köprü süpervizöre yalın "dur" sözünü gönderir. |
+| `MCMATE_BRIDGE_STOP_AFTER_COMMANDS` | "Dur" ses ve yazı komutlarından önce denetlenir. |
+| `MCMATE_BRIDGE_LEGACY_ORDER` | Köprü "dur"u önce işler. |
+| `MCMATE_GAME_COMMAND_TEXT_LEGACY` | Oyun içi istekler oyuncunun kendi mesajından okunur. |
+| `MCMATE_STOP_QUEUE` | "Dur", gönderenin kuyruktaki isteklerini düşürür. |
+| `MCMATE_STOP_QUEUE_CHAT` | "Dur", sohbet kanalından kuyruğa giren istekleri de düşürür. |
+| `MCMATE_BRIDGE_STOP_UNVERIFIED_OK` | Süpervizörün doğrulamadığı bir "dur" başarısız sayılır. |
+| `MCMATE_PLUGIN_GUARD_STEPS_LEGACY` | İç içe adımları olan bir `run_skill` çağrısı eylem sayılır. |
+
 ## Güvenliği etkileyen eski anahtarlar
 
 Bu anahtarlar 0.1.0 sürümünden eskidir. Tablo; kimin bottan ne isteyebileceğine, "dur" ve "oyundan çık" sözlerine, harcamaya ya da neyin nereye gönderildiğine ilişkin bir denetimi kapatan ya da gevşeten eski anahtarları listeler; biri (`MCMATE_PROTECT_MOVE_LEGACY=1`) bir denetimi yalnız sıkılaştırır. Tabloda olmayan eski anahtarlar teşhis, ölçüm ya da ince ayar anahtarlarıdır (konuşma tanıma, danışman, model sağlayıcıları) ya da oyun içi davranış kodundandır (hareket, adil oyun, güvenli çıkış); kaynak kodda anlatılır.
@@ -157,17 +174,7 @@ Bu anahtarlar 0.1.0 sürümünden eskidir. Tablo; kimin bottan ne isteyebileceğ
 | `MCMATE_GUEST_TOOLS_LEGACY=1` | Yalnız bir misafirin (doğrulanmamış kişi) istediği tur yalnız sohbet araçlarını kullanabilir; `permissions.guests` `basic` ise salt okunur durum araçlarını da. | Misafir turunda kod düzeyinde araç sınırı yok; modeli yalnız istem metni tutar. |
 | `MCMATE_ROLE_GATE_ADVISOR=0` | Rol izinleri `advisor` ve `research` uygulanır: bir istek danışman çağrısını yalnız doğrulanmış göndericinin rolünde `advisor` varsa, web araştırmasını yalnız `research` varsa başlatır. Göndericilerinde `advisor` olmayan bir turda modelin kendi danışman çağrısı reddedilir. | İki izin uygulanmaz: doğrulanmış her kişinin isteği danışman çağrısı ve web araştırması başlatabilir. |
 | `MCMATE_APPROVAL_PLAN_BIND=0` | Doğrulanmış bir kişinin onay ya da takip mesajı danışmanın geçerli planına ya da süren danışman çağrısına bağlanır; yeni danışman çağrısı başlatmaz. | Bağlama yok: böyle bir mesaj karmaşık bir istek gibi okunuyorsa yeni bir danışman çağrısı başlatır. |
-| `MCMATE_STOP_LEGACY=1` | Süpervizör kısa bir mesajı, yalnız durdurma sözleri, botun adı ya da bir uyandırma kelimesi (önde ya da arkada) ve dolgu sözcükleri içeriyorsa modelsiz "dur" sayar. | Eski kalıp: başta bir uyandırma kelimesi, ardından sabit bir listedeki durdurma sözlerinden biri. Başka biçimdeki "dur" hemen işlenmez; modele sohbet olarak gider. |
-| `MCMATE_STOP_TO_MODEL=1` | Doğrulanmış bir kişinin "dur"u modelsiz işlenir: süren iş iptal edilir, kısa bir cevap gönderilir, o kişinin kuyruktaki eski istekleri düşürülür ve model mesajı yalnız bağlam olarak alır. | Eski yol: Discord'dan ya da bir sohbet kanalından gelen "dur" süren işi yine hemen iptal eder, ama modele gider; model cevap için bir tur harcar ve eski istekler kuyrukta kalır. Oyun içi fısıltıdaki ya da anmadaki "dur" hiçbir şeyi hemen iptal etmez; modele sohbet olarak gider. |
-| `MCMATE_STOP_QUEUE=0` | Doğrulanmış bir "dur" ya da "oyundan çık", o kişinin kuyrukta bekleyen eski isteklerini de düşürür. | Eski istekler kuyrukta kalır ve durdurmadan sonra işlenir. |
-| `MCMATE_STOP_QUEUE_CHAT=0` | Bu kural sohbet kanallarından (Telegram, web paneli) gelen istekleri de kapsar. | Sohbet kanallarından gelen istekler kuyrukta kalır; Discord'dan ve oyun sohbetinden gelenler yine düşürülür. |
 | `MCMATE_EMERGENCY_QUIT=0` | Doğrulanmış bir kişinin "oyundan çık"ı modelsiz işlenir: süren iş iptal edilir ve süpervizör kapanır. | Süpervizör bu sözü aramaz; mesaj modele sıradan bir mesaj olarak gider. |
-| `MCMATE_GAME_COMMAND_TEXT_LEGACY=1` | Oyun içi fısıltıda ya da anmada modelsiz "dur" ve "oyundan çık" oyuncunun kendi sözlerinde aranır. | MCP sunucusunun model için yazdığı etiketli satırda aranır. Etiket o satırın parçası olduğu için böyle bir "dur" ya da "oyundan çık" hemen işlenmez. |
-| `MCMATE_STOP_WORDS_LEGACY=1` | Köprü "durdur", "vazgeç", "cancel", "abort", "please stop" ve "stop it" sözlerini de modelsiz "dur" sayar. | Bu sözleri içermeyen eski sözlük; böyle bir cümle modele istek olarak gider. |
-| `MCMATE_BRIDGE_STOP_RAW_TEXT=1` | Köprünün "dur" saydığı cümle süpervizöre yalın durdurma sözüyle gönderilir; böylece ikisi aynı kararı verir. | Cümle söylendiği gibi gönderilir; söz ve ad listeleri daha kısa olan süpervizör onu "dur" saymayabilir. |
-| `MCMATE_BRIDGE_STOP_AFTER_COMMANDS=1` | Köprü "dur"u kendi ses ve yazı komutlarından önce denetler; "dur" bir komutun açık bıraktığı soruyu da kapatır. | Eski sıra: önce komutlar denetlenir. |
-| `MCMATE_BRIDGE_LEGACY_ORDER=1` | Bir arkadaşın "dur"u köprüden süpervizöre hemen gider: hızlı cevaptan önce ve onay sesi olmadan. | Eski sıra: köprüde "dur" için hızlı yol yoktur; köprü önce hızlı cevabı dener ve cümleyi sıradan bir istek olarak gönderir. |
-| `MCMATE_BRIDGE_STOP_UNVERIFIED_OK=1` | Eklenti modu: olay merkezi "dur"u gönderenin doğrulanmadığını bildirirse köprü durdurmayı başarısız sayar (web paneli hata gösterir). | Böyle bir "dur", merkez hiçbir şeyi durdurmadığı halde yapılmış sayılır. |
 | `MCMATE_PERMISSION_WINDOW_LEGACY=1` | `grant_permission` ve eşya verme yalnız, isteği çalışan model turunun parçası olan ve en çok 5 dakika önce gelmiş doğrulanmış bir kişi adına kabul edilir. Selam, "dur" ve "oyundan çık" böyle bir istek sayılmaz. | Eski pencere: `command` yetkisi olan doğrulanmış bir kişinin her mesajı (selam ya da "dur" dahil) o kişi adına bu çağrılara 5 dakika boyunca, her turda izin verir. |
 | `MCAI_PERMISSION_WINDOW_LEGACY=1` | Eklenti modu: MCP sunucusu `grant_permission` çağrısını yalnız, adı verilen arkadaş son 5 dakika içinde doğrulanmış bir oyun içi fısıltıyla ya da sohbet satırıyla, ya da doğrulanmış bir ses, Discord ya da sohbet mesajıyla istemişse kabul eder. | MCP sunucusu böyle bir isteği aramaz; yarıçap ve süre sınırları yine uygulanır. |
 | `MCMATE_GAME_GRANT_WINDOW=1` | `grant_permission` ve eşya verme penceresini yalnız Discord sesinden ya da yazısından ya da bir sohbet kanalından gelen istek açar. Doğrulanmış bir arkadaşın oyun içi fısıltısı ya da anması açmaz. | Doğrulanmış bir arkadaşın oyun içi fısıltısı ya da anması da pencereyi açar. |
