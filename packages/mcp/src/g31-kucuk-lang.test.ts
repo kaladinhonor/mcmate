@@ -37,7 +37,7 @@ function run(language: string | undefined): any[] {
 
 const texts = (language: string | undefined): string[] => run(language).map((e) => e.text)
 
-test('M3: language tr (and unset: the pre-0.1.1 default) keeps today\'s Turkish text exactly', () => {
+test('M3: language tr keeps today\'s Turkish text exactly', () => {
   const tr = texts('tr')
   assert.deepEqual(tr, [
     'Öldüm (Eve öldürdü). Düşenler: iron sword x1.',
@@ -57,7 +57,23 @@ test('M3: language tr (and unset: the pre-0.1.1 default) keeps today\'s Turkish 
     'iron pickaxe kırılmak üzere: 3/250.',
     'Yakında yabancı oyuncu: Eve, 10 blok.'
   ].map((s) => s))
-  assert.deepEqual(texts(undefined), tr, 'no language given: unchanged')
+})
+
+// Görev 38 EK: English unless a language is chosen. With no option and no MCMATE_LANGUAGE (the MCP started by
+// hand, or plugin mode with no `language` in the settings) the text is English; it used to stay Turkish.
+test('G38 EK: no language at all gives English game event text', () => {
+  const before = process.env.MCMATE_LANGUAGE
+  try {
+    delete process.env.MCMATE_LANGUAGE
+    assert.deepEqual(texts(undefined), texts('en'))
+    process.env.MCMATE_LANGUAGE = ''
+    assert.deepEqual(texts(undefined), texts('en'), 'an empty value counts as unset')
+    process.env.MCMATE_LANGUAGE = 'tr'
+    assert.equal(texts(undefined)[4], 'Alice oyuna girdi.', 'Turkish only when chosen')
+  } finally {
+    if (before === undefined) delete process.env.MCMATE_LANGUAGE
+    else process.env.MCMATE_LANGUAGE = before
+  }
 })
 
 test('M3: language en gives English text, no Turkish left', () => {

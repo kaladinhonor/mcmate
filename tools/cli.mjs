@@ -10,11 +10,12 @@ import { SetupError } from './mcmate/setup.mjs'
 import PL from './platform.mjs'
 import { migrateLegacyEnv } from './env-compat.mjs'
 import { COMMANDS, suggest, UsageError, parseArgs, parseCommandArgs, helpText } from './cli-args.mjs'
-import { loadDelegates, runDelegate, cmdDoctor, cmdLogs, cmdSetup, cmdConfig, cmdModels, cmdLogin, cmdService, cmdCreate, cmdMcp, cmdPlugin } from './cli-commands.mjs'
+import { loadDelegates, privateBridge, runDelegate, cmdDoctor, cmdLogs, cmdSetup, cmdConfig, cmdModels, cmdLogin, cmdService, cmdCreate, cmdMcp, cmdPlugin } from './cli-commands.mjs'
 import { cmdColab } from './mcmate/colab.mjs'
 import { cmdKnowledge } from './cli-commands.mjs'
 import { cmdUpdate } from './mcmate/update.mjs'
 import { packageVersion } from './install-kind.mjs'
+import { firstRun } from './mcmate/first-run.mjs'
 
 export { GLOBAL_FLAGS, COMMANDS, levenshtein, suggest, parseArgs, parseCommandArgs, helpText, SUPERVISOR_FLAGS, supervisorArgs } from './cli-args.mjs'
 
@@ -102,8 +103,15 @@ export async function main(argv, io = {}) {
     // Görev 30: update notice and `mcmate update` overrides for tests ({ version, kind, codeRoot, hostEnv, fetch,
     // timeoutMs, voiceNative }); tools/mcmate/update.mjs updateContext.
     update: io.update,
+    // Görev 38 EK: how the user calls mcmate ('mcmate' or 'npx mcmate'); tests set it, else first-run.mjs works it out.
+    invocation: io.invocation,
   }
 
+  // Görev 38 EK: `mcmate` / `npx mcmate` with no settings file in a terminal offers the setup (first-run.mjs).
+  if (!command && !global['--help']) {
+    const r = await firstRun(ctx, 'bare', (c) => cmdSetup(c, { flags: {} }))
+    if (r !== null) return r
+  }
   if (!command) { outLines(helpText(t)); return global['--help'] ? 0 : 2 }
   if (!Object.prototype.hasOwnProperty.call(COMMANDS, command)) {
     const s = suggest(command, Object.keys(COMMANDS))
@@ -127,6 +135,12 @@ export async function main(argv, io = {}) {
     }
     if (!spec.positional && !spec.subs && args.positionals.length) {
       throw new UsageError('cli.unexpectedArgument', { command, value: args.positionals[0] })
+    }
+    // Görev 38 EK: `mcmate start` without a settings file offers the setup (terminal) or says how to run it.
+    // The private launcher of this checkout (private bridge) keeps its own start path.
+    if (command === 'start' && !args.flags['--dry-run'] && !privateBridge(ctx, command, args.raw)) {
+      const r = await firstRun(ctx, 'start', (c) => cmdSetup(c, { flags: {} }))
+      if (r !== null) return r
     }
     if (spec.delegate) return await runDelegate(ctx, command, args)
     switch (command) {

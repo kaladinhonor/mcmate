@@ -31,6 +31,8 @@ Three ways to install it:
 - **Keep it:** `npm i -g mcmate`, then `mcmate setup` and `mcmate start`.
 - **Installed into a folder** with `npm i mcmate` (the command the npm website shows): run it from that folder with `npx mcmate setup`, `npx mcmate start` and `npx mcmate doctor`. Settings and data still go to the user data folder, never into the project folder.
 
+After installing, type `npx mcmate` (or `mcmate` after `npm i -g`): with no settings yet it offers to start the setup. Run `mcmate setup` again any time later. mcmate speaks English unless you choose Turkish (the setup's language question, `--lang tr` or `MCMATE_LANG=tr`).
+
 `mcmate setup` asks for the language, a model per role, the server, the bot name, the owner and friends. `mcmate --version` (or `-v`) prints the installed version. `mcmate doctor` checks the installation, `mcmate status` shows what runs, `mcmate stop` stops everything, `mcmate update` updates mcmate. Details: [docs/setup.md](docs/setup.md).
 
 The npm package is about 17 MB (about 160 MB unpacked) and carries the patched Minecraft 26.3 protocol stack ready to run: nothing is built on your computer and mcmate itself has no install script. It never writes into its own folder. Your settings and data go to your user data folder: `%APPDATA%\mcmate` on Windows, `~/Library/Application Support/mcmate` on macOS, `$XDG_DATA_HOME/mcmate` (else `~/.local/share/mcmate`) on Linux; `--root` or `MCMATE_ROOT` picks another folder ([where settings are stored](docs/setup.md#where-settings-are-stored)). `mcmate start`, `status` and `doctor` tell you when a newer release exists, at most once a day and never while the bot starts; `MCMATE_NO_UPDATE_CHECK=1` turns that off ([update](docs/setup.md#update)).

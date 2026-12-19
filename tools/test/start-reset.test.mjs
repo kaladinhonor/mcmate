@@ -14,6 +14,8 @@ test('start --reset-connection --dry-run reports, --reset-connection deletes the
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mcmate-reset-'))
   const w = (rel, text) => { fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true }); fs.writeFileSync(path.join(root, rel), text) }
   w('packages/supervisor/dist/index.js', '')
+  // Görev 38 EK: `start` without a settings file stops (non-interactive) or offers the setup; this test starts.
+  w('config.json', '{}')
   w('packages/mcp/dist/mcp-server.js', '')
   w('packages/bot/mcp-profiles.json', JSON.stringify({ varsayilan: 'yerel', profiller: { yerel: { AGENT_DB: 'bot/data/agent.sqlite' } } }))
   const state = path.join(root, 'packages', 'bot', 'data', 'agent.sqlite.baglanti.json')

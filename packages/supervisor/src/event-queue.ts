@@ -237,7 +237,8 @@ function clean(s: string): string {
 /**
  * Model-facing event labels (Görev 14 B4). The label language follows the install `language` setting
  * (index.ts calls setEventLabelLanguage). 'en' is the open-source default; 'tr' keeps the labels the private
- * bot prompt (bot/CLAUDE.md) was written for. Module default stays 'tr' so existing behaviour does not change
+ * bot prompt (bot/CLAUDE.md) was written for. Module default stays 'tr' for the tests only: index.ts always sets it from
+ * the settings at start (schema default 'en', Görev 38 EK), so users never see this default. Existing behaviour does not change
  * when nothing sets it.
  */
 export interface EventLabels {

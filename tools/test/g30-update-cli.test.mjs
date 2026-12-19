@@ -104,6 +104,8 @@ test('update command: registered with --yes and --json; help text in both langua
 
 test('start: one line from the cache, never waits for the network; a stale cache starts a detached refresh', async () => {
   const root = tmp()
+  // Görev 38 EK: `start` without a settings file stops (non-interactive) or offers the setup; this test starts.
+  fs.writeFileSync(path.join(root, 'config.json'), '{}')
   writeCache(root, { checkedAt: new Date(NOW.getTime() - 60_000).toISOString(), source: 'npm', current: '0.1.1', latest: '0.2.0' })
   const net = fakeNet({ hang: true })
   const t0 = Date.now()

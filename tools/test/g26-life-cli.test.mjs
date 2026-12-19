@@ -103,6 +103,8 @@ test('incident: the private bridge serves its own checkout only; with another --
   // private launcher on the real install (8 starts, 4 stops during a simulation).
   const home = tmp('mcmate-g26-home-')
   const other = tmp('mcmate-g26-other-')
+  // Görev 38 EK: `start` without a settings file stops before the launcher; this root has one so the start goes on.
+  fs.writeFileSync(path.join(other, 'config.json'), '{}')
   const script = path.join(home, 'launcher.mjs')
   fs.writeFileSync(script, '')
   const delegates = {

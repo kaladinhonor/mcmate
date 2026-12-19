@@ -80,7 +80,7 @@ export function privateDelegates(ctx) {
 }
 
 /** Private bridge target for a command, or null in the open-source layout (no bridge, another root, or its script is missing). */
-function privateBridge(ctx, command, raw) {
+export function privateBridge(ctx, command, raw) {
   const tr = privateDelegates(ctx)?.translate(command, raw)
   return tr && fs.existsSync(tr.script) ? tr : null
 }

@@ -101,6 +101,8 @@ test('B2 refresh process: ends right after the cache is written, even when the r
 // start now records the attempt before it starts the helper.
 test('B3 start: a second start right after the first does not start a second refresh (one request per 24 h)', async () => {
   const root = tmp()
+  // Görev 38 EK: `start` without a settings file stops (non-interactive) or offers the setup; this test starts.
+  fs.writeFileSync(path.join(root, 'config.json'), '{}')
   const a = await run(['--root', root, 'start'], { update: rel() })
   assert.equal(a.spawned.length, 1, 'the first start refreshes the missing cache')
   const b = await run(['--root', root, 'start'], { update: rel() })

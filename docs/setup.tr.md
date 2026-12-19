@@ -75,11 +75,13 @@ npx mcmate setup
 
 ## Sihirbazı çalıştır
 
+Henüz ayar dosyası yokken komutsuz ilk `mcmate` (ya da `npx mcmate`) kurulumu önerir: "Kurulumu şimdi başlatayım mı? (E/h, Enter=evet)". Enter sihirbazı başlatır; `h` sonrası için komutu yazar (`npm i -g` ile kurulduysa `mcmate setup`, değilse `npx mcmate setup`). Ayar yokken `mcmate start` da aynı teklifi yapar; terminal yoksa (betik, hizmet) kurulum komutunu söyleyen bir hatayla durur. Ayar varsa ya da terminal yoksa yalnız `mcmate` eskisi gibi yardımı yazar. npm kurulumdan sonra kendisi bir şey yazmaz: npm kurulum betiklerinin çıktısını gizler, mcmate'in de bilerek kurulum betiği yoktur.
+
 `[Köşeli parantez]` içindeki değeri kabul etmek için Enter'a bas. Yapıştırdığın anahtarlar yazarken gizlenir ve hiçbir zaman yazdırılmaz.
 
 ### Sorular
 
-1. **Dil**: `en` ya da `tr`. Sihirbazın, komut satırının ve botun sohbet dilini belirler; ayrıca modelsiz "dur" cevabının, MCP sunucusunun oyun olayı metinlerinin ve süpervizörün modelsiz bildirimlerinin dilidir.
+1. **Dil**: `en` ya da `tr`, varsayılan `en`. Dil açıkça seçilmedikçe mcmate İngilizcedir: bu cevap (ayar dosyasındaki `language`), `--lang` ya da `MCMATE_LANG`. İşletim sisteminin dili kullanılmaz. Sihirbazın, komut satırının ve botun sohbet dilini belirler; ayrıca modelsiz "dur" cevabının, MCP sunucusunun oyun olayı metinlerinin ve süpervizörün modelsiz bildirimlerinin dilidir.
 2. **Sağlayıcılar**: listeden bir ya da birkaçını seç. Her API anahtarlı sağlayıcı için ortam değişkeninin *adını* (ör. `ANTHROPIC_API_KEY`) verirsin, istersen anahtarı yapıştırırsın. Abonelik girişleri risk uyarısıyla gösterilir ve `I understand` yazmanı ister.
 3. **Rol başına model**: *oyuncu* oyunda hareket eder, *danışman* büyük işleri planlar. Önbellekteki model listesinden seç, bir model kimliği yaz ya da `auto` bırak (önerilen model seçilir).
 4. **Saatlik bütçe**: saatte en çok model çağrısı (varsayılan 400) ve isteğe bağlı olarak saatte en çok USD (`budgets.player`). Sınırda bot saat penceresinin kalanında kendi başına hareket etmeyi bırakır; doğrulanmış arkadaşların istekleri sınırın 1,5 katına kadar yanıtlanır, sonra her şey bekler (bkz. [Bütçeler ve sınırlar](#bütçeler-ve-sınırlar)).
@@ -463,7 +465,7 @@ Kaynak checkout'u klasörü silinerek kaldırılır.
 
 - `mcmate doctor` kurulumu hiçbir şeyi değiştirmeden denetler; `mcmate status` ve `mcmate logs` neyin çalıştığını gösterir.
 - `mcmate help <komut>` bir komutun seçeneklerini listeler. Bilinmeyen komutlara en yakın komut önerilir.
-- `mcmate --lang tr <komut>` ya da `MCMATE_LANG=tr` arayüz dilini tek çalıştırma için değiştirir.
+- `mcmate --lang tr <komut>` ya da `MCMATE_LANG=tr` arayüz dilini tek çalıştırma için değiştirir. Bunlar ve ayarlarda `language` yoksa Türkçe bir sistemde de her şey İngilizcedir.
 - `npm run vendor:stack` bir arşivi indiremezse yeniden dener, sonra adresi ve nedeni yazar. O dosyayı kendin indir ve `--mcdata-base <dosya>` ile ver (`MCMATE_VENDOR_FETCH_ATTEMPTS` deneme sayısını belirler, 1 ile 10 arası).
 - Güncellemeden sonra bir davranış mı değişti? [Ortam anahtarları](flags.tr.md) bu sürümde değişen varsayılanları geri getiren anahtarları listeler.
 

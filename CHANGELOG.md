@@ -9,6 +9,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 
 - Three install paths are documented: try it with `npx mcmate setup`, keep it with `npm i -g mcmate`, or install it into a folder with `npm i mcmate` and run `npx mcmate setup`, `start` and `doctor` from that folder. Settings and data go to the user data folder in all three.
 - `mcmate --version` (or `-v`) prints the installed version.
+- **First run:** `mcmate` or `npx mcmate` without a command, with no settings file yet and in a terminal, says hello and asks "Start the setup now? (Y/n, Enter = yes)"; no prints the setup command for this install (`mcmate setup` or `npx mcmate setup`). `mcmate start` without settings makes the same offer, and without a terminal stops with an error that names the setup command instead of the doctor list. npm prints nothing after an install (it hides install script output and mcmate has no install script), so this is where the setup starts.
 - A "Known install warnings" section in `docs/setup.md` explains the warnings that remain (EBADENGINE for Discord voice on Node older than 24.17, the deprecated `@discordjs/voice` development build, `npm audit`, npm's own notices).
 - `mcmate setup` now says when the Node.js version is too old for the Discord voice channel.
 
@@ -17,6 +18,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 - Voice: Opus now comes from `opusscript` (libopus compiled to WebAssembly) instead of `@discordjs/opus`. No dependency of mcmate needs an install script any more (mcmate itself never had one), and `--allow-scripts=@discordjs/opus` is no longer needed. Decoding 60 s of 48 kHz stereo audio takes 0.35 % of real time instead of 0.26 %; encoding takes 1.32 % instead of 1.24 %. Same codec, same sound quality. The only native voice module left is the optional `sherpa-onnx-node`, a prebuilt package without an install script.
 - The update check asks again after an upgrade instead of showing an older "latest" for up to a day. It used to say "up to date (latest: 0.0.1)" right after installing 0.2.0.
 - `mcmate update` no longer prints the allow-scripts voice note.
+- **English unless chosen.** The language is Turkish only when chosen explicitly: `--lang`, `MCMATE_LANG` or `language` in the settings file. The command line no longer follows the operating system language (a Turkish Windows without settings used to get Turkish output), the wizard's language question defaults to `en`, the MCP server's game event texts are English when no language reaches it (plugin mode without `language`; they used to be Turkish). The supervisor, the voice bridge and plugin mode already followed the `language` setting with the default `en`.
 
 ### Removed
 

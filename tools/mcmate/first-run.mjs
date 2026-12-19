@@ -1,0 +1,63 @@
+// Görev 38 EK: the first run. npm hides the output of install scripts and the package deliberately has none,
+// so `npm i mcmate` ends without a word. The first `mcmate` / `npx mcmate` (no arguments) and a `mcmate start` without
+// a settings file therefore offer the setup themselves:
+//   interactive terminal  short welcome + "Start the setup now? (Y/n, Enter = yes)"; yes runs `mcmate setup`, no prints
+//                         the setup command of this install (`mcmate setup` after `npm i -g`, else `npx mcmate setup`)
+//   no terminal           bare `mcmate`: the help text as before (exit 2); `start`: a clear error with the command (exit 1)
+// A settings file that exists (config.local.json or config.json, or --config / MCMATE_CONFIG) skips all of this.
+import fs from 'node:fs'
+import { installKind } from '../install-kind.mjs'
+import { childEnv } from '../child-env.mjs'
+import { createPrompter } from './setup.mjs'
+import { updateKind } from './update.mjs'
+
+/** Enter, y/yes, e/evet start the setup; anything else does not. */
+export function wantsSetup(answer) {
+  return /^(|y|yes|e|evet)$/i.test(String(answer ?? '').trim())
+}
+
+/**
+ * How the user calls mcmate in this install: 'mcmate' after a global npm install (the bin is on PATH), else
+ * 'npx mcmate' (npx cache, a folder install with `npm i mcmate`, a clone or an unpacked source tree).
+ * `npmGlobal()` answers whether an 'npm' install is the global one (it asks `npm root -g`, so it runs only then).
+ */
+export function cliInvocation({ kind = installKind(), npmGlobal = () => false } = {}) {
+  if (kind === 'npm') return npmGlobal() ? 'mcmate' : 'npx mcmate'
+  return 'npx mcmate'
+}
+
+function invocationOf(ctx) {
+  if (ctx.invocation) return ctx.invocation
+  return cliInvocation({
+    npmGlobal: () => updateKind({ base: 'npm', platform: ctx.platform, spawnSyncImpl: ctx.spawnSync, env: childEnv('helper', ctx.env, { platform: ctx.platform }) }) === 'npm-global',
+  })
+}
+
+/**
+ * `mode` 'bare' (`mcmate` without a command) or 'start'. Returns null when nothing is to be done here (settings exist,
+ * or a bare call without a terminal: the caller prints the help), else the exit code. `runSetup(ctx)` runs the wizard.
+ */
+export async function firstRun(ctx, mode, runSetup) {
+  if (fs.existsSync(ctx.configFile)) return null
+  const { t } = ctx
+  if (!ctx.interactive) {
+    if (mode === 'bare') return null
+    ctx.err(t('firstRun.noConfig', { file: ctx.configFile, command: `${invocationOf(ctx)} setup` }))
+    return 1
+  }
+  const own = !ctx.prompter
+  const p = ctx.prompter ?? createPrompter({ input: ctx.stdin, output: ctx.stdoutStream })
+  try {
+    ctx.out(t('firstRun.welcome'))
+    const answer = await p.ask(t('firstRun.offer'), '')
+    if (!wantsSetup(answer)) {
+      ctx.out(t('firstRun.later', { command: `${invocationOf(ctx)} setup` }))
+      return mode === 'bare' ? 0 : 1
+    }
+    // The wizard reuses this prompter (one reader on stdin).
+    if (own) ctx.prompter = p
+    return await runSetup(ctx)
+  } finally {
+    if (own) { ctx.prompter = undefined; p.close() }
+  }
+}

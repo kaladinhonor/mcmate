@@ -75,11 +75,13 @@ npx mcmate setup
 
 ## Run the wizard
 
+The first `mcmate` (or `npx mcmate`) without a command offers the setup when there is no settings file yet: "Start the setup now? (Y/n, Enter = yes)". Enter starts the wizard; `n` prints the command for later (`mcmate setup` after `npm i -g`, else `npx mcmate setup`). `mcmate start` without settings makes the same offer; without a terminal (a script, a service) it stops with an error that names the setup command. With settings, or without a terminal, `mcmate` alone prints the help as before. npm itself prints nothing after the install: npm hides the output of install scripts and mcmate deliberately has none.
+
 Press Enter to accept the value shown in `[brackets]`. Keys you paste are hidden while you type and are never printed.
 
 ### Questions
 
-1. **Language**: `en` or `tr`. It sets the language of the wizard, the command line and the bot's chat, and also of the model-free "stop" reply, the game event texts of the MCP server and the supervisor's model-free notifications.
+1. **Language**: `en` or `tr`, default `en`. mcmate is English unless a language is chosen explicitly: this answer (`language` in the settings file), `--lang` or `MCMATE_LANG`. The operating system language is not used. It sets the language of the wizard, the command line and the bot's chat, and also of the model-free "stop" reply, the game event texts of the MCP server and the supervisor's model-free notifications.
 2. **Providers**: pick one or more from the list. For each API-key provider you give the *name* of the environment variable (for example `ANTHROPIC_API_KEY`) and may paste the key. Subscription logins are shown with a risk warning and need you to type `I understand`.
 3. **Model per role**: the *player* acts in the game, the *advisor* plans bigger jobs. Pick from the cached model list, type a model id, or keep `auto` (the recommended model is chosen for you).
 4. **Hourly budget**: the maximum number of model calls per hour (default 400) and, optionally, a maximum in USD per hour (`budgets.player`). At the limit the bot stops acting on its own for the rest of the hour window; requests from verified friends are still answered up to 1.5 times the limit, then everything waits (see [Budgets and limits](#budgets-and-limits)).
@@ -463,7 +465,7 @@ A source checkout is removed by deleting its folder.
 
 - `mcmate doctor` checks the installation without changing anything; `mcmate status` and `mcmate logs` show what is running.
 - `mcmate help <command>` lists the options of a command. Unknown commands get a suggestion of the closest one.
-- `mcmate --lang tr <command>` or `MCMATE_LANG=tr` switches the interface language for one run.
+- `mcmate --lang tr <command>` or `MCMATE_LANG=tr` switches the interface language for one run. Without them and without `language` in the settings, everything is English, also on a Turkish system.
 - If `npm run vendor:stack` cannot download an archive, it tries again and then names the address and the reason. Download that file yourself and pass it with `--mcdata-base <file>` (`MCMATE_VENDOR_FETCH_ATTEMPTS` sets the number of tries, 1 to 10).
 - A behaviour changed after an update? [Environment switches](flags.md) lists the switches that restore the defaults this release changed.
 
