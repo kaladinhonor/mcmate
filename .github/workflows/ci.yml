@@ -43,7 +43,7 @@ jobs:
       - name: Lint (ESLint, JavaScript only; TypeScript is checked by the compiler)
         if: ${{ matrix.os == 'ubuntu-latest' && matrix.node == 26 }}
         run: npm run lint
-      - name: Type check (tsc --noEmit: the MCP server, and the voice bridge JavaScript that opts in with // @ts-check)
+      - name: Type check (tsc --noEmit on the MCP server, and on the voice bridge JavaScript that opts in with // @ts-check)
         if: ${{ matrix.os == 'ubuntu-latest' && matrix.node == 26 }}
         # The compiler does not depend on the operating system or on the Node version of the leg, so one run is enough.
         run: npm run typecheck
