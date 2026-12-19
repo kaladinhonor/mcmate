@@ -749,7 +749,7 @@
   "wiz.name.claude-subscription": "Claude subscription",
   "wiz.name.chatgpt-subscription": "ChatGPT subscription",
   "wiz.name.copilot-subscription": "Copilot subscription",
-  "wiz.keyPage": "Get a {name} key here: {url}",
+  "wiz.keyPage": "Get your {name} key here: {url}",
   "wiz.key": "Paste your {name} API key (hidden; Enter = I will add it to .env later)",
   "wiz.key.isName": "That looks like the key's name from the website. Paste the key itself: a long text that starts with {prefix}.",
   "wiz.key.isNameGeneric": "That looks like the key's name from the website. Paste the key itself (a long random text), not its name.",

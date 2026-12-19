@@ -95,7 +95,7 @@ This is a short run on Windows. The fake key was refused by Anthropic, and "Keep
 ◇  Which AI should the bot use?
 │  Anthropic (Claude) API key
 │
-●  Get a Anthropic key here: https://console.anthropic.com/settings/keys
+●  Get your Anthropic key here: https://console.anthropic.com/settings/keys
 │
 ◇  Paste your Anthropic API key (hidden; Enter = I will add it to .env later)
 │  ▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪
