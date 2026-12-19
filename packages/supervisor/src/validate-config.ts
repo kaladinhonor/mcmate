@@ -230,11 +230,9 @@ export function settingsNotices(s: Pick<Settings, 'session' | 'voice'>, env: Nod
     out.push('voice.bridge.url is plain http to a non-loopback host (allowed by MCMATE_BRIDGE_URL_ALLOW_HTTP=1): the bridge key and what the bot says travel unencrypted')
   // Second review: an inherited cloud-provider switch is removed from the Claude child's environment without a
   // word; someone who set it on purpose would land on the configured login unnoticed. Names only, never values.
-  if (env.MCMATE_CHILD_HOST_ENV !== 'inherit') {
-    const cloud = Object.keys(env).filter((k) => /^CLAUDE_CODE_USE_(?:BEDROCK|VERTEX|FOUNDRY)$/i.test(k) && String(env[k] ?? '').trim() !== '' && env[k] !== '0')
-    if (cloud.length)
-      out.push(`${cloud.sort().join(', ')} is set in the environment but is not passed to the Claude process of the player or the advisor: they use the provider and login from the settings (MCMATE_CHILD_HOST_ENV=inherit passes the host's variables through)`)
-  }
+  const cloud = Object.keys(env).filter((k) => /^CLAUDE_CODE_USE_(?:BEDROCK|VERTEX|FOUNDRY)$/i.test(k) && String(env[k] ?? '').trim() !== '' && env[k] !== '0')
+  if (cloud.length)
+    out.push(`${cloud.sort().join(', ')} is set in the environment but is not passed to the Claude process of the player or the advisor: they use the provider and login from the settings`)
   const tz = timeZoneProblem(env)
   if (tz) out.push(tz)
   return out

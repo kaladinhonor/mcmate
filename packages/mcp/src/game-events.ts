@@ -34,8 +34,11 @@ export interface GameEventNotifierOptions {
   joinGraceMs?: number
   /**
    * Text language (the install `language` setting): 'tr*' = Turkish, anything else = English. Default: the
-   * MCMATE_LANGUAGE variable (set by the plugin launcher); when it is absent the text stays Turkish (the
-   * pre-0.1.1 behaviour, so a launcher that does not forward the setting changes nothing).
+   * MCMATE_LANGUAGE variable. Both launchers write it from the settings (supervisor/src/settings/runtime.ts
+   * settingsMcpEnv; schema default `en` when `language` is not set): the supervisor always (standalone mode), the
+   * plugin launcher (tools/mcmate/mcp-launch.mjs) whenever it reads a settings file and the supervisor is built. Only
+   * when the variable is absent altogether (the MCP started by hand, by an older launcher, or plugin mode without
+   * settings or build) the text stays Turkish, as before 0.1.1. An empty value counts as absent.
    */
   language?: string
 }
@@ -99,6 +102,7 @@ const TEXT_EN: GameText = {
 }
 
 function gameText(language: string | undefined): GameText {
+  // Unset or empty MCMATE_LANGUAGE = Turkish (see GameEventNotifierOptions.language); the launchers set it from the settings.
   const lang = (language ?? process.env.MCMATE_LANGUAGE ?? '').trim()
   return lang === '' || /^tr\b/i.test(lang) ? TEXT_TR : TEXT_EN
 }

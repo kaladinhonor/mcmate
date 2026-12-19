@@ -91,14 +91,14 @@ test('reflex: emergency eat (90) after retreat/defend, never while a low-health 
   assert.equal(evaluateQuickReflex({ ...calm, food: 10, safeFoodCount: 0, inventory: inv('rotten_flesh') }).type, 'none')
 })
 
-test('reflex: MCAI_YEMEK_ESKI=1 restores the old safe-moment rule', () => {
-  process.env.MCAI_YEMEK_ESKI = '1'
+test('reflex: MCMATE_FOOD_LEGACY=1 restores the old safe-moment rule', () => {
+  process.env.MCMATE_FOOD_LEGACY = '1'
   try {
     assert.equal(evaluateQuickReflex({ ...calm, health: 19, food: 17, inventory: inv('cooked_beef') }).type, 'eat')
     const old = evaluateQuickReflex({ ...calm, health: 5, food: 15, inventory: inv('bread') })
     assert.equal(old.type === 'eat' && old.priority, 30, 'no emergency (preempting) eat in the old rule')
     assert.equal(legacyChoice(inv('cooked_beef', 'bread')), 'cooked_beef')
-  } finally { delete process.env.MCAI_YEMEK_ESKI }
+  } finally { delete process.env.MCMATE_FOOD_LEGACY }
 })
 
 test('simulation old vs new: fewer eats, less waste, no raw meat eaten when cooking is possible', () => {

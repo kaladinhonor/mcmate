@@ -78,7 +78,7 @@ test('A1: olay anahtarı kökteki .runtime\'dan; eski OSS yeri (packages/.runtim
     assert.equal(olayAnahtari({ env: {}, kok: d }), A, 'yeni yazılan kök anahtarı');
     utimesSync(path.join(d, '.runtime', 'olay-anahtari'), new Date(Date.now() - 120_000), new Date(Date.now() - 120_000));
     assert.equal(olayAnahtari({ env: {}, kok: d }), B, 'daha yeni olan kazanır (bayat dosya seçilmez)');
-    assert.equal(olayAnahtari({ env: { MCAI_OLAY_ANAHTARI: 'c'.repeat(30) }, kok: path.join(d, 'yok') }), 'c'.repeat(30), 'dosya yoksa ortam');
+    assert.equal(olayAnahtari({ env: { MCMATE_EVENT_KEY: 'c'.repeat(30) }, kok: path.join(d, 'yok') }), 'c'.repeat(30), 'dosya yoksa ortam');
   } finally { rmSync(d, { recursive: true, force: true }); }
 });
 

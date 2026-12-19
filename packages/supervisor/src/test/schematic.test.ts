@@ -531,13 +531,13 @@ function insaKur(o: { parcaEnCok?: number; buyukEsik?: number } = {}) {
   return { kok, durum, satirlar, si, bilgi: bilgi!, insa: insa!, metin }
 }
 
-test('SemaInsa: araç adları; sema_bilgi özet + eksik; büyük yapı onay uyarısı; izinsiz yol → ret metni (fırlatmaz)', async () => {
+test('SemaInsa: araç adları; schematic_info özet + eksik; büyük yapı onay uyarısı; izinsiz yol → ret metni (fırlatmaz)', async () => {
   const k = insaKur()
   assert.deepEqual(
     k.si.araclar().map((a) => a.name),
     [...SEMA_ARAC_ADLARI],
   )
-  const r = await k.bilgi.handler({ dosya: 'ev.schem' }, {})
+  const r = await k.bilgi.handler({ file: 'ev.schem' }, {})
   const m = k.metin(r)
   assert.match(m, /50 blok/)
   assert.match(m, /Eksik \(envantere göre\): 20 stone/)
@@ -546,32 +546,32 @@ test('SemaInsa: araç adları; sema_bilgi özet + eksik; büyük yapı onay uyar
   assert.ok(!(r as any).isError)
 
   const kucukEsik = insaKur({ buyukEsik: 10 })
-  assert.match(k.metin(await kucukEsik.bilgi.handler({ dosya: 'ev.schem' }, {})), /BÜYÜK YAPI: önce arkadaşa malzeme listesini söyle ve onay iste; onay gelmeden sema_insa çağırma\./)
+  assert.match(k.metin(await kucukEsik.bilgi.handler({ file: 'ev.schem' }, {})), /BÜYÜK YAPI: önce arkadaşa malzeme listesini söyle ve onay iste; onay gelmeden schematic_build çağırma\./)
 
-  const kac = await k.bilgi.handler({ dosya: '../../gizli/token.schem' }, {})
+  const kac = await k.bilgi.handler({ file: '../../gizli/token.schem' }, {})
   assert.equal((kac as any).isError, true)
   assert.match(k.metin(kac), /Plan okunamadı: .*\.\./)
-  const exe = await k.bilgi.handler({ dosya: 'virus.exe' }, {})
+  const exe = await k.bilgi.handler({ file: 'virus.exe' }, {})
   assert.match(k.metin(exe), /uzantı/)
 })
 
 test('SemaInsa: köken/parça akışı ve genislet', async () => {
   const k = insaKur()
   // Köken yokken
-  assert.match(k.metin(await k.insa.handler({ dosya: 'ev.schem', parca: 2 }, {})), /önce sema_insa/)
+  assert.match(k.metin(await k.insa.handler({ file: 'ev.schem', part: 2 }, {})), /önce schematic_build/)
   const yok = k.si.genislet('building.place_blueprint_resilient', { sema: 'ev.schem', parca: 1 })
   assert.equal(yok?.ok, false)
   // Bağlı değilken
   k.durum.connected = false
-  const bagsiz = await k.insa.handler({ dosya: 'ev.schem', parca: 1 }, {})
+  const bagsiz = await k.insa.handler({ file: 'ev.schem', part: 1 }, {})
   assert.match(k.metin(bagsiz), /oyunda değil/)
   assert.equal((bagsiz as any).isError, true)
   k.durum.connected = true
 
-  const r1 = k.metin(await k.insa.handler({ dosya: 'ev.schem', parca: 1 }, {}))
+  const r1 = k.metin(await k.insa.handler({ file: 'ev.schem', part: 1 }, {}))
   assert.ok(r1.includes('run_skill {"skillId":"building.place_blueprint_resilient","params":{"sema":"ev.schem","parca":1},"background":true}'), r1)
   assert.match(r1, /Parça 1\/3: 20 blok \(20 stone\)/)
-  assert.match(r1, /sema_insa \{"dosya":"ev.schem","parca":2\}/)
+  assert.match(r1, /schematic_build \{"file":"ev.schem","part":2\}/)
   assert.doesNotMatch(r1, /"x"|placements/)
   assert.deepEqual(k.satirlar.at(-1), { t: 'sema_koken', dosya: 'ev.schem', koken: { x: 12, y: 64, z: -4 }, blok: 50, toplamParca: 3 })
 
@@ -597,7 +597,7 @@ test('SemaInsa: köken/parça akışı ve genislet', async () => {
 
   // Bot yürüse de parca>1 aynı kökeni kullanır; ad büyük/küçük harf duyarsız
   k.durum.position = { x: 500, y: 70, z: 500 }
-  const r3 = k.metin(await k.insa.handler({ dosya: 'ev.schem', parca: 3 }, {}))
+  const r3 = k.metin(await k.insa.handler({ file: 'ev.schem', part: 3 }, {}))
   assert.match(r3, /Parça 3\/3: 10 blok/)
   assert.match(r3, /Bu son parça/)
   const g3 = k.si.genislet('building.place_blueprint', { sema: 'EV.schem', parca: 3, scaffoldItems: ['dirt'] })
@@ -624,22 +624,22 @@ test('SemaInsa: köken/parça akışı ve genislet', async () => {
   assert.match((disari as { mesaj: string }).mesaj, /aralık dışı/)
   assert.equal(k.si.genislet('building.place_blueprint_resilient', { sema: 'baska.schem', parca: 1 })?.ok, false)
   assert.equal(k.si.genislet('building.place_blueprint_resilient', { sema: 'ev.schem', parca: '1' })?.ok, false)
-  assert.match(k.metin(await k.insa.handler({ dosya: 'ev.schem', parca: 9 }, {})), /aralık dışı/)
+  assert.match(k.metin(await k.insa.handler({ file: 'ev.schem', part: 9 }, {})), /aralık dışı/)
 
   // Başka plana parca 1 → aktif değişir; eski plan parca 2 reddedilir
-  const rb = k.metin(await k.insa.handler({ dosya: 'baska.schem', parca: 1 }, {}))
+  const rb = k.metin(await k.insa.handler({ file: 'baska.schem', part: 1 }, {}))
   assert.match(rb, /Parça 1\/1: 1 blok \(1 oak_planks\)/)
   assert.match(rb, /Envanterde eksik: 1 oak_planks/)
-  assert.match(k.metin(await k.insa.handler({ dosya: 'ev.schem', parca: 2 }, {})), /önce sema_insa/)
+  assert.match(k.metin(await k.insa.handler({ file: 'ev.schem', part: 2 }, {})), /önce schematic_build/)
   const gb = k.si.genislet('building.place_blueprint_resilient', { sema: 'baska.schem', parca: 1 })
   assert.ok(gb && gb.ok)
   if (gb && gb.ok) assert.deepEqual(gb.params.placements, [{ item: 'oak_planks', x: 502, y: 70, z: 500 }])
 })
 
-test('SemaInsa: okunamayan plan sema_insa\'da da ret metni; köken kurulmaz', async () => {
+test('SemaInsa: okunamayan plan schematic_build\'da da ret metni; köken kurulmaz', async () => {
   const k = insaKur()
   fs.writeFileSync(path.join(k.kok, 'bozuk.schem'), Buffer.from('çöp'))
-  const r = await k.insa.handler({ dosya: 'bozuk.schem', parca: 1 }, {})
+  const r = await k.insa.handler({ file: 'bozuk.schem', part: 1 }, {})
   assert.equal((r as any).isError, true)
   assert.match(k.metin(r), /Plan okunamadı/)
   assert.deepEqual(k.si.ozet(), { aktif: null, parca: 0, toplamParca: 0 })

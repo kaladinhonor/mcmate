@@ -13,7 +13,7 @@ const DISCORD_PREFIX = 'mcp__discord__'
 
 /**
  * Tools that stay available while the gate is closed. Everything else is refused (an unknown or new tool counts as
- * an action). The minecraft list is the MCP server's passive-tool list (minecraft-agent-mcp/src/plugin-mode.ts
+ * an action). The minecraft list is the MCP server's passive-tool list (minecraft-agent-mcp/src/plugin-mode-config.ts
  * PASSIVE_TOOLS) cut to the tools the supervisor offers its model at all (permissions.ts MINECRAFT_TOOL_NAMES):
  * tools that move the bot or open a container (run_skill, inspect_container, inspect_villager) and tools that write
  * lasting state (mark_location, grant_permission, minecraft_library_add) are actions; cancel_action and
@@ -44,9 +44,9 @@ export const STOP_GATE_FREE_TOOLS: ReadonlySet<string> = new Set([
     'revoke_permission',
     'semantic_search',
   ].map((t) => `${MINECRAFT_PREFIX}${t}`),
-  // Bot tools: talking, notes, reading a plan and dropping a build. Not sema_insa (starts or resumes a build) and
-  // not danisman_iste (starts a paid advisor call whose plan asks for new actions).
-  ...['say', 'notes_context', 'notes_read', 'notes_edit', 'notes_create', 'sema_bilgi', 'sema_iptal'].map((t) => `${BOT_PREFIX}${t}`),
+  // Bot tools: talking, notes, reading a plan and dropping a build. Not schematic_build (starts or resumes a build) and
+  // not ask_advisor (starts a paid advisor call whose plan asks for new actions).
+  ...['say', 'notes_context', 'notes_read', 'notes_edit', 'notes_create', 'schematic_info', 'schematic_cancel'].map((t) => `${BOT_PREFIX}${t}`),
   ...['get_messages', 'send_message'].map((t) => `${DISCORD_PREFIX}${t}`),
 ])
 

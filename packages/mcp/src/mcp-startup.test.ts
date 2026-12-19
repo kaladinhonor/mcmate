@@ -22,10 +22,10 @@ async function start(env: Record<string, string>) {
   const dir = mkdtempSync(join(tmpdir(), 'mcai-start-'))
   const base: Record<string, string> = {
     MINECRAFT_HOST: '127.0.0.1', MINECRAFT_AUTH: 'offline', MINECRAFT_USERNAME: 'StartProbe', MINECRAFT_VERSION: '26.3',
-    SERVER_PROFILE: 'local', AGENT_DB: join(dir, 'agent.sqlite'), STATUS_PORT: '0', MCAI_LOG_DIR: join(dir, 'log'),
+    SERVER_PROFILE: 'local', AGENT_DB: join(dir, 'agent.sqlite'), STATUS_PORT: '0', MCMATE_LOG_DIR: join(dir, 'log'),
     MCP_TOOL_CONNECT_WAIT_MS: '0', MCP_REFLEX_SUPERVISOR: '0', EVENT_PUSH_URL: '', MCP_RECONNECT_BASE_MS: '600000'
   }
-  for (const key of ['MCAI_STATE_FILE', 'MCAI_GERCEK_IZIN', 'MCAI_BAGLANTI_KILIDI', 'FORBIDDEN_ACCOUNTS']) delete process.env[key]
+  for (const key of ['MCMATE_STATE_FILE', 'MCAI_STATE_FILE', 'MCMATE_REAL_SERVER_PERMIT', 'MCAI_GERCEK_IZIN', 'MCMATE_CONNECTION_LOCK', 'MCAI_BAGLANTI_KILIDI', 'FORBIDDEN_ACCOUNTS']) delete process.env[key]
   Object.assign(process.env, base, env)
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()
   const started = Date.now()
@@ -86,7 +86,7 @@ test('persisted permanent stop: strict profile never logs in again after a resta
   const dir = mkdtempSync(join(tmpdir(), 'mcai-stop-'))
   const stateFile = join(dir, 'baglanti.json')
   writeFileSync(stateFile, JSON.stringify({ state: 'stopped_duplicate_login', reason: 'duplicate_login: logged in from another location', at: new Date().toISOString(), permanent: true, loginAttempts: [] }))
-  const mcp = await start({ MINECRAFT_PORT: String(listener.port), SERVER_PROFILE: 'public_strict', MCAI_BAGLANTI_KILIDI: '1', MCAI_STATE_FILE: stateFile })
+  const mcp = await start({ MINECRAFT_PORT: String(listener.port), SERVER_PROFILE: 'public_strict', MCMATE_CONNECTION_LOCK: '1', MCMATE_STATE_FILE: stateFile })
   try {
     await sleep(500)
     const status = await mcp.call('connection_status')
@@ -110,7 +110,7 @@ test('persisted login budget: 4 logins in the last hour delay the first login (s
   const now = Date.now()
   const attempts = [50, 40, 30, 20].map((min) => new Date(now - min * 60_000).toISOString())
   writeFileSync(stateFile, JSON.stringify({ state: 'reconnecting', reason: 'x', at: new Date(now - 60_000).toISOString(), permanent: false, loginAttempts: attempts }))
-  const mcp = await start({ MINECRAFT_PORT: String(listener.port), SERVER_PROFILE: 'public_strict', MCAI_BAGLANTI_KILIDI: '1', MCAI_STATE_FILE: stateFile })
+  const mcp = await start({ MINECRAFT_PORT: String(listener.port), SERVER_PROFILE: 'public_strict', MCMATE_CONNECTION_LOCK: '1', MCMATE_STATE_FILE: stateFile })
   try {
     await sleep(500)
     const status = await mcp.call('connection_status')
@@ -123,7 +123,7 @@ test('persisted login budget: 4 logins in the last hour delay the first login (s
   }
 })
 
-test('real-server lock and the owner account: no connection without MCAI_GERCEK_IZIN, a FORBIDDEN_ACCOUNTS name refused offline', async () => {
+test('real-server lock and the owner account: no connection without MCMATE_REAL_SERVER_PERMIT, a FORBIDDEN_ACCOUNTS name refused offline', async () => {
   const locked = await start({ MINECRAFT_HOST: 'mc.example.invalid', MINECRAFT_PORT: '25565' })
   try {
     await sleep(300)

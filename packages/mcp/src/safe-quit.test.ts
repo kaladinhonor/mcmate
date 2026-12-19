@@ -67,9 +67,9 @@ test('disconnected meanwhile (death kick, server stop): no quit call; not connec
   assert.deepEqual(g.calls, [])
 })
 
-test('MCAI_GUVENLI_CIKIS=0: old immediate quit even under a tag; quit error -> ok=false, hata', async () => {
+test('MCMATE_SAFE_QUIT=0: old immediate quit even under a tag; quit error -> ok=false, hata', async () => {
   const f = fake({ combat: () => ({ fighting: true }) })
-  const r = await runSafeQuit(f.deps, safeQuitOptions({ MCAI_GUVENLI_CIKIS: '0' }, 60))
+  const r = await runSafeQuit(f.deps, safeQuitOptions({ MCMATE_SAFE_QUIT: '0' }, 60))
   assert.deepEqual(r, { ok: true, bekledMs: 0, neden: 'kapali' })
   assert.deepEqual(f.calls, ['cancel', 'quit'])
   const g = fake({ quitThrows: true })
@@ -83,9 +83,9 @@ test('limits: maxBekleSn default 60, clamped 0..120; tag length and shutdown gat
   assert.equal(clampWaitSec(-3), 0)
   assert.equal(clampWaitSec('15'), 15)
   assert.equal(safeQuitOptions({}, 999).maxWaitMs, 120_000)
-  assert.equal(safeQuitOptions({ MCAI_SAVAS_ETIKETI_SN: '10' }, 60).combatTagMs, 10_000)
+  assert.equal(safeQuitOptions({ MCMATE_COMBAT_TAG_SEC: '10' }, 60).combatTagMs, 10_000)
   assert.equal(shutdownWaitSec({}), 20)
-  assert.equal(shutdownWaitSec({ MCAI_GUVENLI_CIKIS_KAPANIS_SN: '0' }), 0)
+  assert.equal(shutdownWaitSec({ MCMATE_SAFE_QUIT_CLOSE_SEC: '0' }), 0)
   assert.equal(combatTag({ lastHit: { at: 0, player: true } }, 30_000, 30_000), undefined, 'tag ends after 30 s')
   assert.equal(combatTag({ lastHit: { at: 1, player: true } }, 30_000, 30_000), 'pvp')
   assert.equal(combatTag({ hazard: true }, 30_000, 30_000), 'tehlike', 'in lava / burning: wait for the escape reflex')
@@ -118,11 +118,11 @@ test('status endpoint POST /safe-quit: same key/JSON/Host checks as /cancel, bod
   await new Promise((resolve) => server.once('listening', resolve))
   const url = `http://127.0.0.1:${port}/safe-quit`
   const J = { 'content-type': 'application/json' }
-  assert.equal((await fetch(url, { method: 'POST', headers: { ...J, 'x-mcai-iptal': 'wrong' }, body: '{}' })).status, 403)
-  assert.equal((await fetch(url, { method: 'POST', headers: { 'content-type': 'text/plain', 'x-mcai-iptal': 'k123' }, body: '{}' })).status, 415)
-  assert.equal((await fetch(url, { method: 'POST', headers: { ...J, 'x-mcai-iptal': 'k123' }, body: '{nope' })).status, 400)
+  assert.equal((await fetch(url, { method: 'POST', headers: { ...J, 'x-mcmate-cancel-key': 'wrong' }, body: '{}' })).status, 403)
+  assert.equal((await fetch(url, { method: 'POST', headers: { 'content-type': 'text/plain', 'x-mcmate-cancel-key': 'k123' }, body: '{}' })).status, 415)
+  assert.equal((await fetch(url, { method: 'POST', headers: { ...J, 'x-mcmate-cancel-key': 'k123' }, body: '{nope' })).status, 400)
   assert.equal(seen.length, 0)
-  const ok = await fetch(url, { method: 'POST', headers: { ...J, 'x-mcai-iptal': 'k123' }, body: JSON.stringify({ maxBekleSn: 45 }) })
+  const ok = await fetch(url, { method: 'POST', headers: { ...J, 'x-mcmate-cancel-key': 'k123' }, body: JSON.stringify({ maxBekleSn: 45 }) })
   assert.equal(ok.status, 200)
   assert.deepEqual(await ok.json(), { ok: true, bekledMs: 1234, neden: 'savas_bitti' })
   assert.deepEqual(seen, [{ maxBekleSn: 45 }])
@@ -131,6 +131,6 @@ test('status endpoint POST /safe-quit: same key/JSON/Host checks as /cancel, bod
   const port2 = await new Promise<number>((resolve) => { const s = createServer(); s.listen(0, '127.0.0.1', () => { const p = (s.address() as any).port; s.close(() => resolve(p)) }) })
   const bare = startStatusServer(port2, statusBody, () => undefined, { cancel: () => ({}), cancelKey: 'k123' })!
   await new Promise((resolve) => bare.once('listening', resolve))
-  assert.equal((await fetch(`http://127.0.0.1:${port2}/safe-quit`, { method: 'POST', headers: { ...J, 'x-mcai-iptal': 'k123' }, body: '{}' })).status, 404)
+  assert.equal((await fetch(`http://127.0.0.1:${port2}/safe-quit`, { method: 'POST', headers: { ...J, 'x-mcmate-cancel-key': 'k123' }, body: '{}' })).status, 404)
   bare.close()
 })

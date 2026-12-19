@@ -45,8 +45,9 @@ test('K3 e: the policy follows the mode and the GUI lock switch', () => {
   assert.deepEqual(compositeLockPolicyFromEnv({ ...local, MCMATE_GUI_LOCK: '1' }), { gui: true, request: true })
   assert.deepEqual(compositeLockPolicyFromEnv({ ...strict, MCMATE_GUI_LOCK: '0' }), { gui: false, request: true }, 'the lock switch, as for direct calls')
   assert.deepEqual(compositeLockPolicyFromEnv({ ...strict, MCMATE_PLUGIN_MODE: '1' }), OFF, 'plugin mode: the GUI skills carry their own lock')
-  assert.deepEqual(compositeLockPolicyFromEnv({ ...strict, MCMATE_COMPOSITE_LOCKED_STEPS: '1' }), OFF, 'rollback flag')
-  assert.deepEqual(compositeLockPolicyFromEnv({ ...strict, MCMATE_COMPOSITE_LOCKED_STEPS: 'true' }), { gui: true, request: true }, 'only the exact value 1')
+  // Görev 31: the rollback switch MCMATE_COMPOSITE_LOCKED_STEPS was removed; set or not, the check stays on.
+  assert.deepEqual(compositeLockPolicyFromEnv({ ...strict, MCMATE_COMPOSITE_LOCKED_STEPS: '1' }), { gui: true, request: true }, 'removed switch is ignored')
+  assert.deepEqual(compositeLockPolicyFromEnv({ ...strict, MCMATE_COMPOSITE_LOCKED_STEPS: 'true' }), { gui: true, request: true })
   assert.deepEqual([...REQUEST_LOCKED_SKILL_TAILS].sort(), ['discard_junk', 'give_item'])
   assert.deepEqual([...GUI_LOCKED_SKILL_TAILS].sort(), ['click_slot', 'open_block', 'take_slot', 'transfer_item'])
 })
@@ -78,7 +79,8 @@ test('K3 e: a persisted composite whose step is a locked skill is not restored u
   const r = s.manager.restorePersisted()
   assert.deepEqual([...r.restored].sort(), allowed, 'only composites without a locked step come back')
   assert.deepEqual(r.failed.map((f) => f.id).sort(), persisted.map((p) => p.id).filter((id) => !allowed.includes(id)).sort())
-  for (const f of r.failed) assert.match(f.error, /contains the locked step .*MCMATE_COMPOSITE_LOCKED_STEPS=1/, f.id)
+  for (const f of r.failed) assert.match(f.error, /contains the locked step /, f.id)
+  for (const f of r.failed) assert.doesNotMatch(f.error, /MCMATE_COMPOSITE_LOCKED_STEPS/, `${f.id}: the refusal no longer offers the removed switch`)
   assert.equal(s.registry.has('learned.buy_from_shop'), false, 'the skill id does not exist, so run_skill cannot name it')
   const run = await new SkillRunner(s.registry, { body: new MockBody(), world: new WorldModel() }).run('learned.buy_from_shop', {})
   assert.equal(run.ok, false)
@@ -116,7 +118,7 @@ test('K3 e: the default policy of a manager comes from the environment of the pr
     use({ SERVER_PROFILE: 'public_strict', MCMATE_PLUGIN_MODE: '1' })
     assert.equal(setup(undefined).manager.propose(spec('learned.buy', 'gui.click_slot')).status, 'candidate', 'plugin mode keeps its skill-level lock instead')
     use({ SERVER_PROFILE: 'public_strict', MCMATE_COMPOSITE_LOCKED_STEPS: '1' })
-    assert.equal(setup(undefined).manager.propose(spec('learned.gift', 'social.give_item')).status, 'candidate', 'rollback flag')
+    assert.throws(() => setup(undefined).manager.propose(spec('learned.gift', 'social.give_item')), /locked step/, 'Görev 31: the removed switch is ignored')
   } finally { use(saved as Partial<Record<typeof names[number], string>>) }
 })
 

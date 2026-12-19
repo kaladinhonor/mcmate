@@ -1,5 +1,5 @@
-// Görev 8 md. 4: Haiku'nun yapı planı araçları (sema_bilgi, sema_insa) ve run_skill genişletmesi.
-// Haiku yerleşim listesini hiç görmez (kopyalama/uydurma yok): sema_insa kökeni sabitler ve kısa bir
+// Görev 8 md. 4: Haiku'nun yapı planı araçları (schematic_info, schematic_build) ve run_skill genişletmesi.
+// Haiku yerleşim listesini hiç görmez (kopyalama/uydurma yok): schematic_build kökeni sabitler ve kısa bir
 // run_skill çağrısı söyler ({sema, parca}); süpervizörün PreToolUse kancası genislet() ile bunu o parçanın
 // mutlak `placements` listesine çevirir. Plan dosyası yalnız okunur; yol kaçışı schematic.ts'te engellenir.
 import { tool, type SdkMcpToolDefinition } from '@anthropic-ai/claude-agent-sdk'
@@ -9,7 +9,7 @@ import { SEMA_KOKU, eksikler, malzemeListesi, parcala, semaDosyaOku, semaOzeti, 
 import { eksikSecenekleri, ikameDenetle } from './schematic-substitute.js'
 import { callsForLocks, flattenRunSkillCalls, matchesSkill, skillTail, type FlatRunSkill, type RunSkillCall } from './run-skill-calls.js'
 
-export const SEMA_ARAC_ADLARI = ['sema_bilgi', 'sema_insa', 'sema_iptal'] as const
+export const SEMA_ARAC_ADLARI = ['schematic_info', 'schematic_build', 'schematic_cancel'] as const
 /**
  * Görev 11 md. 2: aktif inşa sürerken botu alandan her zaman uzaklaştıran beceriler (MCP skill kimlikleri;
  * hedefsiz arama/keşif/takip). Hedefli gezinme (HEDEFLI_BECERILER) yalnız hedef sınır dışındaysa reddedilir.
@@ -155,10 +155,7 @@ export class SemaInsa {
     this.saat = o.saat ?? Date.now
   }
 
-  /** MCMATE_LOCKS_LEGACY_SHAPES=1 (diagnosis only): exact-id, top-level-only reading of run_skill inputs, as before Task 26. */
-  private get legacyShapes(): boolean {
-    return (this.o.env ?? process.env).MCMATE_LOCKS_LEGACY_SHAPES === '1'
-  }
+  // Görev 31: the exact-id, top-level-only reading (MCMATE_LOCKS_LEGACY_SHAPES=1) was removed; the variable is ignored.
 
   /** MCMATE_BLUEPRINT_AREA=0: alan sınırı ve kökene dönüş yönergesi kapalı (eski davranış). */
   private get alanAcik(): boolean {
@@ -191,40 +188,40 @@ export class SemaInsa {
   araclar(): SdkMcpToolDefinition<any>[] {
     return [
       tool(
-        'sema_bilgi',
-        'İndirilenler klasöründeki yapı planını (.schem/.litematic/.nbt/.schematic) oku: boyut, blok sayısı, malzeme listesi ve envanterdeki eksikler. İnşadan önce çağır. dosya: indirilenler klasörüne göre göreli ad (ör. ev.schem).',
-        { dosya: z.string().min(1).max(200) },
-        async ({ dosya }) => {
-          const r = await this.bilgi(dosya)
+        'schematic_info',
+        'Read a build plan from the downloads folder (.schem/.litematic/.nbt/.schematic): size, block count, material list and what is missing from your inventory. Call it before building. file: name relative to the downloads folder (e.g. house.schem).',
+        { file: z.string().min(1).max(200) },
+        async ({ file }) => {
+          const r = await this.bilgi(file)
           return metin(r.metin, r.hata)
         },
       ),
       tool(
-        'sema_insa',
-        'Yapı planını parça parça inşa et. parca=1 kökeni sabitler (yapı botun 2 blok doğusundan, ayak hizasından başlar ve doğuya, güneye büyür; önce düz, açık zeminde dur, uçurum/su kenarında değil; BLUEPRINT_NO_GROUND gelirse sema_iptal, düz yere geç, parca 1); dönen run_skill çağrısını AYNEN yap, bitince sıradaki parçayı iste. Büyük yapıda önce arkadaştan onay al. degistir (isteğe bağlı): eksik bloğu eşdeğeriyle değiştir, ör. {"stripped_oak_log":"oak_log"} (yalnız eşdeğer ya da envanterdeki blok; arkadaşa sorduktan sonra).',
+        'schematic_build',
+        'Build a plan part by part. part=1 fixes the origin (the build starts 2 blocks east of the bot at foot level and grows east and south; first stand on flat, open ground, not at a cliff or water edge; on BLUEPRINT_NO_GROUND call schematic_cancel, move to flat ground, part 1); make the returned run_skill call EXACTLY, then ask for the next part when it is done. For a large build get the friend\'s approval first. substitute (optional): replace a missing block with an equivalent, e.g. {"stripped_oak_log":"oak_log"} (only an equivalent or a block in your inventory; after asking the friend).',
         {
-          dosya: z.string().min(1).max(200),
-          parca: z.number().int().min(1).max(1000),
-          degistir: z.record(z.string().max(64), z.string().max(64)).optional(),
+          file: z.string().min(1).max(200),
+          part: z.number().int().min(1).max(1000),
+          substitute: z.record(z.string().max(64), z.string().max(64)).optional(),
         },
-        async ({ dosya, parca, degistir }) => {
-          const r = await this.insa(dosya, parca, degistir)
+        async ({ file, part, substitute }) => {
+          const r = await this.insa(file, part, substitute)
           return metin(r.metin, r.hata)
         },
       ),
       tool(
-        'sema_iptal',
-        'Süren plan inşasını bırak (arkadaş vazgeçti ya da başka yere gitmen gerekiyor). İnşa sürerken alandan uzaklaştıran beceriler reddedilir; bu çağrıdan sonra serbest kalırsın.',
-        { neden: z.string().min(1).max(200) },
-        async ({ neden }) => {
-          const r = this.iptal(neden)
+        'schematic_cancel',
+        'Drop the running plan build (the friend changed their mind or you must go elsewhere). While a build runs, skills that take you away from the area are refused; after this call you are free again.',
+        { reason: z.string().min(1).max(200) },
+        async ({ reason }) => {
+          const r = this.iptal(reason)
           return metin(r.metin, r.hata)
         },
       ),
     ]
   }
 
-  /** sema_bilgi gövdesi: hata fırlatmaz, anlaşılır metin döner. */
+  /** schematic_info gövdesi: hata fırlatmaz, anlaşılır metin döner. */
   async bilgi(dosya: string): Promise<{ metin: string; hata: boolean }> {
     try {
       const s = await semaDosyaOku(this.kok, dosya)
@@ -232,7 +229,7 @@ export class SemaInsa {
       let m = semaOzeti(s, dosyaGorunum(dosya), envanter)
       const blok = yerlesimler(s, { x: 0, y: 0, z: 0 }).length
       const parca = Math.ceil(blok / this.parcaEnCok)
-      m += ` İnşa: ${blok} yerleştirme, ${parca} parça (sema_insa parca 1..${parca}).`
+      m += ` İnşa: ${blok} yerleştirme, ${parca} parça (schematic_build part 1..${parca}).`
       // Görev 11 md. 2: her eksik için üretim yolu + eşdeğer önerisi ve arkadaşa sorma talimatı.
       if (envanter) {
         const sec = eksikSecenekleri(eksikler(malzemeListesi(s).malzeme, envanter), envanter)
@@ -240,8 +237,8 @@ export class SemaInsa {
       }
       if (blok > this.buyukEsik)
         m += this.onayliMi(dosya)
-          ? ' BÜYÜK YAPI: arkadaş onayladı; eksikleri hallettikten sonra sema_insa {"dosya":' + JSON.stringify(dosyaGorunum(dosya)) + ',"parca":1} ile başla.'
-          : ' BÜYÜK YAPI: önce arkadaşa malzeme listesini söyle ve onay iste; onay gelmeden sema_insa çağırma.'
+          ? ' BÜYÜK YAPI: arkadaş onayladı; eksikleri hallettikten sonra schematic_build {"file":' + JSON.stringify(dosyaGorunum(dosya)) + ',"part":1} ile başla.'
+          : ' BÜYÜK YAPI: önce arkadaşa malzeme listesini söyle ve onay iste; onay gelmeden schematic_build çağırma.'
       return { metin: m, hata: false }
     } catch (e: any) {
       return { metin: `Plan okunamadı: ${String(e?.message ?? e)}`, hata: true }
@@ -249,15 +246,15 @@ export class SemaInsa {
   }
 
   /**
-   * sema_insa gövdesi: parca=1 kökeni sabitler; parca>1 aynı dosyanın kökenini kullanır. `degistir` (Görev 11):
+   * schematic_build gövdesi: part=1 kökeni sabitler; part>1 aynı dosyanın kökenini kullanır. `degistir` (araç parametresi `substitute`; Görev 11):
    * kabul edilen ikameler bu parçadan itibaren yerleşimlere uygulanır (genislet çıktısına yansır).
    */
   async insa(dosya: string, parca: number, degistir?: Record<string, string>): Promise<{ metin: string; hata: boolean }> {
     const gorunum = dosyaGorunum(dosya)
     const anahtar = dosyaAnahtari(dosya)
-    if (!Number.isInteger(parca) || parca < 1) return { metin: 'parca 1 ya da daha büyük bir tamsayı olmalı.', hata: true }
-    // Görev 11 demo 5: kısmi kalan parça 1 için sema_insa parca 1 yeniden çağrılınca köken botun yeni yerine (yarım
-    // yapının üstüne) taşınıyordu. Aynı dosyanın aktif kökeni varken korunur; yeniden sabitlemek için önce sema_iptal.
+    if (!Number.isInteger(parca) || parca < 1) return { metin: 'part 1 ya da daha büyük bir tamsayı olmalı.', hata: true }
+    // Görev 11 demo 5: kısmi kalan parça 1 için schematic_build part 1 yeniden çağrılınca köken botun yeni yerine (yarım
+    // yapının üstüne) taşınıyordu. Aynı dosyanın aktif kökeni varken korunur; yeniden sabitlemek için önce schematic_cancel.
     // Eski: MCMATE_BLUEPRINT_ORIGIN_FIXED=0.
     const kokenKorundu = parca === 1 && !!this.aktif && this.aktif.anahtar === anahtar && process.env.MCMATE_BLUEPRINT_ORIGIN_FIXED !== '0'
     if (kokenKorundu) this.o.yaz?.({ t: 'sema_koken_korundu', dosya: gorunum, koken: this.aktif!.koken })
@@ -269,7 +266,7 @@ export class SemaInsa {
         const d = this.o.durum() as KonumluDurum | null
         const p = d?.position
         if (!d || !d.connected || !p || ![p.x, p.y, p.z].every((v) => typeof v === 'number' && Number.isFinite(v)))
-          return { metin: 'Bot oyunda değil ya da konumu bilinmiyor; sema_insa şimdi yapılamaz.', hata: true }
+          return { metin: 'Bot oyunda değil ya da konumu bilinmiyor; schematic_build şimdi yapılamaz.', hata: true }
         koken = { x: Math.floor(p.x) + 2, y: Math.floor(p.y), z: Math.floor(p.z) }
         if (koken.y < DUNYA_Y.en_az || koken.y + s.boyut.y - 1 > DUNYA_Y.en_cok)
           return { metin: `Yapı (${s.boyut.y} blok yüksek) buradan dünya yükseklik sınırını aşar; başka yere geç.`, hata: true }
@@ -296,18 +293,18 @@ export class SemaInsa {
     }
     const a = this.aktif
     if (!a || a.anahtar !== anahtar)
-      return { metin: `Bu plan için köken yok: önce sema_insa {"dosya":${JSON.stringify(gorunum)},"parca":1} çağır.`, hata: true }
+      return { metin: `Bu plan için köken yok: önce schematic_build {"file":${JSON.stringify(gorunum)},"part":1} çağır.`, hata: true }
     const toplam = a.parcalar.length
     if (parca > toplam) return { metin: `Parça aralık dışı: bu planın ${toplam} parçası var.`, hata: true }
     a.sonEtkinlik = this.saat()
-    a.bitti = false // sema_insa çağrısı inşayı yeniden etkin sayar
+    a.bitti = false // schematic_build çağrısı inşayı yeniden etkin sayar
     const envanter = this.o.durum()?.inventorySummary
     let ikameMetni = ''
     if (degistir && Object.keys(degistir).length) ikameMetni = this.ikameUygula(a, parca, degistir, envanter ?? [])
     const p = a.parcalar[parca - 1]!
     // background: MCP'de ön plan run_skill 18-25 sn ile sınırlı; 48 bloklu parça arka plan işi olarak koşar (job_done olayı gelir).
     const cagri = JSON.stringify({ skillId: 'building.place_blueprint_resilient', params: { sema: a.dosya, parca }, background: true })
-    let m = `${kokenKorundu ? 'Köken korundu (aynı yer; kısmi parçayı tamamlar; başka yere taşımak için önce sema_iptal). ' : ''}Parça ${parca}/${toplam}: ${p.length} blok (${kisaListe(malzemeSay(p))}).`
+    let m = `${kokenKorundu ? 'Köken korundu (aynı yer; kısmi parçayı tamamlar; başka yere taşımak için önce schematic_cancel). ' : ''}Parça ${parca}/${toplam}: ${p.length} blok (${kisaListe(malzemeSay(p))}).`
     if (parca === 1 && !kokenKorundu) m += ' Köken sabitlendi: yapı botun 2 blok doğusundan, ayak hizasından başlar.'
     if (ikameMetni) m += ` ${ikameMetni}`
     if (envanter) {
@@ -335,7 +332,7 @@ export class SemaInsa {
     m += ` Şimdi TAM OLARAK şunu çağır: run_skill ${cagri}`
     m +=
       parca < toplam
-        ? ` İş bitince (job_done) sıradaki: sema_insa {"dosya":${JSON.stringify(a.dosya)},"parca":${parca + 1}}.`
+        ? ` İş bitince (job_done) sıradaki: schematic_build {"file":${JSON.stringify(a.dosya)},"part":${parca + 1}}.`
         : ' Bu son parça.'
     return { metin: m, hata: false }
   }
@@ -346,22 +343,20 @@ export class SemaInsa {
    * Task 26 B5: a bare / mis-namespaced blueprint id (the MCP server resolves it) is expanded too.
    */
   genislet(skillId: unknown, params: unknown): { ok: true; params: Record<string, unknown> } | { ok: false; mesaj: string } | null {
-    const beceri = this.legacyShapes
-      ? (SEMA_BECERILERI as readonly string[]).includes(skillId as string) ? (skillId as (typeof SEMA_BECERILERI)[number]) : undefined
-      : blueprintSkillFor(skillId)
+    const beceri = blueprintSkillFor(skillId)
     if (!beceri) return null
     if (params === null || typeof params !== 'object' || Array.isArray(params)) return null
     const g = params as Record<string, unknown>
     if (!('sema' in g)) return null
     const sema = g.sema
     const parca = g.parca
-    if (typeof sema !== 'string' || !sema.trim()) return { ok: false, mesaj: 'sema alanı dosya adı olmalı (sema_insa\'nın verdiği çağrıyı aynen kullan).' }
+    if (typeof sema !== 'string' || !sema.trim()) return { ok: false, mesaj: 'sema alanı dosya adı olmalı (schematic_build aracının verdiği çağrıyı aynen kullan).' }
     if (typeof parca !== 'number' || !Number.isInteger(parca) || parca < 1)
-      return { ok: false, mesaj: 'parca 1 ya da daha büyük bir tamsayı olmalı (sema_insa\'nın verdiği çağrıyı aynen kullan).' }
+      return { ok: false, mesaj: 'parca 1 ya da daha büyük bir tamsayı olmalı (schematic_build aracının verdiği çağrıyı aynen kullan).' }
     const a = this.aktif
-    if (!a) return { ok: false, mesaj: `Plan kökeni yok: önce sema_insa {"dosya":${JSON.stringify(dosyaGorunum(sema))},"parca":1} çağır.` }
+    if (!a) return { ok: false, mesaj: `Plan kökeni yok: önce schematic_build {"file":${JSON.stringify(dosyaGorunum(sema))},"part":1} çağır.` }
     if (a.anahtar !== dosyaAnahtari(sema))
-      return { ok: false, mesaj: `Aktif plan ${a.dosya}; ${dosyaGorunum(sema)} için önce sema_insa parca 1 çağır.` }
+      return { ok: false, mesaj: `Aktif plan ${a.dosya}; ${dosyaGorunum(sema)} için önce schematic_build part 1 çağır.` }
     if (parca > a.parcalar.length) return { ok: false, mesaj: `Parça aralık dışı: ${a.dosya} planının ${a.parcalar.length} parçası var.` }
     const placements = a.parcalar[parca - 1]!.map((y) => ({ item: y.item, x: y.x, y: y.y, z: y.z }))
     const out: Record<string, unknown> = { placements, stopOnFailure: false }
@@ -382,7 +377,7 @@ export class SemaInsa {
     for (const c of callsForLocks(flat)) {
       if (c === ust || !blueprintSkillFor(c.skillId) || !('sema' in c.rawParams)) continue
       const ornek = JSON.stringify({ skillId: 'building.place_blueprint_resilient', params: { sema: this.aktif?.dosya ?? '<file>', parca: 1 }, background: true })
-      return `A plan part ({sema, parca}) is only expanded when the blueprint skill is called directly, not inside steps or a nested params wrapper. Use the exact call sema_insa gave, e.g. run_skill ${ornek}.`
+      return `A plan part ({sema, parca}) is only expanded when the blueprint skill is called directly, not inside steps or a nested params wrapper. Use the exact call schematic_build gave, e.g. run_skill ${ornek}.`
     }
     return null
   }
@@ -416,7 +411,7 @@ export class SemaInsa {
     const a = this.aktif
     if (!a || a.bitti || !r.ok || !r.skill) return
     // A bare / mis-namespaced blueprint id is expanded since Task 26 B5, so its job result ends the build too.
-    if (this.legacyShapes ? !(SEMA_BECERILERI as readonly string[]).includes(r.skill) : !blueprintSkillFor(r.skill)) return
+    if (!blueprintSkillFor(r.skill)) return
     a.sonEtkinlik = this.saat()
     if (this.sonParca === a.parcalar.length) {
       a.bitti = true
@@ -424,14 +419,14 @@ export class SemaInsa {
     }
   }
 
-  /** sema_iptal: aktif inşayı bırakır (köken silinir; alan sınırı kalkar). */
+  /** schematic_cancel: aktif inşayı bırakır (köken silinir; alan sınırı kalkar). */
   iptal(neden: string): { metin: string; hata: boolean } {
     const a = this.aktif
     if (!a) return { metin: 'Süren plan inşası yok.', hata: false }
     this.aktif = null
     this.sonParca = 0
     this.o.yaz?.({ t: 'sema_iptal', dosya: a.dosya, neden: String(neden ?? '').slice(0, 120), bitti: a.bitti })
-    return { metin: `${a.dosya} inşası bırakıldı; alan sınırı kalktı. Yeniden başlamak için sema_insa parca 1 (köken yeniden sabitlenir).`, hata: false }
+    return { metin: `${a.dosya} inşası bırakıldı; alan sınırı kalktı. Yeniden başlamak için schematic_build part 1 (köken yeniden sabitlenir).`, hata: false }
   }
 
   /**
@@ -439,22 +434,12 @@ export class SemaInsa {
    * Ret metni döner; izinliyse null. `steps` (çok adımlı run_skill) her adım için denetlenir. MCMATE_BLUEPRINT_AREA=0: hep null.
    */
   alanDenetimi(skillId: unknown, params: unknown, steps?: unknown): string | null {
-    if (this.legacyShapes) {
-      // Old reading: the top-level call and `steps`, exact ids, numeric x/z only.
-      const adimlar: AreaCall[] = []
-      const ekle = (id: unknown, pr: unknown) => {
-        if (typeof id === 'string') adimlar.push({ skillId: id, tail: '', params: (pr && typeof pr === 'object' ? pr : {}) as Record<string, unknown> })
-      }
-      ekle(skillId, params)
-      if (Array.isArray(steps)) for (const st of steps) if (st && typeof st === 'object') ekle((st as { skillId?: unknown }).skillId, (st as { params?: unknown }).params)
-      return this.areaCheck(adimlar, true)
-    }
     // Task 26 B5: read the input the way the MCP server unwraps it (shared flattener).
     const girdi: Record<string, unknown> = {}
     if (skillId !== undefined) girdi.skillId = skillId
     if (params !== undefined) girdi.params = params
     if (steps !== undefined) girdi.steps = steps
-    return this.areaCheck(callsForLocks(flattenRunSkillCalls(girdi)), false)
+    return this.areaCheck(callsForLocks(flattenRunSkillCalls(girdi)))
   }
 
   /**
@@ -462,13 +447,13 @@ export class SemaInsa {
    * matched canonically (aliases, bare and mis-namespaced ids), coordinates are read from the flattened params.
    */
   areaCheckCalls(calls: readonly AreaCall[]): string | null {
-    return this.areaCheck(calls, false)
+    return this.areaCheck(calls)
   }
 
-  private areaCheck(calls: readonly AreaCall[], legacy: boolean): string | null {
+  private areaCheck(calls: readonly AreaCall[]): string | null {
     if (!this.alanAcik || !this.insaSuruyor()) return null
     const a = this.aktif!
-    const icinde = (c: AreaCall, liste: readonly string[]) => (legacy ? liste.includes(c.skillId) : matchesSkill(c, liste))
+    const icinde = (c: AreaCall, liste: readonly string[]) => matchesSkill(c, liste)
     for (const c of calls) {
       const id = c.skillId
       let neden = ''
@@ -480,7 +465,7 @@ export class SemaInsa {
       if (icinde(c, UZAKLASTIRAN_BECERILER)) neden = `${id} botu alandan uzaklaştırır`
       else if (icinde(c, HEDEFLI_BECERILER)) {
         const g = c.params
-        const hedef = legacy ? (sayiMi(g.x) && sayiMi(g.z) ? { x: g.x, z: g.z } : undefined) : targetXZ(g)
+        const hedef = targetXZ(g)
         if (hedef) {
           const d = yatay(hedef, a.merkez)
           if (d > this.alanSiniri) neden = `${id} hedefi inşa alanından ${Math.round(d)} blok uzakta (sınır ${this.alanSiniri})`
@@ -488,7 +473,7 @@ export class SemaInsa {
       }
       if (neden) {
         this.o.yaz?.({ t: 'sema_alan_red', dosya: a.dosya, beceri: id, neden })
-        return `İnşa sürüyor (${a.dosya}, son parça ${this.sonParca}/${a.parcalar.length}): ${neden}. Önce inşayı bitir; malzemeyi yakında topla ya da arkadaşa sor (getirsin mi, eşdeğerle mi değiştireyim). Arkadaş başka yere çağırdıysa ya da vazgeçildiyse önce sema_iptal çağır.`
+        return `İnşa sürüyor (${a.dosya}, son parça ${this.sonParca}/${a.parcalar.length}): ${neden}. Önce inşayı bitir; malzemeyi yakında topla ya da arkadaşa sor (getirsin mi, eşdeğerle mi değiştireyim). Arkadaş başka yere çağırdıysa ya da vazgeçildiyse önce schematic_cancel çağır.`
       }
     }
     return null

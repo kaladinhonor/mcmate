@@ -45,7 +45,7 @@ const FREE_NAME = 'G26_MY_OPENROUTER'
 
 test('B4b: stdioUpstreamEnv gives the MCP server its own names and the spec env, not the supervisor secrets', () => {
   const base = { PATH: '/synthetic/bin', SYSTEMROOT: 'S:\\Windows', ...SECRETS, MCAI_WAIT_LEGACY: '1', MCMATE_BOT_NAME: 'Bot', MINECRAFT_HOST: '127.0.0.1', SERVER_LOGIN_PASSWORD_FILE: '/synthetic/pw', CODEX_HOME: '/synthetic/codex', G26_UNRELATED: 'x' }
-  const spec = { MCAI_OLAY_ANAHTARI: 'event-key', MCAI_IPTAL_ANAHTARI: 'cancel-key', ANTHROPIC_API_KEY: '', STATUS_PORT: '9' }
+  const spec = { MCMATE_EVENT_KEY: 'event-key', MCMATE_CANCEL_KEY: 'cancel-key', ANTHROPIC_API_KEY: '', STATUS_PORT: '9' }
   const out = stdioUpstreamEnv(spec, base)
   for (const k of Object.keys(SECRETS)) assert.equal(k in out, false, `${k} reached the MCP server`)
   assert.equal('G26_UNRELATED' in out, false, 'allow-list role: unrelated names stay out')
@@ -57,14 +57,14 @@ test('B4b: stdioUpstreamEnv gives the MCP server its own names and the spec env,
   assert.equal(out.MINECRAFT_HOST, '127.0.0.1')
   assert.equal(out.SERVER_LOGIN_PASSWORD_FILE, '/synthetic/pw')
   // spec.env last, unfiltered: event / cancel keys and blanks.
-  assert.equal(out.MCAI_OLAY_ANAHTARI, 'event-key')
-  assert.equal(out.MCAI_IPTAL_ANAHTARI, 'cancel-key')
+  assert.equal(out.MCMATE_EVENT_KEY, 'event-key')
+  assert.equal(out.MCMATE_CANCEL_KEY, 'cancel-key')
   assert.equal(out.ANTHROPIC_API_KEY, '')
   assert.equal(out.STATUS_PORT, '9')
-  // Rollback: the whole base again.
+  // Görev 31: the removed MCMATE_MCP_ENV_LEGACY=1 does not hand over the whole base.
   const legacy = stdioUpstreamEnv(spec, { ...base, MCMATE_MCP_ENV_LEGACY: '1' })
-  assert.equal(legacy.DISCORD_TOKEN, 'syn-2')
-  assert.equal(legacy.MCAI_OLAY_ANAHTARI, 'event-key')
+  assert.equal(legacy.DISCORD_TOKEN, undefined)
+  assert.equal(legacy.MCMATE_EVENT_KEY, 'event-key')
 })
 
 /** Runs the real McpGateway against the reporting fake and returns what the child saw. */
@@ -76,7 +76,7 @@ async function gatewayChildReport(extraProcessEnv: Record<string, string>, names
     process.env[k] = v
   }
   const gw = new McpGateway({
-    upstreams: { fake: { type: 'stdio', command: process.execPath, args: [ENV_REPORT_MCP, out, JSON.stringify(names)], env: { MCAI_OLAY_ANAHTARI: 'event-key', MCAI_IPTAL_ANAHTARI: 'cancel-key', OPENAI_API_KEY: '' } } },
+    upstreams: { fake: { type: 'stdio', command: process.execPath, args: [ENV_REPORT_MCP, out, JSON.stringify(names)], env: { MCMATE_EVENT_KEY: 'event-key', MCMATE_CANCEL_KEY: 'cancel-key', OPENAI_API_KEY: '' } } },
     guard: { before: async (_n, input) => ({ allow: true, input }) },
   })
   try {
@@ -93,16 +93,16 @@ async function gatewayChildReport(extraProcessEnv: Record<string, string>, names
 }
 
 test('B4b: a real stdio MCP child of McpGateway does not inherit the supervisor secrets (and still gets its keys)', async () => {
-  const names = [...Object.keys(SECRETS), 'MCAI_OLAY_ANAHTARI', 'MCAI_IPTAL_ANAHTARI', 'G26_MCMATE_FLAG_PROBE', 'MCMATE_G26_FLAG']
+  const names = [...Object.keys(SECRETS), 'MCMATE_EVENT_KEY', 'MCMATE_CANCEL_KEY', 'G26_MCMATE_FLAG_PROBE', 'MCMATE_G26_FLAG']
   const seen = await gatewayChildReport({ ...SECRETS, MCMATE_G26_FLAG: '1' }, names)
   // OPENAI_API_KEY is in spec.env as a blank: present but empty. Every other secret is absent.
-  assert.deepEqual(seen, { OPENAI_API_KEY: 'empty', MCAI_OLAY_ANAHTARI: 'set', MCAI_IPTAL_ANAHTARI: 'set', MCMATE_G26_FLAG: 'set' })
+  assert.deepEqual(seen, { OPENAI_API_KEY: 'empty', MCMATE_EVENT_KEY: 'set', MCMATE_CANCEL_KEY: 'set', MCMATE_G26_FLAG: 'set' })
 })
 
-test('B4b rollback: MCMATE_MCP_ENV_LEGACY=1 hands the child the whole environment again', async () => {
+test('B4b: the removed MCMATE_MCP_ENV_LEGACY=1 does not hand the child the whole environment', async () => {
   const seen = await gatewayChildReport({ ...SECRETS, MCMATE_MCP_ENV_LEGACY: '1' }, Object.keys(SECRETS))
-  assert.equal(seen.DISCORD_TOKEN, 'set')
-  assert.equal(seen.G26_PROVIDER_CREDENTIAL, 'set')
+  assert.equal(seen.DISCORD_TOKEN, undefined)
+  assert.equal(seen.G26_PROVIDER_CREDENTIAL, undefined)
   assert.equal(seen.OPENAI_API_KEY, 'empty', 'spec.env still wins')
 })
 
@@ -156,17 +156,16 @@ test('B4d: configuredSecretNames collects every *Env name of the settings (provi
 })
 
 test('B4d: modelKeyBlanks blanks every secret-shaped name of the child extra env, never the MCP server\'s own keys', () => {
-  const blanks = modelKeyBlanks({ X_API_KEY: 'a', G26_GATEWAY_TOKEN: 'b', G26_PROVIDER_CREDENTIAL: 'c', MCAI_OLAY_ANAHTARI: 'd', MCAI_IPTAL_ANAHTARI: 'e', ANTHROPIC_BASE_URL: 'http://127.0.0.1:1', PATH: 'p' }, {})
+  const blanks = modelKeyBlanks({ X_API_KEY: 'a', G26_GATEWAY_TOKEN: 'b', G26_PROVIDER_CREDENTIAL: 'c', MCMATE_EVENT_KEY: 'd', MCMATE_CANCEL_KEY: 'e', MCAI_OLAY_ANAHTARI: 'd', MCAI_IPTAL_ANAHTARI: 'e', ANTHROPIC_BASE_URL: 'http://127.0.0.1:1', PATH: 'p' }, {})
   assert.deepEqual(blanks, { ANTHROPIC_API_KEY: '', ANTHROPIC_AUTH_TOKEN: '', CLAUDE_CODE_OAUTH_TOKEN: '', X_API_KEY: '', G26_GATEWAY_TOKEN: '', G26_PROVIDER_CREDENTIAL: '' })
   // Rollback flag: the old *_API_KEY-only rule.
   assert.deepEqual(modelKeyBlanks({ X_API_KEY: 'a', G26_GATEWAY_TOKEN: 'b' }, { MCMATE_CHILD_ENV_LEGACY: '1' }), { ANTHROPIC_API_KEY: '', ANTHROPIC_AUTH_TOKEN: '', CLAUDE_CODE_OAUTH_TOKEN: '', X_API_KEY: '' })
 })
 
 test('B4d: helper processes keep the switches that only look like secrets; the SDK child loses secret FILE paths', () => {
-  const base = { MCMATE_SAY_REQUIRE_KEY: '1', MCMATE_EVENT_NO_KEY: '1', SERVER_LOGIN_PASSWORD_FILE: '/synthetic/pw', MCMATE_SECRETS_FILE: '/synthetic/s.json', ANTHROPIC_BASE_URL: 'http://127.0.0.1:1', CLAUDE_CONFIG_DIR: '/synthetic/cfg' }
+  const base = { MCMATE_EVENT_HUB_KEY_FILE: '/synthetic/hub.key', SERVER_LOGIN_PASSWORD_FILE: '/synthetic/pw', MCMATE_SECRETS_FILE: '/synthetic/s.json', ANTHROPIC_BASE_URL: 'http://127.0.0.1:1', CLAUDE_CONFIG_DIR: '/synthetic/cfg' }
   const helper = secretFreeEnv(base, { secretNames: [] })
-  assert.equal(helper.MCMATE_SAY_REQUIRE_KEY, '1')
-  assert.equal(helper.MCMATE_EVENT_NO_KEY, '1')
+  assert.equal(helper.MCMATE_EVENT_HUB_KEY_FILE, '/synthetic/hub.key')
   assert.equal('ANTHROPIC_BASE_URL' in helper, false, 'as before the fix')
   assert.equal('CLAUDE_CONFIG_DIR' in helper, false, 'as before the fix')
   const child = buildChildEnv(base, {}, { secretNames: [] })

@@ -36,7 +36,9 @@ export async function main(argv, io = {}) {
   const { global, command, rest } = parsed
   const cwd = io.cwd ?? process.cwd()
   const root = resolveRoot(global['--root'] ? path.resolve(cwd, global['--root']) : undefined, env)
-  migrateLegacyEnv(root, env, errLines)
+  // The names warned here go to the supervisor that `start` runs in this terminal (ENV_WARNED_MARKER): one line each.
+  const warnedEnv = new Set()
+  migrateLegacyEnv(root, env, errLines, warnedEnv)
   const configExplicit = global['--config'] ? path.resolve(cwd, global['--config']) : undefined
   // Config path and the language read from it. Görev 29 Z03: `colab run` restores files (config.local.json among them)
   // after this point, so it calls ctx.refreshSettings() to resolve both again with the same priority
@@ -52,7 +54,7 @@ export async function main(argv, io = {}) {
   t = settings.t
 
   const ctx = {
-    t, env, cwd, root, configFile, configExplicit,
+    t, env, cwd, root, configFile, configExplicit, warnedEnv,
     refreshSettings: () => Object.assign(ctx, resolveSettings()),
     out: outLines, err: errLines,
     platform: io.platform ?? process.platform,

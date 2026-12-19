@@ -76,6 +76,7 @@
     "test": "npm test --workspaces --if-present && node --test \"tools/test/*.test.mjs\" \"tools/test/*.test.cjs\"",
     "test:coverage": "node -e \"require('node:fs').mkdirSync('.cache/coverage',{recursive:true})\" && node --test --test-timeout=60000 --experimental-test-coverage --test-coverage-include=\"packages/*/dist/**\" --test-coverage-include=\"packages/voice/src/**\" --test-coverage-include=\"tools/**\" --test-coverage-exclude=\"**/*.test.*\" --test-coverage-exclude=\"**/test/**\" --test-coverage-exclude=\"**/*-fixtures.js\" --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=.cache/coverage/lcov.info \"packages/mcp/dist/*.test.js\" \"packages/supervisor/dist/test/*.test.js\" \"packages/voice/test/*.test.mjs\" \"tools/test/*.test.mjs\" \"tools/test/*.test.cjs\"",
     "lint": "eslint .",
+    "typecheck": "npm run typecheck --workspaces --if-present",
     "prepack": "npm run build",
     "prepublishOnly": "node scripts/npm-pack.mjs --publish-guard",
     "start": "node tools/cli.mjs start",

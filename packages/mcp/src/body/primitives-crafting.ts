@@ -1,6 +1,7 @@
 // Craft, smelt and brew primitives; recipe book crafting.
 // Split out of mineflayer-body.ts (Gorev 16 B); MineflayerBody keeps thin forwarding methods.
 import type { Bot } from 'mineflayer'
+import type { JavaRegistry } from './mf-types.js'
 import { Vec3 as McVec3 } from 'vec3'
 import { craftGridLegacy, craftWithRecipeBookGrid } from '../craft-grid.js'
 import { fairplayEnabled, pickKnownStation } from '../fairplay.js'
@@ -11,7 +12,7 @@ import { furnaceBurnTicks, furnaceFuelRank, now, minecraftData, goals, v, type R
 export async function runCraftingPrimitive(body: MineflayerBody, bot: Bot, action: PrimitiveAction, startedAt: number, signal: AbortSignal): Promise<SkillResult | undefined> {
   switch (action.type) {
     case 'craft': {
-      const registry = bot.registry as any
+      const registry = bot.registry as JavaRegistry
       const item = registry.itemsByName?.[action.item]
       if (!item) return body.fail(startedAt, 'UNKNOWN_ITEM', `Unknown item: ${action.item}`, false, {
         requestedItem: action.item,
@@ -27,7 +28,7 @@ export async function runCraftingPrimitive(body: MineflayerBody, bot: Bot, actio
             .map((position) => bot.blockAt(position))
             .filter((block): block is NonNullable<typeof block> => Boolean(block))
             .sort((a, b) => bot.entity.position.distanceTo(a.position) - bot.entity.position.distanceTo(b.position)),
-          (block) => body.blockVisible(bot, block as any, v(bot.entity.position)) || body.seenRecently(block.position)
+          (block) => body.blockVisible(bot, block, v(bot.entity.position)) || body.seenRecently(block.position)
         ) ?? null
         : bot.findBlock({ matching: craftingTableId, maxDistance: 6 })
       let table = findNearTable()
@@ -49,7 +50,7 @@ export async function runCraftingPrimitive(body: MineflayerBody, bot: Bot, actio
               .map((position) => bot.blockAt(position))
               .filter((block): block is NonNullable<typeof block> => Boolean(block))
               .sort((a, b) => bot.entity.position.distanceTo(a.position) - bot.entity.position.distanceTo(b.position)),
-            (block) => body.blockVisible(bot, block as any, v(bot.entity.position)) || body.seenRecently(block.position)
+            (block) => body.blockVisible(bot, block, v(bot.entity.position)) || body.seenRecently(block.position)
           ) ?? null
           : bot.findBlock({ matching: craftingTableId, maxDistance: 32 }))
         if (nearbyTable && action.approachTable !== false) {
@@ -145,7 +146,7 @@ export async function runCraftingPrimitive(body: MineflayerBody, bot: Bot, actio
       // Players load a furnace and walk away. Blocking until every item
       // is cooked cannot fit the MCP deadline for more than ~1 item, so
       // wait a bounded time, then report what is still cooking.
-      const registry = bot.registry as any
+      const registry = bot.registry as JavaRegistry
       const collectOnly = action.collectOnly === true
       const invCount = (name: string): number => bot.inventory.items().filter((x) => x.name === name).reduce((sum, x) => sum + x.count, 0)
       if (!collectOnly) {
@@ -174,7 +175,7 @@ export async function runCraftingPrimitive(body: MineflayerBody, bot: Bot, actio
         const found = bot.findBlocks({ matching: ids, maxDistance: 6, count: 8 })
           .map((p) => bot.blockAt(p))
           .filter((b): b is NonNullable<typeof b> => Boolean(b) && compatible(b!.name))
-          .map((b) => ({ block: b, visible: body.blockVisible(bot, b as any, eye), fast: b.name !== 'furnace', distance: bot.entity.position.distanceTo(b.position) }))
+          .map((b) => ({ block: b, visible: body.blockVisible(bot, b, eye), fast: b.name !== 'furnace', distance: bot.entity.position.distanceTo(b.position) }))
           // Gorev 20 A27(3): no furnace found through a wall (seen now or before only). Old: MCAI_FAIRPLAY=0.
           .filter((entry) => body.perceptionMode !== 'human_equivalent' || !fairplayEnabled() || entry.visible || body.seenRecently(entry.block.position))
           .sort((a, b) => Number(b.visible) - Number(a.visible) || Number(b.fast) - Number(a.fast) || a.distance - b.distance)
@@ -200,7 +201,7 @@ export async function runCraftingPrimitive(body: MineflayerBody, bot: Bot, actio
       // so an already-burning furnace reports its remaining fuel.
       const propertyPackets: Array<{ windowId: number; property: number; value: number }> = []
       const onProperty = (packet: any): void => { propertyPackets.push(packet) }
-      const client = (bot as any)._client
+      const client = bot._client
       client.on('craft_progress_bar', onProperty)
       let furnace: any
       try {
@@ -318,7 +319,7 @@ export async function runCraftingPrimitive(body: MineflayerBody, bot: Bot, actio
       const block = bot.blockAt(new McVec3(action.stand.x, action.stand.y, action.stand.z))
       if (!block || block.name !== 'brewing_stand') return body.fail(startedAt, 'NO_BREWING_STAND', 'Brewing stand not found at target', true)
       if (body.perceptionMode === 'human_equivalent') {
-        if (!body.blockVisible(bot, block as any, v(bot.entity.position))) return body.fail(startedAt, 'TARGET_NOT_VISIBLE', 'Brewing stand is not visible', true)
+        if (!body.blockVisible(bot, block, v(bot.entity.position))) return body.fail(startedAt, 'TARGET_NOT_VISIBLE', 'Brewing stand is not visible', true)
         if (bot.entity.position.distanceTo(block.position) > 6) return body.fail(startedAt, 'OUT_OF_RANGE', 'Brewing stand is out of interaction range', true)
       }
       const ingredient = bot.inventory.items().find((x) => x.name === action.ingredient)
@@ -326,7 +327,7 @@ export async function runCraftingPrimitive(body: MineflayerBody, bot: Bot, actio
       const window = await bot.openBlock(block)
       try {
         if (!String(window.type).includes('brewing_stand')) return body.fail(startedAt, 'WRONG_WINDOW', `Expected brewing_stand window, got ${window.type}`, false)
-        const client = (bot as any)._client
+        const client = bot._client
         const standPos = { x: action.stand.x, y: action.stand.y, z: action.stand.z }
         // A brew takes 400 ticks (20s), longer than one MCP call: like the
         // furnace, a started brew is reported as BREW_IN_PROGRESS and the
@@ -473,12 +474,12 @@ export async function craftWithRecipeBook(
         if (!opened) return bot.inventory.items().filter((entry) => entry.name === recipe.outputItem).reduce((sum, entry) => sum + entry.count, 0)
         return (window.slots ?? [])
           .slice(window.inventoryStart, window.inventoryEnd)
-          .filter((entry: any) => entry?.name === recipe.outputItem)
-          .reduce((sum: number, entry: any) => sum + Number(entry.count ?? 0), 0)
+          .filter((entry: { name?: string; count?: number }) => entry?.name === recipe.outputItem)
+          .reduce((sum: number, entry: { name?: string; count?: number }) => sum + Number(entry.count ?? 0), 0)
       }
       const beforeCount = inventoryCount()
       for (let placementAttempt = 0; placementAttempt < 2 && !window.slots?.[0]; placementAttempt++) {
-        ;(bot as any)._client.write('craft_recipe_request', {
+        ;bot._client.write('craft_recipe_request', {
           windowId: Number(window.id ?? 0),
           recipeId: recipe.displayId,
           makeAll: false
@@ -513,7 +514,7 @@ export async function craftWithRecipeBook(
 export function recipeDisplayOutput(body: MineflayerBody, bot: Bot, display: any): { item: string; count: number } | undefined {
   const slotDisplay = display?.data?.result
   if (!slotDisplay) return undefined
-  const registry = bot.registry as any
+  const registry = bot.registry as JavaRegistry
   if (slotDisplay.type === 'item' && typeof slotDisplay.data === 'number') {
     const item = registry.items?.[slotDisplay.data]
     return item ? { item: String(item.name), count: 1 } : undefined

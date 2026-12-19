@@ -43,12 +43,10 @@ type EnvLike = Readonly<Record<string, string | undefined>>
 export const SECRET_NAME = /API[_-]?KEY|KEYS?$|(?:^|_)KEYS?_|TOKEN(?!S|IZ)|SECRET|PASSWORD|PASSWD|CREDENTIAL|(?:^|_)PAT(?:_|$)|ANAHTAR|(?:^|_)(?:SIFRE|PAROLA)|^ANTHROPIC_AUTH|^CLAUDE_CODE_OAUTH/i
 
 /**
- * Names that look like a secret but are not one (switches and file paths). Dropping them would silently turn a
- * protection off (MCMATE_SAY_REQUIRE_KEY) or hide a key file from the process that must read it.
+ * Names that look like a secret but are not one (paths of key files). Dropping them would hide a key file from the
+ * process that must read it.
  */
 export const NOT_SECRET: ReadonlySet<string> = new Set([
-  'MCMATE_SAY_REQUIRE_KEY',
-  'MCMATE_EVENT_NO_KEY',
   'MCMATE_EVENT_HUB_KEY_FILE',
   'MCMATE_SECRETS_FILE',
   'SERVER_LOGIN_PASSWORD_FILE',
@@ -73,6 +71,8 @@ export const KNOWN_SECRETS: ReadonlySet<string> = new Set([
   'MCMATE_TELEGRAM_TOKEN',
   'MCMATE_LOGIN_PASSWORD',
   'MCMATE_HARNESS_MCP_TOKEN',
+  'MCMATE_EVENT_KEY',
+  'MCMATE_CANCEL_KEY',
   'MCAI_OLAY_ANAHTARI',
   'MCAI_IPTAL_ANAHTARI',
   'HF_TOKEN',
@@ -158,18 +158,18 @@ const role = (o: Partial<RoleSpec> & Pick<RoleSpec, 'mode'>): RoleSpec => Object
  */
 export const ROLE_TABLE: Readonly<Record<ChildRole, RoleSpec>> = Object.freeze({
   // Starts the SDK child and harness CLIs, so it keeps a broad base. Provider keys: opts.allow (from the settings).
-  supervisor: role({ mode: 'broad', secrets: ['MCAI_OLAY_ANAHTARI'], stripHost: true }),
+  supervisor: role({ mode: 'broad', secrets: ['MCMATE_EVENT_KEY', 'MCAI_OLAY_ANAHTARI'], stripHost: true }),
   // Chat/voice bridge. Parent of tts-python, so its table includes the speech server's names.
   // Cloud voice keys of the SELECTED provider and custom channel token names: opts.allow.
-  'voice-bridge': role({ mode: 'allow', names: [...TTS_NAMES, 'FFMPEG_PATH'], prefixes: [...PROJECT, ...TTS_PREFIXES], secrets: ['DISCORD_TOKEN', 'MCMATE_TELEGRAM_TOKEN', 'MCAI_OLAY_ANAHTARI'], stripHost: true }),
+  'voice-bridge': role({ mode: 'allow', names: [...TTS_NAMES, 'FFMPEG_PATH'], prefixes: [...PROJECT, ...TTS_PREFIXES], secrets: ['DISCORD_TOKEN', 'MCMATE_TELEGRAM_TOKEN', 'MCMATE_EVENT_KEY', 'MCAI_OLAY_ANAHTARI'], stripHost: true }),
   // Plugin event hub. Hosts the advisor (SDK child or CLI), so broad like the supervisor. Advisor key: opts.allow.
   // The event key is the companion's fallback for the bridge's /say key when the key file cannot be read.
-  'event-hub': role({ mode: 'broad', secrets: ['MCAI_OLAY_ANAHTARI'], stripHost: true }),
+  'event-hub': role({ mode: 'broad', secrets: ['MCMATE_EVENT_KEY', 'MCAI_OLAY_ANAHTARI'], stripHost: true }),
   // MCP server started by our own launchers (the harness gateway and `mcmate mcp`). On the Agent SDK path the Claude
   // child starts the server and hands it its own environment ('sdk-child' plus blanked model keys): this allow list
   // is not applied there. CLAUDECODE is kept: the server reads it to name its host, and that marker alone does not
   // change a Claude child's login.
-  mcp: role({ mode: 'allow', names: [...GAME_NAMES, 'CLAUDECODE', 'OPENCODE', 'GEMINI_CLI', 'CURSOR_AGENT', 'CURSOR_TRACE_ID'], prefixes: [...PROJECT, ...GAME_PREFIXES], secrets: ['MCAI_OLAY_ANAHTARI', 'MCAI_IPTAL_ANAHTARI'], stripHost: true, keepHost: ['CLAUDECODE'] }),
+  mcp: role({ mode: 'allow', names: [...GAME_NAMES, 'CLAUDECODE', 'OPENCODE', 'GEMINI_CLI', 'CURSOR_AGENT', 'CURSOR_TRACE_ID'], prefixes: [...PROJECT, ...GAME_PREFIXES], secrets: ['MCMATE_EVENT_KEY', 'MCMATE_CANCEL_KEY', 'MCAI_OLAY_ANAHTARI', 'MCAI_IPTAL_ANAHTARI'], stripHost: true, keepHost: ['CLAUDECODE'] }),
   'tts-python': role({ mode: 'allow', names: TTS_NAMES, prefixes: TTS_PREFIXES }),
   worker: role({ mode: 'allow', prefixes: PROJECT }),
   // Claude child started through the Agent SDK. Its login arrives through opts.extra only.
@@ -265,9 +265,9 @@ function roleMatcher(roleName: ChildRole, win: boolean): RoleMatcher {
  *
  * An unknown role throws (fail closed). `base` defaults to process.env. Options: see ChildEnvOptions.
  *
- * Rollback: MCMATE_CHILD_ENV_LEGACY=1 in `base` returns base + extra unchanged (full inheritance).
- * MCMATE_CHILD_HOST_ENV=inherit in `base` keeps host markers and login switches and does not write
- * CLAUDE_CODE_ENTRYPOINT.
+ * Rollback: MCMATE_CHILD_ENV_LEGACY=1 in `base` returns base + extra unchanged (full inheritance; the only way out
+ * of the filter, and the start prints a warning while it is set). Host markers and login switches never pass the
+ * roles that strip them, and CLAUDE_CODE_ENTRYPOINT is always written for those.
  */
 export function childEnv(roleName: ChildRole, base: EnvLike = process.env, opts: ChildEnvOptions = {}): Record<string, string> {
   const spec: RoleSpec | null = Object.prototype.hasOwnProperty.call(ROLE_TABLE, roleName) ? ROLE_TABLE[roleName] : null
@@ -302,7 +302,6 @@ export function childEnv(roleName: ChildRole, base: EnvLike = process.env, opts:
     return out
   }
 
-  const hostInherit = flag('MCMATE_CHILD_HOST_ENV') === 'inherit'
   const m = roleMatcher(roleName, win)
   const allow = new Set((opts.allow ?? []).map(norm))
   const configured = new Set((opts.secretNames ?? []).map(norm))
@@ -312,15 +311,12 @@ export function childEnv(roleName: ChildRole, base: EnvLike = process.env, opts:
     const explicit = allow.has(n)
     const secretShaped = isSecretName(k, platform)
     if (!explicit && !m.secrets.has(n) && (secretShaped || configured.has(n))) continue
-    if (spec.stripHost && isHostMarker(k, platform) && !m.keepHost.has(n)) {
-      if (hostInherit) kept.set(n, [k, v])
-      continue
-    }
-    if (spec.stripLogin && !hostInherit && isLoginSwitch(k, platform)) continue
+    if (spec.stripHost && isHostMarker(k, platform) && !m.keepHost.has(n)) continue
+    if (spec.stripLogin && isLoginSwitch(k, platform)) continue
     if (!explicit && !secretShaped && !m.passes(n)) continue
     kept.set(n, [k, v])
   }
-  if (!hostInherit) for (const [k, v] of Object.entries(spec.set)) put(kept, k, v)
+  for (const [k, v] of Object.entries(spec.set)) put(kept, k, v)
   return finish(kept)
 }
 

@@ -41,7 +41,7 @@ CI runs the lint step and the coverage report on Linux with Node 26 only; covera
 
 | Tests | Skipped when | Why |
 |---|---|---|
-| Generated-skill sandbox integration (`core-learning-memory.test.ts`, `g31-sandbox-linux.test.ts`) | Linux without unprivileged user namespaces (Ubuntu 24.04 restricts them through AppArmor); always on Windows and macOS | The sandbox needs unprivileged user namespaces (`unshare`). CI lifts the restriction on Ubuntu (`sysctl kernel.apparmor_restrict_unprivileged_userns=0`) so these run there. |
+| Generated-skill sandbox integration (`core-learning-memory.test.ts`, `g31-sandbox-linux.test.ts`) | Linux without unprivileged user namespaces (Ubuntu 24.04 restricts them through AppArmor); always on Windows and macOS | The sandbox needs unprivileged user namespaces (`unshare`). CI lifts the restriction on Ubuntu (`sysctl kernel.apparmor_restrict_unprivileged_userns=0`) so these run there, and sets `MCMATE_TEST_REQUIRE_SANDBOX=1` on Linux: a sandbox that does not work there fails the tests instead of skipping them. |
 | Windows-only tests (ACLs, `.cmd` shims, `cmd.exe` and `icacls` process tests) | Linux and macOS | They check Windows behaviour. |
 | `g26-identity-sdk.test.ts` profile login tests | macOS | The fake login cannot use the macOS Keychain. |
 | `g27-sighup.test.ts` | Windows | Windows cannot deliver SIGHUP. |

@@ -32,11 +32,6 @@ export interface DanismanAyar {
   /** Araştırma query() maxTurns (2-40). */
   arastirmaEnCokTur: number
   /**
-   * Görev 11: arkadaşın onay/takip mesajı ("onay veriyorum", "danışmanın planıyla yap") geçerli plana bağlanır,
-   * yeni danışma açmaz. MCMATE_APPROVAL_PLAN_BIND=0 eski davranış (her karmaşık metin yeni danışma).
-   */
-  onayPlanaBagla: boolean
-  /**
    * Görev 21 EK 2: hızlı danışma planı SDK `outputFormat` (json_schema, StructuredOutput aracı) ile istenir; planAyristir
    * + planTemizle yine uygulanır. Varsayılan KAPALI (gerçek günlüklerde 57 danışmada gecersiz_plan 0; gerçek ölçüm
    * yapılmadan istem/araç düzeni değiştirilmez). advisor.structuredOutput; MCMATE_ADVISOR_STRUCTURED=1|0 ortamı önceliklidir.
@@ -66,7 +61,6 @@ export const DANISMAN_VARSAYILAN: Readonly<DanismanAyar> = Object.freeze({
   arastirmaAcik: true,
   arastirmaZamanAsimiSn: 180,
   arastirmaEnCokTur: 16,
-  onayPlanaBagla: true,
   yapilandirilmisCikti: false,
   // Gerçek günlükler (Görev 20-21): hızlı danışma p50 $0,019 / en çok $0,024; araştırmalı p50 $0,047 / en çok $0,067.
   // Tavan ~4x ve ~7x pay bırakır (SDK tahmini tavanı biraz aşabilir); yalnız kaçak döngü / dev isteme karşı fren.
@@ -95,7 +89,6 @@ export function danismanAyari(a: Ayarlar['danisman'] | undefined, env: NodeJS.Pr
     arastirmaAcik: (a?.arastirmaAcik ?? d.arastirmaAcik) !== false && env.MCMATE_ADVISOR_RESEARCH !== '0',
     arastirmaZamanAsimiSn: sinirla(a?.arastirmaZamanAsimiSn, d.arastirmaZamanAsimiSn, 30, 300),
     arastirmaEnCokTur: Math.round(sinirla(a?.arastirmaEnCokTur, d.arastirmaEnCokTur, 2, 40)),
-    onayPlanaBagla: env.MCMATE_APPROVAL_PLAN_BIND !== '0',
     yapilandirilmisCikti:
       env.MCMATE_ADVISOR_STRUCTURED === '1' ? true : env.MCMATE_ADVISOR_STRUCTURED === '0' ? false : (a?.yapilandirilmisCikti ?? d.yapilandirilmisCikti) === true,
     cagriUsdTavani: sinirla(a?.cagriUsdTavani, d.cagriUsdTavani, 0, 10),

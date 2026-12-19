@@ -13,25 +13,28 @@ function sahte() {
 }
 const bekle = () => new Promise((r) => setTimeout(r, 5))
 
-test('Ö10: x-mcai-olay başlığı (seçenek ya da MCAI_OLAY_ANAHTARI); geçersiz/eksik anahtarda başlık yok', async () => {
+test('Ö10: x-mcmate-event-key başlığı (seçenek ya da MCMATE_EVENT_KEY); geçersiz/eksik anahtarda başlık yok', async () => {
   const a = sahte()
   new EventPusher({ url: 'http://127.0.0.1:1/event', fetch: a.fetch, key: 'k'.repeat(48) }).push({ kind: 'death', user: 'Bot', text: 'x', priority: 'next', data: {} })
   await bekle()
+  assert.equal(a.gonderilen[0]!.headers['x-mcmate-event-key'], 'k'.repeat(48))
+  // G31: one release also sends the old header so an older supervisor keeps accepting the event.
   assert.equal(a.gonderilen[0]!.headers['x-mcai-olay'], 'k'.repeat(48))
-  const eski = process.env.MCAI_OLAY_ANAHTARI
-  process.env.MCAI_OLAY_ANAHTARI = 'e'.repeat(32)
+  const eski = process.env.MCMATE_EVENT_KEY
+  process.env.MCMATE_EVENT_KEY = 'e'.repeat(32)
   try {
     const b = sahte()
     new EventPusher({ url: 'http://127.0.0.1:1/event', fetch: b.fetch }).push({ kind: 'death', user: 'Bot', text: 'x', priority: 'next', data: {} })
     await bekle()
-    assert.equal(b.gonderilen[0]!.headers['x-mcai-olay'], 'e'.repeat(32))
+    assert.equal(b.gonderilen[0]!.headers['x-mcmate-event-key'], 'e'.repeat(32))
   } finally {
-    if (eski === undefined) delete process.env.MCAI_OLAY_ANAHTARI
-    else process.env.MCAI_OLAY_ANAHTARI = eski
+    if (eski === undefined) delete process.env.MCMATE_EVENT_KEY
+    else process.env.MCMATE_EVENT_KEY = eski
   }
   const c = sahte()
   new EventPusher({ url: 'http://127.0.0.1:1/event', fetch: c.fetch, key: 'kısa' }).push({ kind: 'death', user: 'Bot', text: 'x', priority: 'next', data: {} })
   await bekle()
+  assert.equal(c.gonderilen[0]!.headers['x-mcmate-event-key'], undefined)
   assert.equal(c.gonderilen[0]!.headers['x-mcai-olay'], undefined)
   assert.equal(c.gonderilen[0]!.headers['content-type'], 'application/json')
 })
@@ -49,25 +52,25 @@ test('§10-6: sohbet türlerinde yalnız aynı metin 30 sn bastırılır; farkl�
   assert.equal(w('y', 'attacked_by_player'), false)
   t = 40_000
   assert.equal(w('botley gel'), true)
-  process.env.MCAI_SOHBET_BASTIRMA_ESKI = '1'
+  process.env.MCMATE_CHAT_SUPPRESS_LEGACY = '1'
   try {
     t = 100_000
     assert.equal(w('a'), true)
     assert.equal(w('b'), false)
   } finally {
-    delete process.env.MCAI_SOHBET_BASTIRMA_ESKI
+    delete process.env.MCMATE_CHAT_SUPPRESS_LEGACY
   }
   await bekle()
 })
 
-test('§10-8: MCP log satırında süreç/oturum etiketi (MCAI_OTURUM_ETIKETI ya da mcp-<pid>)', async () => {
+test('§10-8: MCP log satırında süreç/oturum etiketi (MCMATE_SESSION_LABEL ya da mcp-<pid>)', async () => {
   const { FileLog, sessionTag } = await import('./mcp-log.js')
   const { mkdtempSync, readFileSync, readdirSync } = await import('node:fs')
   const { tmpdir } = await import('node:os')
   const { join } = await import('node:path')
   assert.equal(sessionTag({}, 42), 'mcp-42')
-  assert.equal(sessionTag({ MCAI_OTURUM_ETIKETI: 'sup-777' }, 42), 'sup-777')
-  assert.equal(sessionTag({ MCAI_OTURUM_ETIKETI: 'kötü değer!' }, 42), 'mcp-42')
+  assert.equal(sessionTag({ MCMATE_SESSION_LABEL: 'sup-777' }, 42), 'sup-777')
+  assert.equal(sessionTag({ MCMATE_SESSION_LABEL: 'kötü değer!' }, 42), 'mcp-42')
   const dir = mkdtempSync(join(tmpdir(), 'mcai-log-oturum-'))
   const log = new FileLog({ dir, session: 'sup-9' })
   log.write('info', 'x', { a: 1 })

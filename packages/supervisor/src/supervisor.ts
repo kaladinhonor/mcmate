@@ -37,7 +37,7 @@ export class Supervisor extends SupervisorJobs {
       istekId: () => this.aktifOlay?.istekId,
       // Görev 20 C14 / A37(2a): cevap hedefi olay başına (istekId + sohbet replyTo; reply-targets.ts).
       hedef: (to) => this.sayHedefi(to),
-      // Görev 7 B': danisman_iste yalnız danışman açıkken (A kolunda araç yok, istem eski haliyle).
+      // Görev 7 B': ask_advisor yalnız danışman açıkken (A kolunda araç yok, istem eski haliyle).
       ekAraclar: this.ekBotAraclari(),
     })
     const aralik = this.cfg.yerlerAraligiMs ?? 3600_000
@@ -135,7 +135,7 @@ export class Supervisor extends SupervisorJobs {
       await this.q?.interrupt()
     } catch {}
     // E1 (Görev 7): MCP sürecini kapatmadan önce güvenli çıkış (savaş etiketi bitene kadar ≤ maxBekleSn bekler).
-    // Hata/404/zaman aşımında normal kapanışa devam; MCAI_GUVENLI_CIKIS=0 atlar.
+    // Hata/404/zaman aşımında normal kapanışa devam; MCMATE_SAFE_QUIT=0 (eski adı MCAI_GUVENLI_CIKIS) atlar.
     const gc = await guvenliCikis({
       mcpProfilli: this.mcpProfilli,
       port: this.statusPort,

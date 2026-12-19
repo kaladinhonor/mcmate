@@ -48,7 +48,9 @@ const PROFILES: Profile[] = [
 // Görev 31 (M4): re-pinned after the reflex line says the real defend threshold (hp>8 instead of hp>6); with that one
 // substitution reverted the texts hash to the previous pins (checked when re-pinning).
 const OLD_INSTRUCTIONS = ['3162b5d62df355fdc5839129883287b7fb2cca25a2a04b5a3309b21a6bc77d0a', '1d15e8a68c9372ea7c31c7c8356e48e8a008a748796dd84a4b937b889f14aa0e', 'e8da218238a5da82d61a00d6ba844e27f53d396739d537dabd6cb1f98d9e51d8', 'e85aeb5c2914c3d4d14d67a5af4e113e2d599b26cb74780ec67bd3b5a1a03a03']
-const OLD_GUIDES = ['fd0e5aacaa7cddf716055d5309895b2bdbfbb0731207f9d2703a19eb2c675456', '30287848e9d619e114a1aadf8c50e5512e7b3464b6a86d482b5d7a8eff9a7bc1', '28bc911a5182af2a33aa1ac4cf624b5fa21a6f1702870b97ce0a2acd8c374d4d', '8505c5235876f9a123c805b7dc50228c803df5d8f1ac0e3b29d8ba3f867c4a1e']
+// Görev 31 (A-YETKI, 2b): guides re-pinned after plugin rule 1 carries the one grant rule sentence (GRANT_RULE); with
+// that one sentence reverted the guides hash to the previous pins (checked when re-pinning; instructions unchanged).
+const OLD_GUIDES = ['c570db9f395ef42f793aad27acf65aa9cfaa3102666e4054492c17eb4d9a5047', '69e9a422ffa5ad731f14cb3e2fba777fc6bc5f886b843a62d7620e13336b520c', '86000498e15b6530f82e38a61672b3efa80e966dd58f695ded5f32eeca2bfd86', '9c3c1cfc54c681a6e75314af607ead1fedf3362a54b2cd498c3ac417111a611d']
 // Görev 28: the 'Unknown skill' line of PLUGIN_PLAY names minecraft_lookup (deliberate; classes 2/3 still share it).
 const OLD_PLAY = '2cb89ad286664d378b7096f0e1cae14cdb62e2dde1245ebb9ba425e36a95465e'
 
@@ -177,7 +179,7 @@ async function fakeHub (): Promise<Hub> {
   const state: Hub = { url: '', keyFile: '', events: [], claims: new Map(), calls: [], states: [], wakerActive: true, close: async () => undefined }
   const server = http.createServer((req, res) => {
     const send = (code: number, body: unknown) => { if (!res.writableEnded) { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)) } }
-    if (req.headers['x-mcai-olay'] !== KEY) return send(401, { ok: false })
+    if (req.headers['x-mcmate-event-key'] !== KEY) return send(401, { ok: false })
     const url = new URL(req.url ?? '/', 'http://127.0.0.1')
     state.calls.push(`${req.method} ${url.pathname}`)
     if (req.method === 'GET' && url.pathname === '/events') {
@@ -216,11 +218,11 @@ async function fakeHub (): Promise<Hub> {
 
 async function start (env: Record<string, string>) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mcmate-g25-'))
-  for (const key of [...ENV_KEYS, 'MCAI_STATE_FILE', 'MCAI_GERCEK_IZIN', 'FORBIDDEN_ACCOUNTS', 'MCMATE_NOTES_DIR', 'MCMATE_PLUGIN_MAX_ACTIONS_PER_HOUR']) delete process.env[key]
+  for (const key of [...ENV_KEYS, 'MCMATE_STATE_FILE', 'MCAI_STATE_FILE', 'MCMATE_REAL_SERVER_PERMIT', 'MCAI_GERCEK_IZIN', 'FORBIDDEN_ACCOUNTS', 'MCMATE_NOTES_DIR', 'MCMATE_PLUGIN_MAX_ACTIONS_PER_HOUR']) delete process.env[key]
   Object.assign(process.env, {
     MINECRAFT_HOST: '127.0.0.1', MINECRAFT_PORT: '1', MINECRAFT_AUTH: 'offline', MINECRAFT_USERNAME: 'PluginProbe', MINECRAFT_VERSION: '26.3',
-    SERVER_PROFILE: 'local', AGENT_DB: path.join(dir, 'agent.sqlite'), STATUS_PORT: '0', MCAI_LOG_DIR: 'off',
-    MCP_TOOL_CONNECT_WAIT_MS: '0', MCP_REFLEX_SUPERVISOR: '0', EVENT_PUSH_URL: '', MCAI_GUVENLI_CIKIS: '0',
+    SERVER_PROFILE: 'local', AGENT_DB: path.join(dir, 'agent.sqlite'), STATUS_PORT: '0', MCMATE_LOG_DIR: 'off',
+    MCP_TOOL_CONNECT_WAIT_MS: '0', MCP_REFLEX_SUPERVISOR: '0', EVENT_PUSH_URL: '', MCMATE_SAFE_QUIT: '0',
     MCMATE_MCP_NO_CONNECT: '1', MCMATE_PLUGIN_MODE: '1', MCMATE_PLUGIN_STATE_MS: '0', FRIENDS: 'Alice'
   }, env)
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()

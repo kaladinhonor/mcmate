@@ -31,7 +31,7 @@ export const SETTINGS_FIELDS: Readonly<Record<string, { standalone: FieldStatus;
   // "setting not applied" warning. guests: access.ts guestPolicy + supervisor/events.ts (message gate) and
   // permissions.ts (guest tool limits). grant.*: MCMATE_GRANT_LIMITS (supervisor/setup.ts, tools/mcmate/mcp-launch.mjs).
   'permissions.guests': { standalone: A, plugin: U, note: 'plugin mode has no supervisor message gate; the host harness decides who may talk to the bot' },
-  'permissions.roles': { standalone: A, plugin: U, note: 'plugin mode does not apply a custom role table' },
+  'permissions.roles': { standalone: A, plugin: U, note: 'plugin mode applies only the grantAccess row (mcmate mcp passes its holders as MCMATE_GRANT_LIMITS "granters"); the other rows are not applied' },
   'permissions.grant.defaultMinutes': both('MCMATE_GRANT_LIMITS: the MCP only narrows its built-in limits'),
   'permissions.grant.maxMinutes': both('MCMATE_GRANT_LIMITS: the MCP only narrows its built-in limits'),
   'permissions.grant.maxLongMinutes': both('MCMATE_GRANT_LIMITS: the MCP only narrows its built-in limits'),
@@ -107,7 +107,7 @@ export const SETTINGS_FIELDS: Readonly<Record<string, { standalone: FieldStatus;
   'logging.retentionDays': { standalone: U, plugin: U, note: 'logs are not deleted automatically; use `mcmate logs --delete --days N`' },
   'privacy.persistModelTranscripts': { standalone: A, plugin: U, note: 'the harness keeps its own transcripts' },
   'privacy.coordinates.gameChat': both('MCMATE_COORDS_GAME_CHAT; the public_strict profile always blocks coordinates'),
-  'privacy.coordinates.discord': both('voice bridge (the only Discord writer in both modes): false masks coordinates in every Discord text, private message and speech, and the quick "where are you" answer declines; read when the bridge starts'),
+  'privacy.coordinates.discord': both('voice bridge (the Discord writer in both modes; the supervisor also refuses a Discord MCP send_message with coordinates, standalone channels.discord.mcpTools): false masks coordinates in every Discord text, private message and speech, and the quick "where are you" answer declines; read when the bridge starts'),
   notifications: { standalone: U, plugin: U, note: 'notification settings are not implemented yet' },
   'voice.language': both('voice bridge: cloud speech language defaults and the fixed feedback phrases; falls back to `language`'),
   'voice.wakeWords': both(),

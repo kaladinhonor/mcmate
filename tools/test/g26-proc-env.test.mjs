@@ -28,7 +28,7 @@ const SECRETS = {
   ANTHROPIC_API_KEY: V, OPENAI_API_KEY: V, OPENROUTER_API_KEY: V, MCMATE_TELEGRAM_TOKEN: V, MCMATE_PRIVATE_TOKEN: V,
   MCAI_OZEL_KEY: V, MY_SECRET: V, DB_PASSWORD: V, BOT_KEY: V, ZZ_UNRELATED_TOKEN: V,
 }
-const PLAIN = { PATH: 'p', MCMATE_SAY_REQUIRE_KEY: '1', MCMATE_LANG: 'en', MCAI_SOME_FLAG: '1' }
+const PLAIN = { PATH: 'p', MCMATE_EVENT_HUB_KEY_FILE: '1', MCMATE_LANG: 'en', MCAI_SOME_FLAG: '1' }
 const dotenv = (o) => Object.entries(o).map(([k, v]) => `${k}=${v}`).join('\n')
 const names = (env) => Object.keys(env).sort()
 const leaked = (env, allowed = []) => Object.keys(SECRETS).filter((k) => env[k] !== undefined && !allowed.includes(k)).sort()
@@ -96,7 +96,7 @@ test('bridge: .env and shell are filtered alike; only its own chat tokens pass w
     assert.equal(env.MCMATE_TELEGRAM_TOKEN, undefined, `${s.source}: Telegram is not enabled`)
     assert.equal(env.MCMATE_PRIVATE_TOKEN, undefined, `${s.source}: the MCMATE_ prefix is no pass for a secret`)
     assert.equal(env.MCAI_OZEL_KEY, undefined, `${s.source}: the MCAI_ prefix is no pass for a secret`)
-    assert.equal(env.MCMATE_SAY_REQUIRE_KEY, '1', `${s.source}: a switch that looks like a secret still arrives`)
+    assert.equal(env.MCMATE_EVENT_HUB_KEY_FILE, '1', `${s.source}: a switch that looks like a secret still arrives`)
     assert.equal(env.MCAI_SOME_FLAG, '1')
     assert.equal(env.PATH, 'p')
     assert.equal(env.MCMATE_ROOT, s.root)
@@ -128,19 +128,20 @@ test('bridge: custom channel token name passes; a provider key stored under a pl
   assert.equal(env.MCMATE_ROUTER, undefined, 'configured key name without a secret shape')
 })
 
-test('bridge: MCMATE_BRIDGE_FULL_ENV=1 still restores the full inheritance (rollback; shows what the filter removes)', async () => {
+test('bridge: the removed MCMATE_BRIDGE_FULL_ENV=1 changes nothing; the filter still applies', async () => {
   for (const s of sources()) {
     const env = await bridgeEnvFor({ ...s, shell: { ...s.shell, MCMATE_BRIDGE_FULL_ENV: '1' }, config: null })
-    assert.equal(env.PROVIDER_CREDENTIAL, V, s.source)
-    assert.equal(env.ELEVENLABS_API_KEY, V, s.source)
+    assert.equal(env.PROVIDER_CREDENTIAL, undefined, s.source)
+    assert.equal(env.ELEVENLABS_API_KEY, undefined, s.source)
+    assert.deepEqual(leaked(env), [], s.source)
   }
 })
 
 test('bridge on win32: names are compared without case; other spellings of a secret do not slip through', () => {
   const root = tmp()
-  const base = { Path: 'p', discord_token: V, Provider_Credential: V, ElevenLabs_Api_Key: V, my_discord: V, Mcmate_Say_Require_Key: '1', claude_code_entrypoint: 'claude-desktop' }
+  const base = { Path: 'p', discord_token: V, Provider_Credential: V, ElevenLabs_Api_Key: V, my_discord: V, Mcmate_Event_Hub_Key_File: '1', claude_code_entrypoint: 'claude-desktop' }
   const env = bridgeChildEnv({ root, baseEnv: base, planEnv: {}, names: bridgeEnvNames({ channels: { discord: { tokenEnv: 'MY_DISCORD' } } }), platform: 'win32' })
-  assert.deepEqual(names(env), ['Mcmate_Say_Require_Key', 'Path', 'my_discord']) // G29 Y03: discord_token is not this config's token name
+  assert.deepEqual(names(env), ['Mcmate_Event_Hub_Key_File', 'Path', 'my_discord']) // G29 Y03: discord_token is not this config's token name
   // POSIX: names are case-sensitive, so only the exact spelling is the bridge's token; secret shapes drop in any case.
   const posix = bridgeChildEnv({ root, baseEnv: base, planEnv: {}, names: bridgeEnvNames(null), platform: 'linux' })
   assert.deepEqual(names(posix).filter((k) => /token|credential|key/i.test(k)), [])
@@ -178,12 +179,12 @@ test('hub: gets the advisor provider\'s key and no other secret, from .env or fr
   }
 })
 
-test('hub: MCMATE_HUB_FULL_ENV=1 restores the old full inheritance', async () => {
+test('hub: the removed MCMATE_HUB_FULL_ENV=1 changes nothing; the chat token and host markers stay out', async () => {
   const root = tmp()
   fs.writeFileSync(path.join(root, '.env'), dotenv(SECRETS))
   const { env, args } = await hubSpawnFor({ root, shell: { PATH: 'p', MCMATE_HUB_FULL_ENV: '1', CLAUDE_CODE_ENTRYPOINT: 'cli' }, config: HUB_CONFIG })
-  assert.equal(env.DISCORD_TOKEN, V)
-  assert.equal(env.CLAUDE_CODE_ENTRYPOINT, 'cli')
+  assert.equal(env.DISCORD_TOKEN, undefined)
+  assert.equal(env.CLAUDE_CODE_ENTRYPOINT, undefined)
   assert.ok(args.includes('--env-file'))
 })
 
@@ -206,7 +207,7 @@ function fakeMcpInstall() {
 
 test('MCP: the harness environment reaches the server without any secret; settings, flags and key FILE paths arrive', () => {
   const root = fakeMcpInstall()
-  const harness = { ...SECRETS, ...PLAIN, MCAI_OLAY_ANAHTARI: V, SERVER_LOGIN_PASSWORD_FILE: '/f', MCAI_WAIT_LEGACY: '1', MINECRAFT_VERSION: '1.21', CLAUDECODE: '1', CLAUDE_CODE_ENTRYPOINT: 'cli', UNRELATED_SETTING: 'x' }
+  const harness = { ...SECRETS, ...PLAIN, MCMATE_EVENT_KEY: V, SERVER_LOGIN_PASSWORD_FILE: '/f', MCAI_WAIT_LEGACY: '1', MINECRAFT_VERSION: '1.21', CLAUDECODE: '1', CLAUDE_CODE_ENTRYPOINT: 'cli', UNRELATED_SETTING: 'x' }
   const plan = mcpLaunchPlan({ root, config: null, env: harness, execPath: 'node' })
   assert.deepEqual(leaked(plan.env), [], names(plan.env).join(' '))
   assert.equal(plan.env.PATH, 'p')
@@ -218,13 +219,13 @@ test('MCP: the harness environment reaches the server without any secret; settin
   assert.equal(plan.env.CLAUDECODE, '1', 'the server names its host with it')
   assert.equal(plan.env.CLAUDE_CODE_ENTRYPOINT, undefined)
   assert.equal(plan.env.UNRELATED_SETTING, undefined, 'allow list: an unrelated name is not inherited')
-  assert.ok(!Object.values(plan.env).includes(V) || plan.env.MCAI_OLAY_ANAHTARI === V, 'only the process key may carry the synthetic value')
+  assert.ok(!Object.values(plan.env).includes(V) || plan.env.MCMATE_EVENT_KEY === V, 'only the process key may carry the synthetic value')
 })
 
-test('MCP: MCMATE_MCP_ENV_LEGACY=1 restores the old rule (all but model API keys); win32 spellings drop too', () => {
+test('MCP: the removed MCMATE_MCP_ENV_LEGACY=1 changes nothing (chat tokens stay out); win32 spellings drop too', () => {
   const legacy = mcpChildEnv({ ...SECRETS, PATH: 'p', MCMATE_MCP_ENV_LEGACY: '1' }, { X: '1' })
-  assert.equal(legacy.DISCORD_TOKEN, V, 'old behaviour: a chat token passed')
-  assert.equal(legacy.PROVIDER_CREDENTIAL, V)
+  assert.equal(legacy.DISCORD_TOKEN, undefined, 'a chat token does not pass')
+  assert.equal(legacy.PROVIDER_CREDENTIAL, undefined)
   assert.equal(legacy.ANTHROPIC_API_KEY, undefined, 'model keys never pass')
   assert.equal(legacy.X, '1')
   assert.equal(mcpChildEnv({ ANTHROPIC_API_KEY: V, DISCORD_TOKEN: V, MCMATE_CHILD_ENV_LEGACY: '1' }).ANTHROPIC_API_KEY, undefined, 'the global rollback keeps model keys out as well')
@@ -245,20 +246,20 @@ test('MCP: a configured key name with a project prefix and no secret shape does 
   }
   const CONFIGURED = ['MCMATE_MYROUTER', 'MCP_GATEWAY', 'MCAI_MYCHAT', 'MINECRAFT_MYLOGIN']
   assert.deepEqual(CONFIGURED.filter((n) => !configuredSecretNames(config).includes(n)), [])
-  const harness = { PATH: 'p', ...Object.fromEntries(CONFIGURED.map((n) => [n, V])), MCMATE_LANG: 'en', MCAI_WAIT_LEGACY: '1', MINECRAFT_VERSION: '1.21', MCAI_OLAY_ANAHTARI: V }
+  const harness = { PATH: 'p', ...Object.fromEntries(CONFIGURED.map((n) => [n, V])), MCMATE_LANG: 'en', MCAI_WAIT_LEGACY: '1', MINECRAFT_VERSION: '1.21', MCMATE_EVENT_KEY: V }
   // settings mapping (compiled supervisor) is not under test here: runtime null keeps the plan independent of a build
   const plan = mcpLaunchPlan({ root, config, env: harness, execPath: 'node', runtime: null })
   for (const n of CONFIGURED) assert.equal(plan.env[n], undefined, `${n} reached the MCP server`)
   assert.equal(plan.env.MCMATE_LANG, 'en', 'ordinary project settings still pass')
   assert.equal(plan.env.MCAI_WAIT_LEGACY, '1')
   assert.equal(plan.env.MINECRAFT_VERSION, '1.21')
-  assert.equal(plan.env.MCAI_OLAY_ANAHTARI, V, 'the server\'s own key is not affected by the list')
+  assert.equal(plan.env.MCMATE_EVENT_KEY, V, 'the server\'s own key is not affected by the list')
   // Control: the same environment without the settings (the call before this fix). The values pass: this is the gap.
   const before = mcpLaunchPlan({ root, config: null, env: harness, execPath: 'node' })
   for (const n of CONFIGURED) assert.equal(before.env[n], V, `${n}: without the configured names the role passes it by prefix`)
-  // Rollback switch.
+  // The removed MCMATE_MCP_ENV_LEGACY=1 is not a way back.
   const legacy = mcpLaunchPlan({ root, config, env: { ...harness, MCMATE_MCP_ENV_LEGACY: '1' }, execPath: 'node', runtime: null })
-  for (const n of CONFIGURED) assert.equal(legacy.env[n], V, n)
+  for (const n of CONFIGURED) assert.equal(legacy.env[n], undefined, n)
   // Helper level, win32: another spelling of the configured name is the same name.
   const win = mcpChildEnv({ Path: 'p', mcmate_myrouter: V, MCMATE_LANG: 'en' }, {}, { platform: 'win32', secretNames: ['MCMATE_MYROUTER'] })
   assert.deepEqual(names(win), ['MCMATE_LANG', 'Path'])
@@ -312,12 +313,12 @@ test('supervisor: `mcmate start` passes the keys of the roles in use and nothing
   }
 })
 
-test('supervisor: the shell wins over .env; MCMATE_START_FULL_ENV=1 restores the full inheritance', async () => {
+test('supervisor: the shell wins over .env; the removed MCMATE_START_FULL_ENV=1 changes nothing', async () => {
   const root = supInstall(SUP_CONFIG)
   fs.writeFileSync(path.join(root, '.env'), dotenv({ OPENROUTER_API_KEY: 'from-file', DISCORD_TOKEN: V }))
   assert.equal((await supervisorEnvFor({ root, shell: { OPENROUTER_API_KEY: 'from-shell' } })).OPENROUTER_API_KEY, 'from-shell')
   assert.equal((await supervisorEnvFor({ root, shell: {} })).DISCORD_TOKEN, undefined)
-  assert.equal((await supervisorEnvFor({ root, shell: { MCMATE_START_FULL_ENV: '1' } })).DISCORD_TOKEN, V)
+  assert.equal((await supervisorEnvFor({ root, shell: { MCMATE_START_FULL_ENV: '1' } })).DISCORD_TOKEN, undefined)
 })
 
 test('supervisor on win32: another spelling of the role key passes, other secrets drop; unreadable settings give no key', () => {

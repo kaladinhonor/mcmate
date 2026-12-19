@@ -436,7 +436,7 @@ export interface ProfilSecimi {
  * varsayılan 'gercek' yazılsa bile bayrak yoksa reddedilir.
  */
 /** Profile env keys that hold file/folder paths; relative values are resolved against the install root. */
-export const PROFIL_YOL_ANAHTARLARI = ['AGENT_DB', 'MINECRAFT_PROFILES_FOLDER', 'MCAI_LOG_DIR', 'MCAI_STATE_FILE', 'SERVER_LOGIN_PASSWORD_FILE']
+export const PROFIL_YOL_ANAHTARLARI = ['AGENT_DB', 'MINECRAFT_PROFILES_FOLDER', 'MCMATE_LOG_DIR', 'MCMATE_STATE_FILE', 'MCAI_LOG_DIR', 'MCAI_STATE_FILE', 'SERVER_LOGIN_PASSWORD_FILE']
 
 /**
  * Relative paths in a profile (script arguments such as `mcp/dist/mcp-server.js`, and the path keys above) are

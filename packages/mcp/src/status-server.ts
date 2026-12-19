@@ -5,7 +5,7 @@
 //
 // Gorev 31 (C6): another local user or process could read the bot's position, the players
 // nearby and the inventory from /status. Those fields (and the account name, health, food)
-// now go only to a request with the event key in the x-mcai-olay header: MCAI_OLAY_ANAHTARI
+// now go only to a request with the event key in the x-mcmate-event-key header: MCMATE_EVENT_KEY
 // (standalone; the supervisor passes it) or the hub key file MCMATE_EVENT_HUB_KEY_FILE
 // (plugin mode; read per request). Without a valid key the answer has only the
 // non-sensitive fields (PUBLIC_STATUS_FIELDS) and `limited: true`. /health stays open.
@@ -13,9 +13,12 @@
 // Gorev 5 (A06-2): Host must be 127.0.0.1:<port> or localhost:<port> and an Origin
 // header is refused (browser CSRF / DNS rebinding). The only write route is the
 // optional POST /cancel (A02-9, model-free "stop"): it needs application/json, the
-// per-process key from MCAI_IPTAL_ANAHTARI in the x-mcai-iptal header, and only exists
+// per-process key from MCMATE_CANCEL_KEY in the x-mcmate-cancel-key header, and only exists
 // when the server is started with a cancel handler. It can only cancel the current
 // action; it never starts anything.
+// Gorev 31: the old names stay for one release: env MCAI_OLAY_ANAHTARI / MCAI_IPTAL_ANAHTARI
+// (read when the new name is not set) and headers x-mcai-olay / x-mcai-iptal (read when the new
+// header is absent; the first such request logs one warning).
 // Gorev 7 E1: POST /safe-quit {maxBekleSn} (same key, same checks): stop the work, wait out a combat
 // tag (reflexes keep running), close windows, quit. Answer {ok, bekledMs, neden}. Only exists with a
 // safeQuit handler.
@@ -104,18 +107,23 @@ function keyMatches(given: unknown, expected: string): boolean {
 }
 
 /** Gorev 31 (C6): header and key shape of the event key (same as the supervisor /event and the hub). */
-export const STATUS_KEY_HEADER = 'x-mcai-olay'
+export const STATUS_KEY_HEADER = 'x-mcmate-event-key'
+/** Gorev 31: the header's name before the rename (accepted for one release). */
+export const LEGACY_STATUS_KEY_HEADER = 'x-mcai-olay'
+/** Key header of POST /cancel and POST /safe-quit, and its name before the rename (accepted for one release). */
+export const CANCEL_KEY_HEADER = 'x-mcmate-cancel-key'
+export const LEGACY_CANCEL_KEY_HEADER = 'x-mcai-iptal'
 const EVENT_KEY_SHAPE = /^[A-Za-z0-9_-]{24,128}$/
 
 /**
- * Keys that unlock the full /status body: MCAI_OLAY_ANAHTARI (standalone: the supervisor gives the MCP the key
+ * Keys that unlock the full /status body: MCMATE_EVENT_KEY (older name MCAI_OLAY_ANAHTARI; standalone: the supervisor gives the MCP the key
  * it writes to <root>/.runtime/olay-anahtari) and the content of MCMATE_EVENT_HUB_KEY_FILE (plugin mode: the same
  * file; read on every call, so a restarted hub's new key works at once). Values that are not key shaped are
  * ignored. Never logged.
  */
 export function statusKeysFromEnv(env: NodeJS.ProcessEnv = process.env): string[] {
   const keys: string[] = []
-  const fromEnv = env.MCAI_OLAY_ANAHTARI?.trim()
+  const fromEnv = (env.MCMATE_EVENT_KEY ?? env.MCAI_OLAY_ANAHTARI)?.trim()
   if (fromEnv && EVENT_KEY_SHAPE.test(fromEnv)) keys.push(fromEnv)
   const file = env.MCMATE_EVENT_HUB_KEY_FILE?.trim()
   if (file) {
@@ -152,7 +160,7 @@ function statusKeyMatches(given: unknown, keys: readonly string[]): boolean {
 export interface StatusServerActions {
   /** Model-free cancel of the current action/job. Absent: POST /cancel is 404. */
   cancel?: () => unknown | Promise<unknown>
-  /** Shared key (MCAI_IPTAL_ANAHTARI). Without a key the cancel and safe-quit routes stay closed. */
+  /** Shared key (MCMATE_CANCEL_KEY, older name MCAI_IPTAL_ANAHTARI). Without a key the cancel and safe-quit routes stay closed. */
   cancelKey?: string
   /** Gorev 7 E1: safe quit; the parsed JSON body is passed as is. Absent: POST /safe-quit is 404. */
   safeQuit?: (body: Record<string, unknown>) => Promise<{ ok: boolean; bekledMs: number; neden: string }>
@@ -167,7 +175,17 @@ export function startStatusServer(
   actions: StatusServerActions = {}
 ): Server | undefined {
   if (port === 0) return undefined
-  const cancelKey = actions.cancelKey ?? process.env.MCAI_IPTAL_ANAHTARI ?? ''
+  const cancelKey = actions.cancelKey ?? process.env.MCMATE_CANCEL_KEY ?? process.env.MCAI_IPTAL_ANAHTARI ?? ''
+  // Gorev 31: the new header first, the old name as a fallback; one warning per old header name and server.
+  const warnedLegacy = new Set<string>()
+  const headerValue = (request: IncomingMessage, name: string, legacy: string): unknown => {
+    if (request.headers[name] !== undefined) return request.headers[name]
+    if (request.headers[legacy] !== undefined && !warnedLegacy.has(legacy)) {
+      warnedLegacy.add(legacy)
+      log(`[status] WARNING: a request used the old header ${legacy}; send ${name} (the old name works until the next release)`)
+    }
+    return request.headers[legacy]
+  }
   const server = createServer((request, response) => {
     const send = (code: number, body: unknown, extra: Record<string, string> = {}): void => {
       response.writeHead(code, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...extra })
@@ -183,7 +201,7 @@ export function startStatusServer(
     if (refused) return send(403, { ok: false, error: refused })
     if (isCancel || isSafeQuit) {
       if (!/^application\/json\s*(;|$)/i.test(String(request.headers['content-type'] ?? ''))) return send(415, { ok: false, error: 'content_type' })
-      if (!keyMatches(request.headers['x-mcai-iptal'], cancelKey)) return send(403, { ok: false, error: 'key' })
+      if (!keyMatches(headerValue(request, CANCEL_KEY_HEADER, LEGACY_CANCEL_KEY_HEADER), cancelKey)) return send(403, { ok: false, error: 'key' })
     }
     if (isSafeQuit) {
       const chunks: Buffer[] = []
@@ -227,7 +245,7 @@ export function startStatusServer(
     } catch (error) {
       body = { connected: false, error: String(error instanceof Error ? error.message : error).slice(0, 200) }
     }
-    if (url === '/status' && !statusKeyMatches(request.headers[STATUS_KEY_HEADER], (actions.statusKeys ?? statusKeysFromEnv)())) body = publicStatusBody(body)
+    if (url === '/status' && !statusKeyMatches(headerValue(request, STATUS_KEY_HEADER, LEGACY_STATUS_KEY_HEADER), (actions.statusKeys ?? statusKeysFromEnv)())) body = publicStatusBody(body)
     send(200, body)
   })
   server.on('error', (error: NodeJS.ErrnoException) => log(`[status] ${port} dinlenemedi (${error.code ?? error.message}); durum ucu kapali`))

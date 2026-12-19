@@ -7,7 +7,7 @@
 // The MCP server reaches these through its HubClient.request(); the harness plugin (OpenCode) only sees the events.
 // No provider secret is read or logged here: provider adapters read their key from the env var named in `providers`.
 // Release fix 26 (A14a): the reply to the bridge carries the bridge's POST /say key header. The key is the event key
-// the bridge itself checks against (the newest key file of the install, else MCAI_OLAY_ANAHTARI); it is read for
+// the bridge itself checks against (the newest key file of the install, else MCMATE_EVENT_KEY); it is read for
 // each reply, sent only to the loopback bridge and never logged.
 import fs from 'node:fs'
 import path from 'node:path'
@@ -55,13 +55,15 @@ export function readBridgeState(file) {
 }
 
 /** Header of the bridge's POST /say key (voice bridge http-api.js SAY_KEY_HEADER; the event key header). */
-export const SAY_KEY_HEADER = 'x-mcai-olay'
+export const SAY_KEY_HEADER = 'x-mcmate-event-key'
+/** Görev 31: the header's name before the rename. Sent too for one release, so a bridge one release older accepts /say. */
+export const LEGACY_SAY_KEY_HEADER = 'x-mcai-olay'
 const SAY_KEY_SHAPE = /^[A-Za-z0-9_-]{24,128}$/
 
 /**
  * The key the bridge checks POST /say against, by the bridge's own rule (voice bridge event.js olayAnahtari): the
  * newest valid key file among <root>/.runtime/olay-anahtari and the older open-source place
- * <root>/packages/.runtime/olay-anahtari, else MCAI_OLAY_ANAHTARI. `keyFile` (the hub's --key-file) is one more
+ * <root>/packages/.runtime/olay-anahtari, else MCMATE_EVENT_KEY (older name MCAI_OLAY_ANAHTARI). `keyFile` (the hub's --key-file) is one more
  * candidate. Returns null when no key can be read (the reply then goes without the header). Never logged.
  */
 export function bridgeSayKey({ root, keyFile, env = process.env } = {}) {
@@ -76,7 +78,7 @@ export function bridgeSayKey({ root, keyFile, env = process.env } = {}) {
     } catch { /* no such file */ }
   }
   if (best) return best.key
-  const fromEnv = env?.MCAI_OLAY_ANAHTARI?.trim()
+  const fromEnv = (env?.MCMATE_EVENT_KEY ?? env?.MCAI_OLAY_ANAHTARI)?.trim()
   return fromEnv && SAY_KEY_SHAPE.test(fromEnv) ? fromEnv : null
 }
 
@@ -92,7 +94,7 @@ export function bridgeSender({ url, fetchImpl = fetch, timeoutMs = 4000, key = (
     let k = null
     try { k = key() } catch { k = null }
     try {
-      const r = await fetchImpl(`${url.replace(/\/$/, '')}/say?bekle=1&ms=1500`, { method: 'POST', headers: { 'content-type': 'application/json', ...(k ? { [SAY_KEY_HEADER]: k } : {}) }, body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs) })
+      const r = await fetchImpl(`${url.replace(/\/$/, '')}/say?bekle=1&ms=1500`, { method: 'POST', headers: { 'content-type': 'application/json', ...(k ? { [SAY_KEY_HEADER]: k, [LEGACY_SAY_KEY_HEADER]: k } : {}) }, body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs) })
       let j = null
       try { j = await r.json() } catch {}
       if (r.status === 401) return { ok: false, status: 401, error: 'key', keySent: Boolean(k) }
@@ -157,7 +159,7 @@ export function createCompanion(deps) {
   const keyRefused = (r) => {
     if (r?.status !== 401 || now() - keyLogAt < 60_000) return
     keyLogAt = now()
-    deps.log?.(`the bridge refused a reply: POST /say key ${r.keySent ? 'not accepted' : 'could not be read, sent without it'} (HTTP 401). Restart the service (mcmate plugin service stop, then start) so the hub and the bridge use the same key; MCMATE_SAY_REQUIRE_KEY=0 in the bridge's environment accepts replies without a key.`)
+    deps.log?.(`the bridge refused a reply: POST /say key ${r.keySent ? 'not accepted' : 'could not be read, sent without it'} (HTTP 401). Restart the service (mcmate plugin service stop, then start) so the hub and the bridge use the same key.`)
   }
   const failText = (r) => (r?.status === 401 ? 'the bridge refused the reply key (HTTP 401); the service must be restarted' : r.error ?? `HTTP ${r.status}`)
   const log = []

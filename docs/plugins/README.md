@@ -147,7 +147,7 @@ The switches that restore the older delivery (`MCMATE_WAKER_LEASE`, `MCMATE_WAKE
 
 | `MCMATE_PLUGIN_STATE_MS` | 5000 | How often the MCP server reports its state to the hub (idle nudge, status); 0 = off |
 
-`mcmate mcp --profile NAME` picks another MCP profile; the real server profile is refused. The MCP server receives its own settings and no secret from the harness environment. Its log files are in `packages/loglar/mcp` in the install folder (`MCAI_LOG_DIR` moves them; `mcmate logs --file mcp` shows the newest one). If the bot stays disconnected after a safe quit or a kick, `mcmate start --reset-connection` clears the saved connection stop.
+`mcmate mcp --profile NAME` picks another MCP profile; the real server profile is refused. The MCP server receives its own settings and no secret from the harness environment. Its log files are in `packages/loglar/mcp` in the install folder (`MCMATE_LOG_DIR` moves them; `mcmate logs --file mcp` shows the newest one). If the bot stays disconnected after a safe quit or a kick, `mcmate start --reset-connection` clears the saved connection stop.
 
 The event hub reads these config keys:
 
@@ -189,6 +189,7 @@ The generated plugin manifests set `MCMATE_HARNESS`, so `plugin_status` shows `r
 - `stop_playing` lets the model stop itself. Its result carries `cancelFailed` and a `warning` when the running action could not be cancelled.
 - Play hours: outside the configured hours, and also when the `playHours` setting cannot be read, action tools are refused with `PLUGIN_PLAY_HOURS` (a `[plugin] ERROR` line is printed at start for a broken value).
 - GUI lock: on the strict server profile, the container and inventory-window skills of `run_skill` (open a block, click, transfer or take a slot) run only within 5 minutes after a message from a verified friend; otherwise `PLUGIN_GUI_LOCKED`. Closing a window is always allowed. `MCMATE_GUI_LOCK=0` turns the lock off, `1` turns it on for every profile. Plugin mode has no per-role permission for it: any verified friend counts.
+- Build and area permissions (`grant_permission`): only the setup's owner, or a person the owner gave grantAccess, may grant, asking on Discord, voice or a chat channel in the last 5 minutes; in-game chat does not count. A greeting or a "stop" is not such a request, and one request covers one spot (a retry at the same spot is fine). `mcmate mcp` tells the server who holds `grantAccess`; without that list (an MCP server started another way) every grant is refused with a message that says how to fix it.
 - Coordinates are not written to game chat unless `privacy.coordinates.gameChat` is `true`.
 - With `privacy.coordinates.discord` set to `false`, the voice bridge removes coordinates from Discord messages and spoken replies.
 - When a limit is reached, action tools are refused with a clear code (`PLUGIN_STOPPED`, `PLUGIN_TOOL_BUDGET`, `PLUGIN_ACTION_BUDGET`, `PLUGIN_SESSION_LIMIT`). Read-only tools, memory and `cancel_action` keep working. `plugin_status` shows the state of these gates under `guard`.

@@ -58,13 +58,13 @@ test('ring mode: only the last N lines, written when triggered (setback/kick)', 
   t.close()
 })
 
-test('old behaviour MCAI_LOOK_DEBUG_SENKRON=1: one sync append per line; env parsing', () => {
+test('old behaviour MCMATE_LOOK_DEBUG_SYNC=1: one sync append per line; env parsing', () => {
   const file = tmp()
-  const opts = debugTraceOptionsFromEnv(file, { MCAI_LOOK_DEBUG_SENKRON: '1' })
+  const opts = debugTraceOptionsFromEnv(file, { MCMATE_LOOK_DEBUG_SYNC: '1' })
   const t = new DebugTrace(opts)
   t.line('1 a'); t.line('2 b')
   assert.equal(read(file), '1 a\n2 b\n')
   t.close()
-  assert.deepEqual(debugTraceOptionsFromEnv('f', { MCAI_LOOK_DEBUG_MAX_MB: '2', MCAI_LOOK_DEBUG_HALKA: '3000' }), { file: 'f', maxBytes: 2 * 1024 * 1024, ringLines: 3000, sync: false })
+  assert.deepEqual(debugTraceOptionsFromEnv('f', { MCAI_LOOK_DEBUG_MAX_MB: '2', MCMATE_LOOK_DEBUG_RING: '3000' }), { file: 'f', maxBytes: 2 * 1024 * 1024, ringLines: 3000, sync: false })
   assert.deepEqual(debugTraceOptionsFromEnv('f', { MCAI_LOOK_DEBUG_MAX_MB: 'x' }), { file: 'f', maxBytes: undefined, ringLines: 0, sync: false })
 })

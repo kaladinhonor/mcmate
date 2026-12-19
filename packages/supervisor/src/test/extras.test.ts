@@ -114,12 +114,12 @@ test('profile: relative paths resolve against the install root, absolute paths a
   const kok = path.resolve('kurulum-koku')
   const mutlak = path.resolve('baska', 'agent.sqlite')
   const p = selectProfile(
-    { varsayilan: 'yerel', komut: 'node', argumanlar: ['mcp/dist/mcp-server.js', '--fast', 'duz'], profiller: { yerel: { AGENT_DB: 'bot/data/a.sqlite', MCAI_LOG_DIR: mutlak, MINECRAFT_HOST: '127.0.0.1', SERVER_LOGIN_PASSWORD_FILE: '' } } },
+    { varsayilan: 'yerel', komut: 'node', argumanlar: ['mcp/dist/mcp-server.js', '--fast', 'duz'], profiller: { yerel: { AGENT_DB: 'bot/data/a.sqlite', MCMATE_LOG_DIR: mutlak, MINECRAFT_HOST: '127.0.0.1', SERVER_LOGIN_PASSWORD_FILE: '' } } },
     { gercek: false, kok },
   )
   assert.deepEqual(p.argumanlar, [path.join(kok, 'mcp', 'dist', 'mcp-server.js'), '--fast', 'duz'])
   assert.equal(p.env.AGENT_DB, path.join(kok, 'bot', 'data', 'a.sqlite'))
-  assert.equal(p.env.MCAI_LOG_DIR, mutlak, 'mutlak yol değişmez')
+  assert.equal(p.env.MCMATE_LOG_DIR, mutlak, 'mutlak yol değişmez')
   assert.equal(p.env.MINECRAFT_HOST, '127.0.0.1', 'yol olmayan anahtar değişmez')
   assert.equal(p.env.SERVER_LOGIN_PASSWORD_FILE, '', 'boş değer boş kalır')
   // Absolute on the running platform ('C:/kur/...' is relative on Linux).

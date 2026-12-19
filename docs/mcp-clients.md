@@ -28,7 +28,7 @@ For a Microsoft account run `mcmate login` first. Never use your own main accoun
 
 ## Start it with `mcmate mcp`
 
-Instead of calling `mcp-server.js` yourself, a client can run the `mcmate mcp` command. It reads your mcmate settings (bot name, friends, notes folder, language) and starts the same MCP server over stdio in **plugin mode**: the fast tool profile, the plugin tools (for example `wait_for_events` and `stop_playing`) and the plugin limits (safe zones, play hours, the hourly tool-call limit). It accepts only a local (loopback) server; the real server profile is refused. See [Harness plugins](plugins/README.md) for what plugin mode adds.
+Instead of calling `mcp-server.js` yourself, a client can run the `mcmate mcp` command. It reads your mcmate settings (bot name, friends, notes folder, language) and starts the same MCP server over stdio in **plugin mode**: the fast tool profile, the plugin tools (for example `wait_for_events` and `stop_playing`) and the plugin limits (safe zones, play hours, the hourly tool-call limit). It accepts only a local (loopback) server; the real server profile is refused. Started directly, without `mcmate mcp`, the server has no people list, so `grant_permission` is not tied to a person's request. See [Harness plugins](plugins/README.md) for what plugin mode adds.
 
 ```sh
 mcmate mcp --dry-run          # print the launch plan, start nothing

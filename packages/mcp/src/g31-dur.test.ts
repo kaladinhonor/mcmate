@@ -77,7 +77,7 @@ async function freePort(): Promise<number> {
 
 function postCancel(port: number, key: string): Promise<number> {
   return new Promise((resolve, reject) => {
-    const req = http.request({ host: '127.0.0.1', port, path: '/cancel', method: 'POST', headers: { 'content-type': 'application/json', 'x-mcai-iptal': key, host: `127.0.0.1:${port}` } }, (res) => { res.resume(); res.on('end', () => resolve(res.statusCode ?? 0)) })
+    const req = http.request({ host: '127.0.0.1', port, path: '/cancel', method: 'POST', headers: { 'content-type': 'application/json', 'x-mcmate-cancel-key': key, host: `127.0.0.1:${port}` } }, (res) => { res.resume(); res.on('end', () => resolve(res.statusCode ?? 0)) })
     req.on('error', reject)
     req.end('{}')
   })
@@ -100,9 +100,9 @@ function stopCtx() {
 test('G31 M2: the supervisor\'s model-free stop (POST /cancel) aborts the foreground skill', async () => {
   const { ctx, controllers } = stopCtx()
   const port = await freePort()
-  const before = { port: process.env.STATUS_PORT, key: process.env.MCAI_IPTAL_ANAHTARI }
+  const before = { port: process.env.STATUS_PORT, key: process.env.MCMATE_CANCEL_KEY }
   process.env.STATUS_PORT = String(port)
-  process.env.MCAI_IPTAL_ANAHTARI = 'g31-key'
+  process.env.MCMATE_CANCEL_KEY = 'g31-key'
   const { statusServer } = createSafeQuitAndStatus(ctx)
   try {
     await new Promise((resolve) => statusServer?.listening ? resolve(undefined) : statusServer?.once('listening', resolve))
@@ -115,7 +115,7 @@ test('G31 M2: the supervisor\'s model-free stop (POST /cancel) aborts the foregr
     statusServer?.close()
     for (const c of controllers) c.abort(new Error('test end'))
     if (before.port === undefined) delete process.env.STATUS_PORT; else process.env.STATUS_PORT = before.port
-    if (before.key === undefined) delete process.env.MCAI_IPTAL_ANAHTARI; else process.env.MCAI_IPTAL_ANAHTARI = before.key
+    if (before.key === undefined) delete process.env.MCMATE_CANCEL_KEY; else process.env.MCMATE_CANCEL_KEY = before.key
   }
 })
 

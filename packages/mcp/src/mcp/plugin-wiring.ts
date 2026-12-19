@@ -2,7 +2,7 @@
 // channel push and the event hub. Moved from mcp-server.ts (Gorev 16).
 import type { PushEvent } from '../event-push.js'
 import { clampWaitSec } from '../safe-quit.js'
-import { isStopRequest, isResumeRequest, describeGameEvent, describeReflex, pluginPolicyWarnings, reflexPriority, SessionStats, type QueuedEvent } from '../plugin-mode.js'
+import { isStopRequest, isResumeRequest, opensGrantWindow, describeGameEvent, describeReflex, pluginPolicyWarnings, reflexPriority, SessionStats, type QueuedEvent } from '../plugin-mode.js'
 import { registerPluginTools, registerPluginPrompts, type ClassOneDelivery } from '../plugin-tools.js'
 import { HubClient, ReplyEpochs } from '../plugin-hub-client.js'
 import { onReflexReport } from '../reflex-reports.js'
@@ -11,13 +11,22 @@ import { stopJobAndSkills } from './lifecycle.js'
 import type { McpContext } from './context.js'
 
 export function createPluginEvents(ctx: McpContext) {
-  /** A verified friend's message (game chat/whisper, voice, Discord, chat channel): stop/resume first, then queue it. */
-  const pluginFriendMessage = (user: string, message: string): void => {
+  /**
+   * A verified friend's message (game chat/whisper, voice, Discord, chat channel): stop/resume first, then queue it.
+   * `origin`: 'channel' = voice, Discord or a chat channel through the hub; 'game' = in-game whisper/mention.
+   * `at`: when the message was written (the hub event's `at`); the grant request counts from then, not from when it
+   * was read (V-FIX-YETKI: the hub client also hands over events from up to 60 s before this process started).
+   */
+  const pluginFriendMessage = (user: string, message: string, origin: 'game' | 'channel' = 'game', at?: number): void => {
     if (!ctx.pluginGuard || !ctx.pluginQueue) return
-    // Gorev 20 A18(3): opens the grant_permission request window for this friend.
+    const names = ctx.plugin.botName ? [ctx.plugin.botName] : []
+    // Gorev 26: any verified friend message opens the GUI window (unchanged).
     ctx.pluginGuard.noteFriendRequest(user)
+    // Görev 31 (2a, C2): only a channel message that asks for something opens a grant_permission request; in-game
+    // chat (a name is not proof on an offline server), a greeting, "stop" and "leave the game" never do, the supervisor's rule.
+    if (origin === 'channel' && opensGrantWindow(message, names)) ctx.pluginGuard.noteGrantRequest(user, at)
     // Görev 31 M1: the voice bridge's stop rule; the bot's name (MCMATE_BOT_NAME) counts as a wake name.
-    if (isStopRequest(message, ctx.plugin.botName ? [ctx.plugin.botName] : [])) {
+    if (isStopRequest(message, names)) {
       ctx.pluginGuard.stop({ source: 'friend', by: user, reason: `${user} said stop`, permanent: false })
       // Gorev 26: a failed cancel is logged (the stop state above already refuses every new action).
       void ctx.pluginHalt(`${user} said stop`).catch((error) => { console.error(`[plugin] stop: the running action could not be cancelled (${error instanceof Error ? error.name : 'error'}); new actions are refused`) })
@@ -187,7 +196,8 @@ export function installPluginMode(ctx: McpContext) {
           const tag = event.source === 'voice' ? '[voice]' : event.source === 'discord' ? '[discord]' : event.source === 'chat' ? `[${event.channel ?? 'chat'}]` : '[system]'
           // hubEventId: say_to_friends({ reply_to }) answers in the same chat/voice channel.
           mark(queue.push({ source: event.source, kind: 'message', user: event.user, text: `${tag} ${event.verifiedFriend ? event.user : `guest (${event.user})`}: ${event.text}`, priority: event.source === 'voice' ? 'now' : 'next', verifiedFriend: event.verifiedFriend, data: { hubEventId: event.id, viaHub: true } }))
-          if (event.verifiedFriend) ctx.pluginFriendMessage(event.user, event.text)
+          // The hub client passes only voice, Discord and chat messages here (game and system events never).
+          if (event.verifiedFriend) ctx.pluginFriendMessage(event.user, event.text, 'channel', event.at)
         }
       })
       // Class 1 harness plugins (OpenCode) wake their session from the hub: forward this server's own game and

@@ -423,7 +423,7 @@ async function realServerUnderLauncher(t, extraEnv) {
   for (const k of ['PATH', 'Path', 'SystemRoot', 'SYSTEMROOT', 'windir', 'ComSpec', 'PATHEXT', 'TEMP', 'TMP', 'TMPDIR', 'HOME', 'LANG']) if (process.env[k]) env[k] = process.env[k]
   Object.assign(env, {
     MINECRAFT_HOST: '127.0.0.1', MINECRAFT_PORT: String(game.address().port), MINECRAFT_AUTH: 'offline', MINECRAFT_USERNAME: 'LauncherProbe', MINECRAFT_VERSION: '1.21.4', SERVER_PROFILE: 'local',
-    AGENT_DB: path.join(dir, 'agent.sqlite'), MCAI_STATE_FILE: path.join(dir, 'state.json'), STATUS_PORT: '0', MCAI_LOG_DIR: 'off', MCP_REFLEX_SUPERVISOR: '0', EVENT_PUSH_URL: '', MCAI_GUVENLI_CIKIS: '0',
+    AGENT_DB: path.join(dir, 'agent.sqlite'), MCMATE_STATE_FILE: path.join(dir, 'state.json'), STATUS_PORT: '0', MCMATE_LOG_DIR: 'off', MCP_REFLEX_SUPERVISOR: '0', EVENT_PUSH_URL: '', MCMATE_SAFE_QUIT: '0',
     ...extraEnv,
   })
   const plan = { command: process.execPath, args: [MCP_SERVER, '--fast'], cwd: path.dirname(path.dirname(MCP_SERVER)), env, warnings: [] }

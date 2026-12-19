@@ -152,8 +152,8 @@ const LEGACY_BLOCKED_ENV = [/API[_-]?KEY/i, /(^|_)KEY$/i, /TOKEN/i, /SECRET/i, /
  *
  * Release fix 26: selection is child-env.ts role `harness-cli` (secret name shape + configured key names from the
  * settings), and host markers of whatever started the supervisor (CLAUDECODE, CLAUDE_CODE_ENTRYPOINT, session and
- * messaging names) no longer travel to the CLI. Rollback: MCMATE_CHILD_ENV_LEGACY=1 (pre-fix deny list) and
- * MCMATE_CHILD_HOST_ENV=inherit (keep host markers).
+ * messaging names) no longer travel to the CLI. Rollback: MCMATE_CHILD_ENV_LEGACY=1 (pre-fix deny list; the host
+ * markers are still removed).
  */
 export function filterCliEnv(base: NodeJS.ProcessEnv = process.env, opts: { secretNames?: readonly string[] } = {}): Record<string, string> {
   if (base.MCMATE_CHILD_ENV_LEGACY === '1') {
@@ -162,8 +162,7 @@ export function filterCliEnv(base: NodeJS.ProcessEnv = process.env, opts: { secr
       if (v === undefined || LEGACY_BLOCKED_ENV.some((re) => re.test(k))) continue
       out[k] = v
     }
-    // MCMATE_* never reaches `out`, so the host flag is read from `base`.
-    return base.MCMATE_CHILD_HOST_ENV === 'inherit' ? out : stripHostMarkers(out)
+    return stripHostMarkers(out)
   }
   return childEnv('harness-cli', base, { legacy: false, secretNames: opts.secretNames ?? configuredSecretNames() })
 }

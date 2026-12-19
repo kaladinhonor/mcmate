@@ -116,9 +116,9 @@ test('kapali bekci hicbir sey saymaz', () => {
   assert.deepEqual(d.record(small()), { counted: false, reason: 'disabled' })
 })
 
-test('ortam degiskenleri: varsayilan acik, MCAI_SETBACK_BEKCI=0 kapali, esikler ayarlanabilir', () => {
+test('ortam degiskenleri: varsayilan acik, MCMATE_SETBACK_GUARD=0 kapali, esikler ayarlanabilir', () => {
   assert.equal(setbackStormOptionsFromEnv({}).enabled, true)
-  assert.equal(setbackStormOptionsFromEnv({ MCAI_SETBACK_BEKCI: '0' }).enabled, false)
+  assert.equal(setbackStormOptionsFromEnv({ MCMATE_SETBACK_GUARD: '0' }).enabled, false)
   const o = setbackStormOptionsFromEnv({ MCAI_SETBACK_BURST: '6/800', MCAI_SETBACK_LONG: '10/4000', MCAI_SETBACK_HOLD_MS: '2000' }).options
   assert.equal(o.burstCount, 6); assert.equal(o.burstWindowMs, 800)
   assert.equal(o.longCount, 10); assert.equal(o.longWindowMs, 4000)
@@ -213,7 +213,7 @@ test('Gorev 7 M1: MineflayerBody onBotCreated sees every created bot before logi
 
 test('Gorev 7 M1: setback_storm push event is off by default, has no coordinates', () => {
   assert.equal(setbackStormPushEnabled({}), false, 'unknown kinds open a model turn in the supervisor table: off until it has an entry')
-  assert.equal(setbackStormPushEnabled({ MCAI_SETBACK_OLAY: '1' }), true)
+  assert.equal(setbackStormPushEnabled({ MCMATE_SETBACK_EVENT: '1' }), true)
   const info: SetbackStormInfo = { rule: 'burst', count: 6, windowMs: 1000, spanMs: 900, holdMs: 1500, repeat: 1, recent: [{ dtMs: 50, dist: 0.3 }], meanDist: 0.3, maxDist: 0.4, skill: 'exploration.explore' }
   const e = setbackStormPushEvent(info, 'Bot')
   assert.equal(e.kind, 'setback_storm')

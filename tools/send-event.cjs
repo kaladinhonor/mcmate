@@ -11,16 +11,18 @@
 //   node tools/send-event.cjs --yazi Alice "neredesin"
 //   node tools/send-event.cjs --json '{"source":"system","text":"..."}'
 // Anahtar sırası: opts.anahtar > <kök>/.runtime/olay-anahtari (süpervizör yazar; eski OSS yeri <kök>/packages/.runtime de
-// okunur, geçerli dosyaların en yenisi) > MCAI_OLAY_ANAHTARI. Kök (Görev 20 A1, ses köprüsü ve süpervizörle aynı kural):
-// MCMATE_ROOT > MCAI_KOK > bu deponun kökü (paketli kurulumda kullanıcı veri klasörü, Görev 30).
-// URL: opts.url > MCAI_OLAY_URL > http://127.0.0.1:${MCAI_PORT_SUP||47811}/event
+// okunur, geçerli dosyaların en yenisi) > MCMATE_EVENT_KEY (eski adı MCAI_OLAY_ANAHTARI). Kök (Görev 20 A1, ses köprüsü
+// ve süpervizörle aynı kural): MCMATE_ROOT > MCAI_KOK > bu deponun kökü (paketli kurulumda kullanıcı veri klasörü, Görev 30).
+// URL: opts.url > MCMATE_EVENT_URL (eski adı MCAI_OLAY_URL) > http://127.0.0.1:${MCAI_PORT_SUP||47811}/event
 'use strict';
 const fs = require('fs');
 const crypto = require('crypto');
 const path = require('path');
 const { KOK, BOT, veriKoku } = require('./paths.cjs');
 
-const BASLIK = 'x-mcai-olay';
+const BASLIK = 'x-mcmate-event-key';
+/** Görev 31: başlığın eski adı; bir sürüm o da gönderilir (bir sürüm eski süpervizör de kabul etsin). */
+const ESKI_BASLIK = 'x-mcai-olay';
 const KALIP = /^[A-Za-z0-9_-]{24,128}$/;
 
 /**
@@ -47,12 +49,12 @@ function anahtarBul({ env = process.env, dosya, kok } = {}) {
     } catch { /* yok */ }
   }
   if (en) return en.a;
-  const e = (env.MCAI_OLAY_ANAHTARI || '').trim();
+  const e = (env.MCMATE_EVENT_KEY ?? env.MCAI_OLAY_ANAHTARI ?? '').trim();
   return KALIP.test(e) ? e : null;
 }
 
 function varsayilanUrl(env = process.env) {
-  return env.MCAI_OLAY_URL || `http://127.0.0.1:${env.MCAI_PORT_SUP || 47811}/event`;
+  return env.MCMATE_EVENT_URL || env.MCAI_OLAY_URL || `http://127.0.0.1:${env.MCAI_PORT_SUP || 47811}/event`;
 }
 
 async function olayGonder(govde, { url = varsayilanUrl(), anahtar = anahtarBul(), zamanAsimiMs = 3000, fetchFn = fetch } = {}) {
@@ -60,7 +62,7 @@ async function olayGonder(govde, { url = varsayilanUrl(), anahtar = anahtarBul()
   try {
     const r = await fetchFn(url, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', ...(anahtar ? { [BASLIK]: anahtar } : {}) },
+      headers: { 'content-type': 'application/json', ...(anahtar ? { [BASLIK]: anahtar, [ESKI_BASLIK]: anahtar } : {}) },
       body: JSON.stringify(govde),
       signal: AbortSignal.timeout(zamanAsimiMs),
     });
@@ -129,7 +131,7 @@ function istekGovdesi(kaynak, mcAdi, text, { discordId = discordIdBul(mcAdi), is
 const sesIstegi = (mcAdi, text, opts = {}) => olayGonder(istekGovdesi('ses', mcAdi, text, opts), opts);
 const yaziIstegi = (mcAdi, text, opts = {}) => olayGonder(istekGovdesi('yazi', mcAdi, text, opts), opts);
 
-module.exports = { BASLIK, kokBul, anahtarAdaylari, anahtarBul, varsayilanUrl, olayGonder, discordIdBul, ayarDosyasi, istekGovdesi, sesIstegi, yaziIstegi, KOK };
+module.exports = { BASLIK, ESKI_BASLIK, kokBul, anahtarAdaylari, anahtarBul, varsayilanUrl, olayGonder, discordIdBul, ayarDosyasi, istekGovdesi, sesIstegi, yaziIstegi, KOK };
 
 if (require.main === module) {
   (async () => {

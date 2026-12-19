@@ -12,7 +12,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { loadAyarlar, type Ayarlar } from '../config.js'
 import { Supervisor, type SupervisorConfig } from '../supervisor.js'
-import { MINECRAFT_TOOL_NAMES, allowedToolList, clearHumanRequests, decide, lockShapesLegacy, runSkillLockView, setTurnBinding, turnAddEvent, turnBegin } from '../permissions.js'
+import { MINECRAFT_TOOL_NAMES, allowedToolList, clearHumanRequests, decide, runSkillLockView, setTurnBinding, turnAddEvent, turnBegin } from '../permissions.js'
+import * as permissionsModule from '../permissions.js'
 import { flattenRunSkillCalls } from '../run-skill-calls.js'
 import { SemaInsa, blueprintSkillFor } from '../schematic-build.js'
 import { runSkillSummary } from '../supervisor/turns.js'
@@ -163,15 +164,15 @@ test('B5: each lock refuses its own bypasses (decide for item/GUI, the hook for 
   }
 })
 
-test('B5: the legacy flag restores the old scans, which let the bypasses through (shows what the fix closes)', async () => {
-  assert.equal(lockShapesLegacy({ MCMATE_LOCKS_LEGACY_SHAPES: '1' }), true)
-  assert.equal(lockShapesLegacy({}), false)
+// Görev 31: MCMATE_LOCKS_LEGACY_SHAPES was removed. Set or not, every bypass stays refused (the old scans are gone).
+test('B5: the removed legacy flag MCMATE_LOCKS_LEGACY_SHAPES is ignored: the bypasses stay refused', async () => {
+  assert.equal('lockShapesLegacy' in permissionsModule, false, 'the switch reader is gone')
   await withEnv({ MCMATE_GUI_LOCK: '1', MCMATE_LOCKS_LEGACY_SHAPES: '1' }, async () => {
     const s = armed()
     try {
       const gecen: string[] = []
       for (const [ad, input] of BYPASSES) if ((await hookDecision(s, input)) === 'allow') gecen.push(ad)
-      assert.equal(gecen.length, 23, `old scans miss all 23: ${gecen.length}`)
+      assert.deepEqual(gecen, [], `no bypass passes with the removed flag set: ${gecen.join(', ')}`)
       for (const [ad, input] of BASELINES) assert.equal(await hookDecision(s, input), 'deny', `baseline stays refused: ${ad}`)
     } finally {
       await s.stop()
@@ -329,8 +330,9 @@ test('B5: inputs the server refuses, and inputs too deep to scan, are refused he
   // A locked skill hidden in a structure the server ignores is still seen (shadow calls).
   assert.match((decide(TOOL, { skillId: 'social.chat', params: { steps: [GUI] } }, { MCMATE_GUI_LOCK: '1' }) as { message: string }).message, /GUI/)
   assert.match((decide(TOOL, { steps: [{ skillId: 'social.chat', params: { steps: [GIVE] } }] }, env) as { message: string }).message, /requestedBy/)
-  // The legacy flag turns the shape refusal off as well.
-  assert.equal(decide(TOOL, {}, { MCMATE_LOCKS_LEGACY_SHAPES: '1' }).behavior, 'allow')
+  // Görev 31: the removed legacy flag no longer turns the shape refusal off.
+  assert.equal(decide(TOOL, {}, { MCMATE_LOCKS_LEGACY_SHAPES: '1' }).behavior, decide(TOOL, {}, {}).behavior)
+  assert.equal(decide(TOOL, {}, { MCMATE_LOCKS_LEGACY_SHAPES: '1' }).behavior, 'deny')
   clearHumanRequests()
 })
 
@@ -407,7 +409,7 @@ test('learned composite skills: the tools that create them are not offered in su
   //     request, plan wait and build area locks of the supervisor do not exist there;
   //   - outside plugin mode (the supervisor's case): a composite with a GUI-locked step (while the GUI lock is on)
   //     or a give_item / forced discard_junk step is refused when it is proposed, validated or restored
-  //     (composite-skills.ts lockedCompositeStep; MCMATE_COMPOSITE_LOCKED_STEPS=1 on the server turns that off).
+  //     (composite-skills.ts lockedCompositeStep; Görev 31: no switch turns that off any more).
   //     Plan wait and build area are not checked for inner steps anywhere.
   // This test covers the supervisor's half: no tool that creates a composite is reachable.
   clearHumanRequests()
@@ -426,5 +428,6 @@ test('B5 telemetry: the background window and the turn summary read the skill th
   assert.deepEqual(runSkillSummary({ params: { steps: [CHAT, GUI, HOUSE] } }, {}), { skillId: 'social.chat', label: 'social.chat +2', background: false })
   assert.deepEqual(runSkillSummary({}, {}), { skillId: undefined, label: undefined, background: false })
   assert.deepEqual(runSkillSummary(null, {}), { skillId: undefined, label: undefined, background: false })
-  assert.deepEqual(runSkillSummary({ params: { skillId: 'navigation.goto', params: {} }, background: true }, { MCMATE_LOCKS_LEGACY_SHAPES: '1' }), { skillId: undefined, label: undefined, background: true })
+  // Görev 31: the removed legacy flag no longer brings back the old top-level read.
+  assert.deepEqual(runSkillSummary({ params: { skillId: 'navigation.goto', params: {} }, background: true }, { MCMATE_LOCKS_LEGACY_SHAPES: '1' }), { skillId: 'movement.goto', label: 'movement.goto', background: true })
 })

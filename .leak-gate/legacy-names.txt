@@ -1,4 +1,4 @@
-# Retired non-English command and flag names (public surface: English names only, no aliases).
+# Retired non-English command, flag and model tool names (public surface: English names only, no aliases).
 # One name per line; tools/leak-gate.mjs reports them in code files (warning; --legacy=error makes them findings).
 # Existing internal identifiers are not listed here: only names a user could type or read in a message.
 baslat-hepsi
@@ -6,3 +6,8 @@ baglanti-sifirla
 sunucu-baslat
 sunucu-durdur
 bekci-yeniden-baslat
+danisman_iste
+sema_bilgi
+mcp__arastirma__indir
+mcp__arastirma__sema_oku
+mcp__arastirma__indirilenler

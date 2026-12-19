@@ -9,14 +9,14 @@ import path from 'node:path'
 import { createConnection } from './mcp/connection.js'
 import { patchFixCommand, type PatchStatus } from './patch-integrity.js'
 
-const ENV_KEYS = ['MINECRAFT_HOST', 'MCAI_STATE_FILE', 'MINECRAFT_USERNAME', 'FORBIDDEN_ACCOUNTS', 'MCAI_GERCEK_IZIN', 'MCAI_BAGLANTI_KILIDI']
+const ENV_KEYS = ['MINECRAFT_HOST', 'MCMATE_STATE_FILE', 'MCAI_STATE_FILE', 'MINECRAFT_USERNAME', 'FORBIDDEN_ACCOUNTS', 'MCMATE_REAL_SERVER_PERMIT', 'MCAI_GERCEK_IZIN', 'MCMATE_CONNECTION_LOCK', 'MCAI_BAGLANTI_KILIDI']
 
 function fakeCtx (strict: boolean, overrides: { registrySnapshot?: () => any } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mcai-conn-'))
   for (const k of ENV_KEYS) delete process.env[k]
   process.env.MINECRAFT_HOST = '127.0.0.1'
   process.env.MINECRAFT_USERNAME = 'Probe'
-  process.env.MCAI_STATE_FILE = path.join(dir, 'state.json')
+  process.env.MCMATE_STATE_FILE = path.join(dir, 'state.json')
   const calls = { connect: 0, markConnected: 0, events: [] as string[] }
   const ctx: any = {
     serverProfile: { strict, name: strict ? 'public_strict' : 'local', limits: { reconnectScheduleMs: [10_000, 30_000], reconnectMaxConsecutive: 3 } },

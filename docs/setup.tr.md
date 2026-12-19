@@ -53,7 +53,7 @@ npx mcmate setup
 
 ### Sorular
 
-1. **Dil**: `en` ya da `tr`. Sihirbazın, komut satırının ve botun sohbet dilini belirler.
+1. **Dil**: `en` ya da `tr`. Sihirbazın, komut satırının ve botun sohbet dilini belirler; ayrıca modelsiz "dur" cevabının, MCP sunucusunun oyun olayı metinlerinin ve süpervizörün modelsiz bildirimlerinin dilidir.
 2. **Sağlayıcılar**: listeden bir ya da birkaçını seç. Her API anahtarlı sağlayıcı için ortam değişkeninin *adını* (ör. `ANTHROPIC_API_KEY`) verirsin, istersen anahtarı yapıştırırsın. Abonelik girişleri risk uyarısıyla gösterilir ve `I understand` yazmanı ister.
 3. **Rol başına model**: *oyuncu* oyunda hareket eder, *danışman* büyük işleri planlar. Önbellekteki model listesinden seç, bir model kimliği yaz ya da `auto` bırak (önerilen model seçilir).
 4. **Saatlik bütçe**: saatte en çok model çağrısı (varsayılan 400) ve isteğe bağlı olarak saatte en çok USD (`budgets.player`). Sınırda bot saat penceresinin kalanında kendi başına hareket etmeyi bırakır; doğrulanmış arkadaşların istekleri sınırın 1,5 katına kadar yanıtlanır, sonra her şey bekler (bkz. [Bütçeler ve sınırlar](#bütçeler-ve-sınırlar)).
@@ -261,7 +261,7 @@ Bir şey eksikse ne olur:
 - **Bulut ses** (`voice.provider` `cloud-free` ya da `cloud-paid`): anahtarlar ortamdan (`.env`) gelir, asla `config.json` içinden değil. `voice.cloud.endpoints` içindeki özel adresler `https` kullanmalıdır; düz `http` yalnız loopback adreslerinde kabul edilir (`MCMATE_VOICE_CLOUD_ALLOW_HTTP=1` bunu kaldırır).
 - **Dil:** bulut ses `voice.language`, yoksa `language` değerini kullanır (ikisi de yoksa `en`); `voice.cloud.languageCode` ve `voice.cloud.ttsLanguageCode` ikisinin de önüne geçer. 0.1.0'da ses Türkçe önceliklidir: yerel konuşmadan yazıya modeli ve sözlü ses komutları (ses kanalına gel, kanaldan çık, dur) Türkçedir; kısa sabit cevaplar Türkçe ve İngilizce vardır.
 
-Süpervizör sesli cevapları köprüye `POST /say` ile gönderir. Köprü bu isteği yalnız kurulumun yerel olay anahtarı `x-mcai-olay` başlığındaysa kabul eder; mcmate'in kendi süreçleri bunu gönderir. `MCMATE_SAY_REQUIRE_KEY=0` başlıksız istekleri yeniden kabul eder (eski davranış).
+Süpervizör sesli cevapları köprüye `POST /say` ile gönderir. Köprü bu isteği yalnız kurulumun yerel olay anahtarı `x-mcmate-event-key` başlığındaysa kabul eder; mcmate'in kendi süreçleri bunu gönderir.
 
 ## Servis olarak çalıştır
 
@@ -312,7 +312,7 @@ Aşağıdaki tablo en çok gerek duyacağın değişkenleri listeler. Bu sürüm
 | `MCMATE_PROFILE_ONLY=1` | `mcmate setup`'ın kaydettiği sunucu yok sayılır; yalnız `mcp-profiles.json` profili kullanılır. |
 | `MCMATE_SETTINGS_SERVER=1` | Yalnız özel düzen: kayıtlı sunucu, açık kaynak düzenindeki gibi uygulanır. |
 | `MCMATE_OWNER_IMPLICIT=0` | Sahip `people[]`'e kendiliğinden eklenmez. |
-| `MCMATE_GRANT_LIMITS` | mcmate `permissions.grant`'tan (JSON) kurar; MCP bununla yerleşik `grant_permission` sınırlarını yalnız daraltabilir. |
+| `MCMATE_GRANT_LIMITS` | mcmate kurar (JSON): `permissions.grant`'tan gelen daraltma (MCP bununla yerleşik `grant_permission` sınırlarını yalnız daraltabilir) ve her zaman `granters`, yani `grantAccess` sahibi kişiler (aşağıdaki "Roller" bölümü). Eklenti modunda `granters` listesi yoksa ya da boşsa kimse izin veremez. |
 | `MCMATE_PLAY_HOURS` | mcmate `playHours`'tan (JSON) eklenti modu için kurar. Okunamayan değer kapıyı kapatır: ayar düzeltilene kadar eylem araçları reddedilir (`MCMATE_PLAY_HOURS_INVALID_OPEN=1` bunu yeniden "her zaman açık" sayar). |
 | `MCMATE_COORDS_GAME_CHAT` | mcmate `privacy.coordinates.gameChat`'ten kurar (`1` izinli, `0` engelli; kendin verdiğin bir değer yalnız `1`, `true`, `yes` ya da `on` ise koordinata izin verir); sıkı profil oyun sohbetinde koordinatı bir desen filtresiyle engeller (bkz. [Korumaların sınırları](#korumaların-sınırları)). Ayar yazılmamışsa varsayılan, bağımsız modda da eklenti modunda da engellidir. |
 
@@ -339,18 +339,18 @@ mcmate birkaç süreç çalıştırır (süpervizör, ses köprüsü, MCP sunucu
 
 - **Anahtarlar yalnız onları kullanan sürece gider.** `mcmate start`, `.env` ile kabuk ortamını birleştirir ve süreç başına seçer: süpervizör, bir rolün kullandığı sağlayıcıların API anahtarlarını alır; ses köprüsü yalnız açık kanalların token'larını ve seçili ses sağlayıcısının anahtarlarını alır (`cloud-free` yalnız `voice.cloud.acceptFreeTierDataUse` `true` olduktan sonra); eklenti modunda olay merkezi danışman sağlayıcısının anahtarını alır; MCP sunucusu hiçbir API anahtarı ve sohbet token'ı almaz (gizli değerlerden yalnız mcmate'in kendi yerel olay anahtarlarını alır). Hiçbir rolün göstermediği sağlayıcının anahtarı aktarılmaz.
 - **Gizli değere benzeyen adlar varsayılan olarak düşürülür.** Adında `API_KEY`, `TOKEN`, `SECRET`, `PASSWORD`, `PASSWD` ya da `CREDENTIAL` geçen, `PAT` ya da `KEY` sözcüğünü ayrı bir parça olarak içeren ya da `KEY` ya da `KEYS` ile biten bir değişken, onu kullanan süreç dışında hiçbir alt sürece ulaşmaz. `TOKENS` ve `TOKENIZ...` `TOKEN` sayılmaz; bu yüzden `MAX_THINKING_TOKENS` gibi sınırlar geçer, `MY_TOKENS` gibi bir ad altında sakladığın gizli değer de geçer. Kural yalnız ada bakar: bu parçaların hiçbirini içermeyen bir ad altındaki gizli değer sıradan değişken sayılır. Kendi verdiğin bir adla duran anahtar yalnız ayarlar onu adlandırıyorsa (sağlayıcıda `apiKeyEnv`, kanalda `tokenEnv`) geçer; o zaman da yalnız onu kullanan sürece. Windows'ta adlar büyük/küçük harf ayrımı olmadan karşılaştırılır.
-- **Ev sahibi işaretleri silinir.** mcmate'i bir masaüstü uygulamasının, editör eklentisinin ya da uzak oturumun içinden başlatırsan o ev sahibi ortamda işaret değişkenleri bırakır. Bunlar aktarılmaz; böylece modelin CLI'ı ev sahibinin girişine geçemez. Claude alt sürecini başka bir sağlayıcıya ya da girişe geçirecek değişkenler (`CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`, `CLAUDE_CODE_USE_FOUNDRY` ve bunlara bağlı adlar) da ona aktarılmaz: bot yalnız ayarlarındaki sağlayıcıyı kullanır; onu bu bulut platformları üzerinden çalıştırmak desteklenen bir kurulum değildir. `MCMATE_CHILD_HOST_ENV=inherit` iki grubu da yeniden aktarır.
+- **Ev sahibi işaretleri silinir.** mcmate'i bir masaüstü uygulamasının, editör eklentisinin ya da uzak oturumun içinden başlatırsan o ev sahibi ortamda işaret değişkenleri bırakır. Bunlar aktarılmaz; böylece modelin CLI'ı ev sahibinin girişine geçemez. Claude alt sürecini başka bir sağlayıcıya ya da girişe geçirecek değişkenler (`CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`, `CLAUDE_CODE_USE_FOUNDRY` ve bunlara bağlı adlar) da ona aktarılmaz: bot yalnız ayarlarındaki sağlayıcıyı kullanır; onu bu bulut platformları üzerinden çalıştırmak desteklenen bir kurulum değildir.
 - **Yalıtılmış Claude ayar klasörü.** API anahtarı, özel `baseUrl` ya da çeviri geçidiyle Claude alt süreci kurulum klasöründeki `.runtime/claude-config` klasörünü kullanır ve kullanıcı profilindeki Claude girişini hiç görmez. İsteğe bağlı Claude abonelik girişinde ise profilin kendi klasörünü kullanır, çünkü giriş oradadır. `MCMATE_CLAUDE_CONFIG_DIR=home` eski davranışa döner; mutlak bir yol başka bir klasör seçer. Güncellemeden sonra API anahtarlı ya da geçitli oyuncunun kayıtlı oturumu ilk açılışta devam etmez, çünkü dökümü yeni klasörde değildir.
 - **Gizli değer dosyası.** `.env` yalnız sahibinin okuyabileceği izinle yazılır: Linux ve macOS'ta mod 600; Windows'ta mcmate dosyanın erişim listesini `icacls` ile yalnız geçerli kullanıcıya indirmeyi dener. Bu adım en iyi çabadır: başarısız olursa dosya klasöründen devraldığı izinlerle kalır ve `mcmate setup` sonunda bir uyarı yazar; o zaman dosyayı kendin denetle (`MCMATE_ENV_ACL=0` adımı atlar). Adım çalıştığında listede seninkinin yanında Windows'un kendi `SYSTEM` ve `Administrators` girdileri kalabilir; başka hiçbir hesap erişimini korumaz. `.runtime/` içindeki olay merkezi anahtarı mod 600 ile yazılır; Windows'ta bulunduğu klasörün izinlerine dayanır.
 - **"Dur".** Kimliği doğrulanmış bir arkadaşın "dur" demesi süren eylemi model olmadan iptal eder. Ardından bot, o model turu bitene ya da doğrulanmış bir arkadaş yeni bir şey isteyene kadar yeni eylem başlatamaz; çevreye bakma, sohbet, notlar ve iptal eden ya da izin geri alan araçlar çalışmaya devam eder. Selam, kısa bir onay ("tamam", "evet"), yalnız botun adı, ikinci bir "dur" ya da "oyundan çık" böyle bir istek sayılmaz. Kısa cevap ("Durdum." / "Stopped.") `language` ayarına uyar.
-- **İzin kilitleri.** Süpervizörün kilitleri (eşya verme, korunan eşyayı zorla atma, sıkı profilin GUI kilidi, inşa alanı sınırı, plan beklenirken inşa) `run_skill`'in kabul ettiği her girdi biçiminde geçerlidir; MCP sunucusunun kabul etmeyeceği biçim reddedilir. `MCMATE_LOCKS_LEGACY_SHAPES=1` eski taramaya döner; kilitleri zayıflatır, yalnız teşhis içindir.
+- **İzin kilitleri.** Süpervizörün kilitleri (eşya verme, korunan eşyayı zorla atma, sıkı profilin GUI kilidi, inşa alanı sınırı, plan beklenirken inşa) `run_skill`'in kabul ettiği her girdi biçiminde geçerlidir; MCP sunucusunun kabul etmeyeceği biçim reddedilir.
 - **Yanlış giriş tuzağı.** Oyuncu API anahtarı, özel `baseUrl` ya da geçitle kuruluyken bir cevap çağrının ücretini bir abonelik girişinin ödediğini gösterirse süpervizör turu keser, kapıyı bütçe sınırındaki gibi kapatır ve sahibe haber verir. Tuzak yalnız oyuncunun cevaplarını izler: danışmanı, araştırmacıyı ve eklenti modundaki danışmanı yukarıdaki iki madde (ev sahibi işaretleri, yalıtılmış ayar klasörü) korur; onlar çalışırken böyle bir denetim yoktur. `MCMATE_IDENTITY_TRAP=0` tuzağı kapatır.
 - **Kayıtlı oturumlar.** Kayıtlı oyuncu oturumu yalnız oluşturulduğu bağlamda (sunucu, bot, sahip, sağlayıcı, giriş kipi, sistem istemi) sürdürülür. Böyle bir değişiklikten sonra oyuncu bir kez yeni oturum başlatır. Süpervizör günlüğü nedenini `oturum_devam` satırında yazar (`neden`; değişen alanların adlarıyla, değerleri hiç yazılmaz); kayıt, bağlamın yalnız SHA-256 özetlerini tutar. `MCMATE_SESSION_CONTEXT_CHECK=0` eski kurala döner.
 - **Günlükler.** `privacy.persistModelTranscripts` `false` iken süpervizör günlüğü, satır türü başına sabit bir listedeki alanları (kimlikler, kodlar, sayaçlar), tanımadığı satır türlerinde ise yalnız sayıları ve evet/hayır değerlerini tutar; model metni, araç girdileri ve insanların mesajları yazılmaz. `logging.level` `quiet` yalnız üç satır türünü düşürür: modelin kendi metni, araç çağrıları ve araç sonuçları. Botun sohbette söyledikleri, danışman satırları ve bildirimler metinleriyle yazılmaya devam eder; bütün metni günlüğün dışında tutmak için `privacy.persistModelTranscripts` değerini `false` yap. `MCMATE_LOG_FILTER_LEGACY=1` yalnız bilinen metin alanlarını silen eski süzgece döner.
-- **Durum ucu.** MCP durum ucu (`GET http://127.0.0.1:47814/status`) botun konumunu, boyutunu, yakındaki oyuncuları, envanteri, hesap adını, can ve açlığını yalnız `x-mcai-olay` başlığında olay anahtarı olan isteğe verir (süpervizör ve ses köprüsü gönderir); anahtarsız cevapta yalnız bağlantı, etkinlik, iş ve zaman alanları ile `limited: true` vardır. `/health` anahtar istemez.
+- **Durum ucu.** MCP durum ucu (`GET http://127.0.0.1:47814/status`) botun konumunu, boyutunu, yakındaki oyuncuları, envanteri, hesap adını, can ve açlığını yalnız `x-mcmate-event-key` başlığında olay anahtarı olan isteğe verir (süpervizör ve ses köprüsü gönderir); anahtarsız cevapta yalnız bağlantı, etkinlik, iş ve zaman alanları ile `limited: true` vardır. `/health` anahtar istemez.
 - **Windows komut yolları.** `.cmd` ya da `.bat` dosyası üzerinden başlatılması gereken bir harness ya da CLI, yolunda ya da bir argümanında `" % ! & | < > ^` karakterlerinden biri varsa reddedilir. Ayarı programın `.js` ya da `.exe` dosyasına yönelt.
 
-Yukarıdaki her anahtar ve tam mirası geri getirenler (`MCMATE_CHILD_ENV_LEGACY=1`, `MCMATE_START_FULL_ENV=1`) varsayılanlarıyla [Ortam anahtarları](flags.tr.md) sayfasında listelenir. Teşhis ve güncellemeden sonraki ilk günler içindir; açık bırakma.
+Yukarıdaki korumalardan birini gevşeten anahtarlar ve `MCMATE_CHILD_ENV_LEGACY=1` (her alt süreç yeniden tam ortamı miras alır; tanımlıyken mcmate başlangıçta bir uyarı yazar) varsayılanlarıyla [Ortam anahtarları](flags.tr.md) sayfasında listelenir. Teşhis ve güncellemeden sonraki ilk günler içindir; açık bırakma.
 
 ### Korumaların sınırları
 
@@ -362,7 +362,7 @@ Yukarıdaki her anahtar ve tam mirası geri getirenler (`MCMATE_CHILD_ENV_LEGACY
 
 Model, var olan becerilerin adımlarından oluşan bir liste döndüren küçük bir planlama fonksiyonu (*üretilmiş beceri*) yazabilir. mcmate bu kodu yalnız yalıtabildiği yerde çalıştırır.
 
-- **Linux'ta** kod, `unshare` ile yeni bir kullanıcı, ağ ve pid ad alanında başlatılan bir alt süreçte çalışır (süreç ve çocukları birlikte öldürülür); yeni bir `/proc`, Node izin modeli (`--permission`, yalnız kendi dosyasını okuma), 64 MB yığın sınırı ve 1,5 saniyelik süre sınırı vardır. Girdisini standart girdiden alır (gözlem; bot nesnesi değil) ve ortam olarak yalnız `PATH` ile `LANG` görür, yani anahtar tutmaz ve ağı yoktur. Kaynak 64 KiB, çıktı 1 MiB, plan 64 adım olabilir. Plan, herhangi bir adım çalışmadan önce kayıtlı becerilere karşı denetlenir.
+- **Linux'ta** kod, `unshare` ile yeni bir kullanıcı, ağ ve pid ad alanında başlatılan bir alt süreçte çalışır (süre sınırında bütün grup SIGKILL ile öldürülür; koddaki bir sinyal işleyicisi sınırı aşamaz); yeni bir `/proc`, Node izin modeli (`--permission`, yalnız kendi dosyasını okuma), 64 MB yığın sınırı ve 1,5 saniyelik süre sınırı vardır. Girdisini standart girdiden alır (gözlem; bot nesnesi değil) ve ortam olarak yalnız `PATH` ile `LANG` görür, yani anahtar tutmaz ve ağı yoktur. Kaynak 64 KiB, çıktı 1 MiB, plan 64 adım olabilir. Plan, herhangi bir adım çalışmadan önce kayıtlı becerilere karşı denetlenir.
 - **Windows ve macOS'ta, ayrıcalıksız kullanıcı ad alanlarının kapalı olduğu Linux'ta** (AppArmor kısıtlı Ubuntu 24.04, ek yetkisiz Docker, Colab) üretilmiş beceriler kapalıdır: araçlar `GENERATED_SKILLS_UNSUPPORTED` cevabı verir. Bileşik beceriler yine çalışır. Ayrı bir aç/kapat anahtarı yoktur; özellik, başlangıç denetiminin geçtiği yerde açıktır.
 
 Garanti etmedikleri:
@@ -401,6 +401,14 @@ Bot çalışıyorsa `mcmate update` önce `mcmate stop` çalıştırmanı ister 
 | Git'siz kaynak klasörü (açılmış arşiv) | Son Release sayfasını gösterir. |
 
 Sonucu `mcmate doctor` ile denetle. Ayarlarına ve verilerine dokunulmaz. Sesi kullanıyorsan, güncellemenin ses modülünü kaybetmemesi için [npm ile kurulum](#npm-ile-kurulum) bölümündeki `allow-scripts` ayarını koru.
+
+### 0.1.0'dan yükseltme
+
+- Güncellemeden önce mcmate'i durdur, sonra yeniden başlat; böylece ses köprüsü, olay merkezi ve MCP sunucusu yeni sürümle çalışır.
+- Bir harness eklentisi kullanıyorsan eklentiyi kurduğun yoldan yeniden kur (bkz. [Harness eklentileri](plugins/README.tr.md)); kurulu kopya sen yeniden kurana kadar eski waker'ı kullanır.
+- `grant_permission`: `friend` rolü tek başına artık izin verdirmez. İzin verebilecek kişilere `people[].permissions` içinde `grantAccess` ver (sahip her zaman verebilir). İstek Discord'dan, sesle ya da bir sohbet kanalından gelmelidir; bu yüzden eklenti modunda bir kanal köprüsü çalışmalıdır.
+- Eski ortam değişkeni adları, eski yerel anahtar başlıkları ve [Ortam anahtarları](flags.tr.md) sayfasında kullanımdan kalkan diye işaretli anahtarlar çalışmaya devam eder ve her biri bir uyarı satırı basar; kaldırılan anahtarlar uyarıyla yok sayılır. Tablolar o sayfada.
+- Modelin gördüğü araç adları değişti (`ask_advisor`, `schematic_*`); bu yüzden kayıtlı oyuncu oturumu güncellemeden sonra bir kez yeniden başlar. Oyuncu isteminin kendi kopyasını tutuyorsan (veri klasöründe kendi `CLAUDE.md` dosyan ya da düzenlenmiş `packages/bot/CLAUDE.md`), içindeki araç adlarını değiştir.
 
 ## Kaldırma
 
@@ -460,4 +468,13 @@ sohbet kanalları için `identities` (`telegram`, `web`). Eşleşmeyen herkes **
 - Sahip `owner.minecraftName`'dir; Discord ve sohbet mesajlarının sahip olarak tanınması için sahibi de `people[]`'e
   `role: "owner"` ve `discordId` ile ekle. `mcmate setup` bunu ve her arkadaşın rolünü sorar.
 - Misafirin "dur"u bota sohbet olarak gider; hiçbir şeyi iptal etmez.
-- Plugin modu aynı kişi listesini kullanır: olay merkezi olayları `owner` / `friend` / `guest` diye işaretler.
+- `role` değeri `owner`, `trusted` ya da `friend` olmayan kişi (`Guest` ya da `admin` gibi bir yazım hatası da) her yerde
+  misafirdir; `role` verilmeyen kişi arkadaştır.
+- Yapı ve alan izni (`grant_permission`): izni yalnız kurulumun sahibi ya da sahibin grantAccess verdiği kişi verebilir;
+  son 5 dakikada Discord'dan, sesle ya da bir sohbet kanalından istemiş olmalı, oyun içi sohbet sayılmaz. Selam, "dur"
+  ya da "oyundan çık" böyle bir istek değildir ve bir istek tek bir yer içindir (aynı boyutta aynı x,y,z). Kural iki
+  modda da aynıdır; bir istemcinin `mcmate mcp` olmadan doğrudan başlattığı MCP sunucusunun kişi listesi yoktur ve bu
+  kuralı denetlemez (bkz. [MCP istemcileri](mcp-clients.tr.md)).
+- Plugin modu aynı kişi listesini kullanır: olay merkezi olayları `owner` / `friend` / `guest` diye işaretler. Yukarıdaki
+  tablodan plugin modu `grantAccess` satırını uygular (`mcmate mcp` bu izne sahip kişileri MCP sunucusuna verir); diğer
+  satırlar orada uygulanmaz.

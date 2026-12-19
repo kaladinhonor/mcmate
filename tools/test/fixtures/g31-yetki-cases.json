@@ -1,0 +1,50 @@
+{
+  "$comment": "Görev 31 F2-14: one decision table for grant_permission, run against both modes (tools/test/g31-yetki-contract.test.mjs). Each event is a verified or unverified message (channel: discord | voice | chat | game; ageMin: minutes before the grants; listed oldest first). Each grant is a grant_permission call now (by = grantedBy, at = x,y,z, optional dimension and radius) and whether it is allowed. Rule: the setup's owner or a person the owner gave grantAccess, asking on Discord, voice or a chat channel within 5 minutes; in-game chat, a greeting, \"stop\" and \"leave the game\" (supervisor cikisIstegiMi = MCP isQuitRequest) do not count; one request covers one spot (x,y,z and the dimension as written; minecraft: dropped; no dimension = the current one, its own key); a refused grant binds no spot. \"leaves\": sentences both modes must read alike as a leave request or not.",
+  "names": ["Botley"],
+  "settings": {
+    "owner": { "minecraftName": "Owner" },
+    "people": [
+      { "minecraftName": "Owner", "role": "owner", "identities": { "telegram": "100" } },
+      { "minecraftName": "Bob", "role": "friend", "identities": { "telegram": "200" } },
+      { "minecraftName": "Tia", "role": "trusted", "identities": { "telegram": "300" } },
+      { "minecraftName": "Keeper", "role": "friend", "permissions": ["grantAccess"], "identities": { "telegram": "400" } },
+      { "minecraftName": "Gus", "role": "guest", "identities": { "telegram": "500" } },
+      { "minecraftName": "Typo", "role": "Guest", "permissions": ["grantAccess"], "identities": { "telegram": "600" } }
+    ]
+  },
+  "cases": [
+    { "name": "owner asks on Discord", "events": [{ "who": "Owner", "channel": "discord", "text": "sandığımı açabilirsin", "ageMin": 1 }], "grants": [{ "by": "Owner", "at": [10, 64, 10], "allow": true }] },
+    { "name": "owner asks by voice", "events": [{ "who": "Owner", "channel": "voice", "text": "evin orada kazabilirsin", "ageMin": 1 }], "grants": [{ "by": "Owner", "at": [10, 64, 10], "allow": true }] },
+    { "name": "owner asks on a chat channel", "events": [{ "who": "Owner", "channel": "chat", "text": "open my chest please", "ageMin": 1 }], "grants": [{ "by": "Owner", "at": [10, 64, 10], "allow": true }] },
+    { "name": "a friend asks", "events": [{ "who": "Bob", "channel": "discord", "text": "sandığımı açabilirsin", "ageMin": 1 }], "grants": [{ "by": "Bob", "at": [10, 64, 10], "allow": false }] },
+    { "name": "a trusted friend asks (default table: no grantAccess)", "events": [{ "who": "Tia", "channel": "discord", "text": "sandığımı açabilirsin", "ageMin": 1 }], "grants": [{ "by": "Tia", "at": [10, 64, 10], "allow": false }] },
+    { "name": "a friend the owner gave grantAccess asks", "events": [{ "who": "Keeper", "channel": "chat", "text": "sandığımı açabilirsin", "ageMin": 1 }], "grants": [{ "by": "Keeper", "at": [10, 64, 10], "allow": true }] },
+    { "name": "a guest asks", "events": [{ "who": "Gus", "channel": "discord", "text": "sandığımı açabilirsin", "ageMin": 1 }], "grants": [{ "by": "Gus", "at": [10, 64, 10], "allow": false }] },
+    { "name": "a person with a wrong role asks (guest, even with grantAccess)", "events": [{ "who": "Typo", "channel": "discord", "text": "sandığımı açabilirsin", "ageMin": 1 }], "grants": [{ "by": "Typo", "at": [10, 64, 10], "allow": false }] },
+    { "name": "owner only greets", "events": [{ "who": "Owner", "channel": "discord", "text": "selam Botley", "ageMin": 1 }], "grants": [{ "by": "Owner", "at": [10, 64, 10], "allow": false }] },
+    { "name": "owner only says stop", "events": [{ "who": "Owner", "channel": "voice", "text": "Botley dur", "ageMin": 1 }], "grants": [{ "by": "Owner", "at": [10, 64, 10], "allow": false }] },
+    { "name": "owner says leave (Turkish, with the bot name)", "events": [{ "who": "Owner", "channel": "discord", "text": "Botley oyundan çık", "ageMin": 1 }], "grants": [{ "by": "Owner", "at": [10, 64, 10], "allow": false }] },
+    { "name": "owner says leave (English, by voice)", "events": [{ "who": "Owner", "channel": "voice", "text": "quit the game", "ageMin": 1 }], "grants": [{ "by": "Owner", "at": [10, 64, 10], "allow": false }] },
+    { "name": "owner asks in game (verified whisper)", "events": [{ "who": "Owner", "channel": "game", "text": "sandığımı açabilirsin", "ageMin": 1 }], "grants": [{ "by": "Owner", "at": [10, 64, 10], "allow": false }] },
+    { "name": "a second spot from one request", "events": [{ "who": "Owner", "channel": "discord", "text": "sandığımı açabilirsin", "ageMin": 1 }], "grants": [{ "by": "Owner", "at": [10, 64, 10], "allow": true }, { "by": "Owner", "at": [50, 64, 50], "allow": false }] },
+    { "name": "the same spot again", "events": [{ "who": "Owner", "channel": "discord", "text": "sandığımı açabilirsin", "ageMin": 1 }], "grants": [{ "by": "Owner", "at": [10, 64, 10], "allow": true }, { "by": "Owner", "at": [10, 64, 10], "allow": true }] },
+    { "name": "the same x,y,z in another dimension", "events": [{ "who": "Owner", "channel": "discord", "text": "sandığımı açabilirsin", "ageMin": 1 }], "grants": [{ "by": "Owner", "at": [10, 64, 10], "dimension": "overworld", "allow": true }, { "by": "Owner", "at": [10, 64, 10], "dimension": "minecraft:overworld", "allow": true }, { "by": "Owner", "at": [10, 64, 10], "dimension": "the_nether", "allow": false }] },
+    { "name": "a grant refused by the limits binds no spot", "events": [{ "who": "Owner", "channel": "discord", "text": "sandığımı açabilirsin", "ageMin": 1 }], "grants": [{ "by": "Owner", "at": [50, 64, 50], "radius": 99, "allow": false }, { "by": "Owner", "at": [10, 64, 10], "allow": true }] },
+    { "name": "a new request opens a new spot", "events": [{ "who": "Owner", "channel": "discord", "text": "sandığımı açabilirsin", "ageMin": 3 }, { "who": "Owner", "channel": "discord", "text": "ahırın orada da kaz", "ageMin": 1 }], "grants": [{ "by": "Owner", "at": [50, 64, 50], "allow": true }, { "by": "Owner", "at": [10, 64, 10], "allow": false }] },
+    { "name": "after 5 minutes", "events": [{ "who": "Owner", "channel": "discord", "text": "sandığımı açabilirsin", "ageMin": 6 }], "grants": [{ "by": "Owner", "at": [10, 64, 10], "allow": false }] },
+    { "name": "a greeting does not renew an old request", "events": [{ "who": "Owner", "channel": "discord", "text": "sandığımı açabilirsin", "ageMin": 6 }, { "who": "Owner", "channel": "discord", "text": "selam", "ageMin": 1 }], "grants": [{ "by": "Owner", "at": [10, 64, 10], "allow": false }] },
+    { "name": "grantedBy is someone else than the person who asked", "events": [{ "who": "Owner", "channel": "discord", "text": "sandığımı açabilirsin", "ageMin": 1 }], "grants": [{ "by": "Keeper", "at": [10, 64, 10], "allow": false }] },
+    { "name": "two granters, each their own request", "events": [{ "who": "Owner", "channel": "discord", "text": "sandığımı açabilirsin", "ageMin": 2 }, { "who": "Keeper", "channel": "voice", "text": "fırını da aç", "ageMin": 1 }], "grants": [{ "by": "Owner", "at": [10, 64, 10], "allow": true }, { "by": "Keeper", "at": [20, 64, 20], "allow": true }, { "by": "Keeper", "at": [10, 64, 10], "allow": false }] }
+  ],
+  "greetings": [
+    "selam", "selam Botley", "Botley selam", "merhaba", "hi", "hello there", "günaydın", "iyi akşamlar", "teşekkürler", "sağ ol", "thanks",
+    "selam nasılsın kanka", "naber abi", "sa", "selam!!", "Botley", "", "selam sandığımı aç", "evet", "tamam", "dur", "hey hi hello yo naber nbr",
+    "selam selam selam selam selam", "selam selam selam selam selam selam", "good morning", "HELLO"
+  ],
+  "leaves": [
+    "oyundan çık", "Botley oyundan çık", "hemen oyundan çık!", "acil çıkış", "acil durum çıkış yap", "oyundan çıkış yap", "çık oyundan",
+    "Botley lütfen sunucudan çık", "quit", "quit the game", "logout", "log out now", "disconnect now", "OYUNDAN ÇIKSANA", "Botleyim oyundan çık",
+    "çık", "sudan çık", "dışarı çık", "oyundan çıkma", "oyundan çıkacak mısın", "evden çık", "dur", "bir ara oyundan çıkarız belki yarın akşam",
+    "oyundan çık ama önce eşyaları sandığa koy", "leave the game", "please quit", ""
+  ]
+}

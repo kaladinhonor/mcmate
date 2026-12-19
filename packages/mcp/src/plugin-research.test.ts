@@ -65,7 +65,7 @@ const PLUGIN_KEYS = ['MCMATE_PLUGIN_MODE', 'MCMATE_NOTES_DIR', 'MCMATE_EVENT_HUB
 async function fakeHub (answers: Record<string, (body: any) => any>): Promise<{ url: string, close: () => Promise<void> }> {
   const server = http.createServer((req, res) => {
     const send = (code: number, body: unknown) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)) }
-    if (req.headers['x-mcai-olay'] !== KEY) return send(401, { ok: false })
+    if (req.headers['x-mcmate-event-key'] !== KEY) return send(401, { ok: false })
     const url = new URL(req.url ?? '/', 'http://127.0.0.1')
     if (req.method === 'GET' && url.pathname === '/events') return setTimeout(() => send(200, { events: [], last: 0 }), 100)
     let raw = ''
@@ -95,11 +95,11 @@ test('plugin_status shows the host web tools; ask_advisor passes the research hi
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mcmate-g19-'))
   const keyFile = path.join(dir, 'key')
   fs.writeFileSync(keyFile, KEY)
-  for (const key of [...PLUGIN_KEYS, 'MCAI_STATE_FILE', 'MCAI_GERCEK_IZIN', 'FORBIDDEN_ACCOUNTS']) delete process.env[key]
+  for (const key of [...PLUGIN_KEYS, 'MCMATE_STATE_FILE', 'MCAI_STATE_FILE', 'MCMATE_REAL_SERVER_PERMIT', 'MCAI_GERCEK_IZIN', 'FORBIDDEN_ACCOUNTS']) delete process.env[key]
   Object.assign(process.env, {
     MINECRAFT_HOST: '127.0.0.1', MINECRAFT_PORT: '1', MINECRAFT_AUTH: 'offline', MINECRAFT_USERNAME: 'PluginProbe', MINECRAFT_VERSION: '26.3',
-    SERVER_PROFILE: 'local', AGENT_DB: path.join(dir, 'agent.sqlite'), STATUS_PORT: '0', MCAI_LOG_DIR: 'off',
-    MCP_TOOL_CONNECT_WAIT_MS: '0', MCP_REFLEX_SUPERVISOR: '0', EVENT_PUSH_URL: '', MCAI_GUVENLI_CIKIS: '0',
+    SERVER_PROFILE: 'local', AGENT_DB: path.join(dir, 'agent.sqlite'), STATUS_PORT: '0', MCMATE_LOG_DIR: 'off',
+    MCP_TOOL_CONNECT_WAIT_MS: '0', MCP_REFLEX_SUPERVISOR: '0', EVENT_PUSH_URL: '', MCMATE_SAFE_QUIT: '0',
     MCMATE_MCP_NO_CONNECT: '1', MCMATE_PLUGIN_MODE: '1', MCMATE_PLUGIN_STATE_MS: '0', MCMATE_HARNESS: 'opencode',
     MCMATE_EVENT_HUB_URL: hub.url, MCMATE_EVENT_HUB_KEY_FILE: keyFile, MCMATE_NOTES_DIR: dir, FRIENDS: 'Alice'
   })

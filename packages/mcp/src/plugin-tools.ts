@@ -285,7 +285,7 @@ export function registerPluginTools (register: Register, deps: PluginToolDeps): 
   }, async ({ query }: { query: string }) => memoryCall(() => noteSearch(notes(), query)))
 
   register('edit_memory', {
-    description: "Replace text that occurs exactly once in a memory note ('old' -> 'new'); recall the note first.",
+    description: "Replace text that occurs exactly once in a memory note ('old' -> 'new'); recall the note first. Never store coordinates: an edit that leaves a position on a changed line is refused.",
     inputSchema: z.object({ path: z.string().min(1).max(160), old: z.string().min(1).max(4000), new: z.string().max(4000) })
   }, async (a: { path: string, old: string, new: string }) => memoryCall(() => noteEdit(notes(), a.path, a.old, a.new)))
 

@@ -2,9 +2,10 @@
 import { parseEvent, type BotEvent } from '../event-queue.js'
 import { durtuEngeli, durtuIpucu, isSuruyor, type McpDurum } from '../status.js'
 import { kotaSatiri, subscriptionSignature } from './setup.js'
-import { turTetigi } from '../advisor/turlar.js'
+import { turTetigi } from '../advisor/player-turns.js'
 import { SupervisorTurns } from './turns.js'
 import { SupervisorBase } from './base.js'
+import { olayBasliklari } from '../http-api.js'
 
 export abstract class SupervisorJobs extends SupervisorTurns {
   protected isBildirildi(jobId: string, now = Date.now()): void {
@@ -50,13 +51,13 @@ export abstract class SupervisorJobs extends SupervisorTurns {
   /**
    * MCP durum ucu (STATUS_PORT): bağlı mı, arka plan işi sürüyor mu. Ulaşılamazsa null.
    * Görev 31 (C6): MCP envanter, yakındaki oyuncular, konum, can/açlık alanlarını yalnız olay anahtarlı isteğe verir;
-   * süpervizör MCP'ye verdiği anahtarı (cfg.olayAnahtari) x-mcai-olay başlığıyla gönderir.
+   * süpervizör MCP'ye verdiği anahtarı (cfg.olayAnahtari) x-mcmate-event-key başlığıyla (Görev 31: bir sürüm eski x-mcai-olay da) gönderir.
    */
   async mcpDurum(): Promise<McpDurum | null> {
     const port = this.statusPort
     if (!port) return null
     try {
-      const headers: Record<string, string> = this.cfg.olayAnahtari ? { 'x-mcai-olay': this.cfg.olayAnahtari } : {}
+      const headers: Record<string, string> = this.cfg.olayAnahtari ? olayBasliklari(this.cfg.olayAnahtari) : {}
       const r = await fetch(`http://127.0.0.1:${port}/status`, { headers, signal: AbortSignal.timeout(1500) })
       return r.ok ? ((await r.json()) as McpDurum) : null
     } catch {
@@ -295,9 +296,9 @@ export abstract class SupervisorJobs extends SupervisorTurns {
     }
   }
 
-  /** Bot MCP sunucusuna eklenen araçlar: danisman_iste yalnız danışman açıkken (MCMATE_ADVISOR=0 / çağırıcısız: yok). */
+  /** Bot MCP sunucusuna eklenen araçlar: ask_advisor yalnız danışman açıkken (MCMATE_ADVISOR=0 / çağırıcısız: yok). */
   ekBotAraclari() {
-    // Görev 8: sema_bilgi / sema_insa danışmandan bağımsız (indirilenler/ altındaki planlar için).
+    // Görev 8: schematic_info / schematic_build danışmandan bağımsız (indirilenler/ altındaki planlar için).
     return [...(this.danisman.acik ? [this.danisman.danismanAraciTanimi()] : []), ...this.semaInsa.araclar()]
   }
 }

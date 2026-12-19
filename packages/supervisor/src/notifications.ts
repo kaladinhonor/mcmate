@@ -2,7 +2,6 @@
 // bot/notifications.json tablosuna göre: modelsiz bildirim (ses köprüsü /say), modele iletim, ya da yok say.
 // Aynı tür + aynı kişi için bastırma (varsayılan 30 sn).
 import fs from 'node:fs'
-import path from 'node:path'
 import { BOT_DIR, botDosyasi } from './config.js'
 import { EVENT_LABELS, eventLabels, type BotEvent, type Priority } from './event-queue.js'
 import type { Channel } from './bot-tools.js'
@@ -53,7 +52,7 @@ export const VARSAYILAN_TABLO: BildirimTablosu = {
     // A02-3: MCP arka plan işi bitti/başarısız olayı itince modele kısa uyandırma (süpervizör yoklaması yedek).
     job_done: { bildirim: null, model: 'next' },
     job_failed: { bildirim: null, model: 'next' },
-    // Görev 7 (M1 devri): MCP setback fırtınası (MCAI_SETBACK_OLAY=1, mcpEnv verir); yalnız bağlam, model turu açmaz.
+    // Görev 7 (M1 devri): MCP setback fırtınası (MCMATE_SETBACK_EVENT=1, mcpEnv verir); yalnız bağlam, model turu açmaz.
     setback_storm: { bildirim: null, model: 'baglam' },
   },
 }
@@ -225,7 +224,7 @@ export class BildirimYonlendirici {
     const isId = typeof e.data?.jobId === 'string' ? `|${e.data.jobId}` : ''
     // §10-6: sohbet (fısıltı/anma) bastırması yalnız AYNI metin için; arkadaşın 30 sn içindeki farklı ikinci mesajı
     // kaybolmaz. Bastırma kararı tek katmanda (burada); MCP event-push yalnız aynı metni ve taşkını keser.
-    const metin = GUVENSIZ.has(kind) && process.env.MCAI_SOHBET_BASTIRMA_ESKI !== '1' ? `|${sohbetAnahtari(e.text)}` : ''
+    const metin = GUVENSIZ.has(kind) && (process.env.MCMATE_CHAT_SUPPRESS_LEGACY ?? process.env.MCAI_SOHBET_BASTIRMA_ESKI) !== '1' ? `|${sohbetAnahtari(e.text)}` : ''
     const anahtar = `${kind}|${kisi}${isId}${metin}`
     const sure = (k.bastirmaSn ?? this.tablo.bastirmaSn) * 1000
     const onceki = this.son.get(anahtar)

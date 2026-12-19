@@ -41,7 +41,7 @@ CI lint adımını ve kapsama raporunu yalnız Linux + Node 26 işinde çalışt
 
 | Testler | Ne zaman atlanır | Neden |
 |---|---|---|
-| Üretilmiş becerilerin sandbox entegrasyonu (`core-learning-memory.test.ts`, `g31-sandbox-linux.test.ts`) | Ayrıcalıksız kullanıcı ad alanı olmayan Linux (Ubuntu 24.04 bunları AppArmor ile kısıtlar); Windows ve macOS'ta her zaman | Sandbox ayrıcalıksız kullanıcı ad alanı (`unshare`) ister. CI Ubuntu'da kısıtı kaldırır (`sysctl kernel.apparmor_restrict_unprivileged_userns=0`), testler orada koşar. |
+| Üretilmiş becerilerin sandbox entegrasyonu (`core-learning-memory.test.ts`, `g31-sandbox-linux.test.ts`) | Ayrıcalıksız kullanıcı ad alanı olmayan Linux (Ubuntu 24.04 bunları AppArmor ile kısıtlar); Windows ve macOS'ta her zaman | Sandbox ayrıcalıksız kullanıcı ad alanı (`unshare`) ister. CI Ubuntu'da kısıtı kaldırır (`sysctl kernel.apparmor_restrict_unprivileged_userns=0`), testler orada koşar; CI Linux'ta `MCMATE_TEST_REQUIRE_SANDBOX=1` koyar: orada çalışmayan sandbox testleri atlamaz, düşer. |
 | Yalnız Windows testleri (ACL, `.cmd` sarmalayıcılar, `cmd.exe` ve `icacls` süreç testleri) | Linux ve macOS | Windows davranışını denetlerler. |
 | `g26-identity-sdk.test.ts` profil girişi testleri | macOS | Sahte giriş macOS Keychain'i kullanamaz. |
 | `g27-sighup.test.ts` | Windows | Windows SIGHUP iletemez. |

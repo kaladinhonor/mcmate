@@ -48,7 +48,7 @@ test('A14a: sayViaBridge sends the key header; a bridge that requires the key ac
   try {
     const r = await sayViaBridge({ url: b.url, timeoutMs: 2000, key: KEY }, 'hello', 'voice', { bekle: true })
     assert.equal(r.durum, 'caliyor')
-    assert.equal(b.seen[0].key, KEY, 'before Task 26 no header was sent, so a strict bridge answered 401')
+    assert.equal(b.seen[0]!.key, KEY, 'before Task 26 no header was sent, so a strict bridge answered 401')
     // resolver form, read on every call
     let n = 0
     await sayViaBridge({ url: b.url, timeoutMs: 2000, key: () => (++n, KEY) }, 'a', 'text')
@@ -64,9 +64,9 @@ test('A14a: no key or a wrong key -> the 401 is reported with the reason (not sw
   try {
     const warned: string[] = []
     await assert.rejects(sayViaBridge({ url: b.url, timeoutMs: 2000, key: null, warn: (m) => warned.push(m) }, 'x', 'voice'), /HTTP 401 .*requires a \/say key/)
-    assert.equal(b.seen[0].key, undefined, 'no key available: the request goes without the header')
+    assert.equal(b.seen[0]!.key, undefined, 'no key available: the request goes without the header')
     assert.equal(warned.length, 1)
-    assert.match(warned[0], /MCMATE_SAY_REQUIRE_KEY=0/)
+    assert.doesNotMatch(warned[0]!, /REQUIRE_KEY/, 'the removed switch is not suggested')
     await assert.rejects(sayViaBridge({ url: b.url, timeoutMs: 2000, key: OTHER, warn: (m) => warned.push(m) }, 'x', 'voice'), /HTTP 401 .*refused the \/say key/)
     assert.equal(warned.length, 2)
     for (const m of warned) assert.ok(!m.includes(KEY) && !m.includes(OTHER), 'key values are never in the message')
@@ -82,23 +82,25 @@ test('A14a: no key or a wrong key -> the 401 is reported with the reason (not sw
       console.warn = eski
     }
     assert.equal(lines.length, 1)
-    assert.match(lines[0], /^\[say\] /)
+    assert.match(lines[0]!, /^\[say\] /)
   } finally {
     await b.close()
   }
 })
 
-test('A14a: bridgeSayKey reads what the bridge validates against (newest valid key file, then MCAI_OLAY_ANAHTARI)', () => {
+test('A14a: bridgeSayKey reads what the bridge validates against (newest valid key file, then MCMATE_EVENT_KEY)', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'g26-saykey-'))
   assert.equal(bridgeSayKey(root, {}), null)
-  assert.equal(bridgeSayKey(root, { MCAI_OLAY_ANAHTARI: KEY }), KEY)
-  assert.equal(bridgeSayKey(root, { MCAI_OLAY_ANAHTARI: 'short' }), null, 'malformed value is not a key')
+  assert.equal(bridgeSayKey(root, { MCMATE_EVENT_KEY: KEY }), KEY)
+  assert.equal(bridgeSayKey(root, { MCMATE_EVENT_KEY: 'short' }), null, 'malformed value is not a key')
+  assert.equal(bridgeSayKey(root, { MCAI_OLAY_ANAHTARI: KEY }), KEY, 'G31: the old name still works')
+  assert.equal(bridgeSayKey(root, { MCAI_OLAY_ANAHTARI: KEY, MCMATE_EVENT_KEY: 'short' }), null, 'G31: the new name wins, even when malformed')
   const eski = path.join(root, 'packages', '.runtime', 'olay-anahtari')
   const yeni = path.join(root, '.runtime', 'olay-anahtari')
   fs.mkdirSync(path.dirname(eski), { recursive: true })
   fs.writeFileSync(eski, OTHER + '\n')
   fs.utimesSync(eski, new Date(Date.now() - 60_000), new Date(Date.now() - 60_000))
-  assert.equal(bridgeSayKey(root, { MCAI_OLAY_ANAHTARI: KEY }), OTHER, 'a key file wins over the environment, as in the bridge')
+  assert.equal(bridgeSayKey(root, { MCMATE_EVENT_KEY: KEY }), OTHER, 'a key file wins over the environment, as in the bridge')
   fs.mkdirSync(path.dirname(yeni), { recursive: true })
   fs.writeFileSync(yeni, KEY + '\n')
   assert.equal(bridgeSayKey(root, {}), KEY, 'the newest valid file wins')
@@ -112,7 +114,7 @@ test('Y10: dmUserId goes into the body; durum ozel / ozel_basarisiz comes back w
   try {
     const r = await sayViaBridge({ url: ok.url, timeoutMs: 2000, key: KEY }, 'limit reached', 'text', { dmUserId: DM_ID })
     assert.deepEqual(r, { durum: 'ozel' })
-    assert.equal(ok.seen[0].body.dmUserId, DM_ID)
+    assert.equal(ok.seen[0]!.body.dmUserId, DM_ID)
     const f = await sayViaBridge({ url: fail.url, timeoutMs: 2000, key: KEY }, 'limit reached', 'text', { dmUserId: DM_ID })
     assert.equal(f.durum, 'ozel_basarisiz', 'the caller decides what to do; the bridge did not fall back to the channel')
     assert.match(f.uyari!, /private message was not delivered \(Discord 50007\)/)
@@ -121,7 +123,7 @@ test('Y10: dmUserId goes into the body; durum ozel / ozel_basarisiz comes back w
     assert.equal(ok.seen.length, 1, 'nothing was sent for the malformed id')
     // without dmUserId the body is unchanged
     await sayViaBridge({ url: ok.url, timeoutMs: 2000, key: KEY }, 'normal', 'voice')
-    assert.equal('dmUserId' in ok.seen[1].body, false)
+    assert.equal('dmUserId' in ok.seen[1]!.body, false)
   } finally {
     await ok.close()
     await fail.close()

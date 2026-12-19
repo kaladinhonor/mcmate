@@ -1,5 +1,5 @@
 // C40-c: `mcmate start --reset-connection` works in the open-source layout too: it deletes the persisted connection
-// stop (MCAI_STATE_FILE or <AGENT_DB>.baglanti.json of the selected profile) before the start, instead of being ignored.
+// stop (MCMATE_STATE_FILE or <AGENT_DB>.baglanti.json of the selected profile) before the start, instead of being ignored.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'

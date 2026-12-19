@@ -1,4 +1,4 @@
-// Task 26: POST /say contract — A14a/C23 (key header required by default), Y10 (dmUserId -> private Discord message,
+// Task 26: POST /say contract — A14a/C23 (key header required; Görev 31 removed MCMATE_SAY_REQUIRE_KEY), Y10 (dmUserId -> private Discord message,
 // never the channel), Y15 (the bridge process stays up without a local STT model). Loopback only; the key is a
 // synthetic value passed through the environment of a temporary install root.
 import test from 'node:test';
@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { apiSunucusu, sayAnahtariZorunlu, SAY_KEY_HEADER, BRIDGE_CAPS } from '../src/http-api.js';
+import { apiSunucusu, SAY_KEY_HEADER, BRIDGE_CAPS } from '../src/http-api.js';
 
 const KEY = 'synthetic-say-key-'.padEnd(40, 'k');
 /** Synthetic Discord user id (18 digits), built at run time so that no id-shaped literal is in the source. */
@@ -22,10 +22,7 @@ async function sunucu(o) {
   return { s, url: `http://127.0.0.1:${s.address().port}` };
 }
 
-test('A14a: /say requires the key header by default; MCMATE_SAY_REQUIRE_KEY=0 is the only way back', async (t) => {
-  assert.equal(sayAnahtariZorunlu({}), true, 'default: required');
-  assert.equal(sayAnahtariZorunlu({ MCMATE_SAY_REQUIRE_KEY: '1' }), true);
-  assert.equal(sayAnahtariZorunlu({ MCMATE_SAY_REQUIRE_KEY: '0' }), false);
+test('A14a: /say requires the key header; the removed MCMATE_SAY_REQUIRE_KEY=0 is no way back', async (t) => {
   const eklenen = [];
   const kuyruk = { ekle: (x) => { eklenen.push(x); return 1; } };
   const onceki = process.env.MCMATE_SAY_REQUIRE_KEY; delete process.env.MCMATE_SAY_REQUIRE_KEY;
@@ -43,8 +40,10 @@ test('A14a: /say requires the key header by default; MCMATE_SAY_REQUIRE_KEY=0 is
   t.after(() => b.s.close());
   assert.equal((await post(b.url, { text: 'x' })).status, 401);
   assert.equal((await post(b.url, { text: 'x' }, { [SAY_KEY_HEADER]: KEY })).status, 401);
+  // Görev 31: the switch was removed; defined in the environment, the endpoint is still protected
   process.env.MCMATE_SAY_REQUIRE_KEY = '0';
-  assert.equal((await post(a.url, { text: 'x' })).status, 200, 'rollback switch read per request');
+  assert.equal((await post(a.url, { text: 'x' })).status, 401, 'the removed switch is not read');
+  assert.equal(eklenen.length, 1);
 });
 
 test('Y10: dmUserId sends ONLY a private message; failure is reported (HTTP 200, ozel_basarisiz) and nothing reaches the channel or voice', async (t) => {
@@ -98,7 +97,7 @@ function kopruAc(port, env, ek = []) {
   const temiz = { ...process.env };
   for (const ad of ['MCMATE_SAY_REQUIRE_KEY', 'MCMATE_STT_REQUIRED', 'MCMATE_STT_EAGER', 'MCMATE_VOICE_EAGER', 'MCAI_KOK', 'MCMATE_CONFIG', 'DISCORD_TOKEN']) delete temiz[ad];
   return spawn(process.execPath, [bridgeJs, '--discordsuz', '--stt', 'missing-model-xyz', '--api-port', String(port), '--supervisor-url', 'http://127.0.0.1:1', '--tts-url', 'http://127.0.0.1:1', ...ek],
-    { env: { ...temiz, MCMATE_ROOT: kok, MCAI_OLAY_ANAHTARI: KEY, ...env }, stdio: 'ignore' });
+    { env: { ...temiz, MCMATE_ROOT: kok, MCMATE_EVENT_KEY: KEY, ...env }, stdio: 'ignore' });
 }
 async function saglikBekle(port, p) {
   for (let i = 0; i < 100; i++) {
@@ -109,7 +108,7 @@ async function saglikBekle(port, p) {
   return null;
 }
 
-test('bridge process: /say needs the key by default, MCMATE_SAY_REQUIRE_KEY=0 restores the old behaviour, dmUserId with Discord off -> ozel_basarisiz', async () => {
+test('bridge process: /say needs the key, the removed MCMATE_SAY_REQUIRE_KEY=0 changes nothing, dmUserId with Discord off -> ozel_basarisiz', async () => {
   const port = await bosPort();
   const p = kopruAc(port, {});
   try {
@@ -130,7 +129,8 @@ test('bridge process: /say needs the key by default, MCMATE_SAY_REQUIRE_KEY=0 re
   const e = kopruAc(port2, { MCMATE_SAY_REQUIRE_KEY: '0' });
   try {
     assert.ok(await saglikBekle(port2, e));
-    assert.equal((await post(`http://127.0.0.1:${port2}`, { text: 'hello' })).status, 200);
+    assert.equal((await post(`http://127.0.0.1:${port2}`, { text: 'hello' })).status, 401, 'defined, the removed switch does not open the endpoint');
+    assert.equal((await post(`http://127.0.0.1:${port2}`, { text: 'hello' }, { [SAY_KEY_HEADER]: KEY })).status, 200);
   } finally { e.kill(); }
 });
 

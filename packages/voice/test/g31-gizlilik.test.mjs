@@ -1,7 +1,7 @@
 // Görev 31 (C5, C6): privacy.coordinates.discord in the voice bridge, and the keyed MCP /status request.
 // C5: with the setting false no text the bridge sends to Discord (text channel, DM, command answer, speech) carries
 // coordinates, and the model-free "where are you" answer declines instead of reading the position out.
-// C6: the bridge's /status request carries the event key (x-mcai-olay), so the MCP gives it the full body.
+// C6: the bridge's /status request carries the event key (x-mcmate-event-key), so the MCP gives it the full body.
 // No network (127.0.0.1 only), no Discord, no model.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -47,12 +47,14 @@ test('C6 quick reply: the /status request carries the event key header; without 
   const fetchFn = async (url, o = {}) => { istekler.push({ url, headers: { ...(o.headers ?? {}) } }); return { ok: true, json: async () => DURUM }; };
   assert.ok(await durumAl('http://127.0.0.1:47814', { fetchFn, anahtar: KEY }));
   assert.equal(istekler[0].url, 'http://127.0.0.1:47814/status');
-  assert.equal(istekler[0].headers['x-mcai-olay'], KEY);
+  assert.equal(istekler[0].headers['x-mcmate-event-key'], KEY);
+  assert.equal(istekler[0].headers['x-mcai-olay'], KEY, 'G31: the old header too, for an older MCP (one release)');
   await durumAl('http://127.0.0.1:47814/', { fetchFn });
+  assert.equal(istekler[1].headers['x-mcmate-event-key'], undefined, 'no key: no header');
   assert.equal(istekler[1].headers['x-mcai-olay'], undefined, 'no key: no header');
   // the full flow passes the key and the privacy choice through
   const c = await hizliCevapDene('bot neredesin', { kelimeler: ['bot'], durumUrl: 'http://127.0.0.1:47814', fetchFn, arkadas: true, anahtar: KEY, coordsDiscord: false, dil: 'en' });
-  assert.equal(istekler[2].headers['x-mcai-olay'], KEY);
+  assert.equal(istekler[2].headers['x-mcmate-event-key'], KEY);
   assert.doesNotMatch(c.yazi, RAKAM);
 });
 
@@ -101,7 +103,7 @@ test('C5 /say: with the setting false the fake Discord gets no coordinates (text
   const api = apiSunucusu({ kuyruk, saglik: () => ({}), anahtar: () => KEY, anahtarZorunlu: () => true });
   await new Promise((r) => api.listen(0, '127.0.0.1', r));
   t.after(() => api.close());
-  const r = await fetch(`http://127.0.0.1:${api.address().port}/say`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-mcai-olay': KEY }, body: JSON.stringify({ text: 'base 120 64 -40', channel: 'both' }) });
+  const r = await fetch(`http://127.0.0.1:${api.address().port}/say`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-mcmate-event-key': KEY }, body: JSON.stringify({ text: 'base 120 64 -40', channel: 'both' }) });
   assert.equal(r.status, 200);
   await kuyruk.bosalinca();
   assert.equal(yazilan.length, 1);
@@ -138,4 +140,38 @@ test('C5 wiring: every Discord output in bridge.js passes the filter; the quick 
   assert.match(hizli, /anahtar: olayAnahtari\(\)/);
   assert.match(hizli, /coordsDiscord: discordCoordinatesAllowed\(settingsOf\(ayarlar\)\)/);
   assert.match(hizli, /dil: voiceLanguage\(settingsOf\(ayarlar\)\)/);
+});
+
+// V-FIX-YETKI 7: the queue cut a long text (1899 characters for the text channel, voice.maxSayKarakter for speech)
+// before the bridge masked it, so a cut through "120 64 -40" left "120 64", which the mask no longer reads as a
+// position. A cut now drops a coordinate tail it would split.
+test('V-FIX-YETKI 7 speak: a cut never leaves a piece of a coordinate for the mask to miss (text channel and speech)', async () => {
+  const { discordTextFilter } = await coords();
+  const discordMetni = discordTextFilter({ privacy: { coordinates: { discord: false } } });
+  const yazilan = [];
+  const okunan = [];
+  const kuyruk = new SoylemeKuyrugu({
+    ttsAl: async (text) => { okunan.push(discordMetni(text)); return wavYaz(new Float32Array(480), 48000); },
+    sesCal: async () => {},
+    yaziGonder: async (text) => { yazilan.push(discordMetni(text)); },
+  });
+  kuyruk.ekle({ text: `${'a'.repeat(1890)} 120 64 -40`, channel: 'text' });
+  kuyruk.ekle({ text: `${'b'.repeat(290)} 120 64 -40 tamam`, channel: 'voice' });
+  kuyruk.ekle({ text: `${'c'.repeat(1890)} x: 120 z: -40 sonra`, channel: 'text' });
+  await kuyruk.bosalinca();
+  assert.equal(yazilan.length, 2);
+  assert.equal(okunan.length, 1);
+  for (const x of [...yazilan, ...okunan]) {
+    assert.doesNotMatch(x, RAKAM, x.slice(-40));
+    assert.ok(x.endsWith('…'), x.slice(-20));
+  }
+  assert.ok(yazilan[0].length <= 1900);
+  // A cut that splits no coordinate keeps the old text; a short text is not touched.
+  const sade = [];
+  const k2 = new SoylemeKuyrugu({ ttsAl: async () => null, sesCal: async () => {}, yaziGonder: async (t) => { sade.push(t); } });
+  k2.ekle({ text: 'd'.repeat(2000), channel: 'text' });
+  k2.ekle({ text: 'üs 120 64 -40', channel: 'text' });
+  await k2.bosalinca();
+  assert.equal(sade[0], `${'d'.repeat(1899)}…`);
+  assert.equal(sade[1], 'üs 120 64 -40');
 });

@@ -97,6 +97,7 @@ export const MAX_PERMISSION_MS = 24 * 60 * 60_000
  * a larger, non-integer or < 1 value keeps the ceiling, broken JSON keeps all ceilings.
  * maxLongMinutes applies to grants by `owners` (Minecraft names, compared case-insensitively),
  * everyone else gets maxMinutes. defaultMinutes never exceeds maxMinutes.
+ * Görev 31: a `granters` field (who may grant in plugin mode) is read by grantersFromEnv, not here.
  */
 export const GRANT_LIMITS_ENV = 'MCMATE_GRANT_LIMITS'
 export interface GrantLimits {
@@ -130,6 +131,22 @@ export function grantLimitsFromEnv(env: NodeJS.ProcessEnv = process.env): GrantL
   return { defaultMinutes, maxMinutes, maxLongMinutes, maxRadius: narrow(raw.maxRadius, MAX_PERMISSION_RADIUS), owners }
 }
 
+/**
+ * Görev 31 (C1): `granters` of MCMATE_GRANT_LIMITS: the Minecraft names (lower case) that may give grant_permission
+ * in plugin mode, the supervisor's grantAccess holders. `mcmate mcp` always writes it; undefined when the field is
+ * missing or the JSON is broken (plugin mode then refuses every grant: closed, unlike the limits above).
+ */
+export function grantersFromEnv(env: NodeJS.ProcessEnv = process.env): string[] | undefined {
+  const text = env[GRANT_LIMITS_ENV]?.trim()
+  if (!text) return undefined
+  let parsed: unknown
+  try { parsed = JSON.parse(text) } catch { return undefined }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return undefined
+  const list = (parsed as Record<string, unknown>).granters
+  if (!Array.isArray(list)) return undefined
+  return [...new Set(list.filter((n): n is string => typeof n === 'string' && /^[A-Za-z0-9_]{1,16}$/.test(n.trim())).map((n) => n.trim().toLowerCase()))]
+}
+
 /** Longest grant (minutes) `grantedBy` may give under these limits. */
 export function grantMaxMinutesFor(limits: GrantLimits, grantedBy: string): number {
   return limits.owners.includes(String(grantedBy ?? '').trim().toLowerCase()) ? limits.maxLongMinutes : limits.maxMinutes
@@ -143,7 +160,7 @@ export function applyGrantLimits(limits: GrantLimits, input: { grantedBy: string
     return { ok: false, message: `expiresInMinutes must be 1-${maxMinutes} for ${input.grantedBy} (no open-ended grants).` }
   }
   if (input.radius !== undefined && !(input.radius >= 1 && input.radius <= limits.maxRadius)) {
-    return { ok: false, message: `An area grant covers at most radius ${limits.maxRadius}; give several smaller grants for a bigger area.` }
+    return { ok: false, message: `An area grant covers at most radius ${limits.maxRadius}; use radius ${limits.maxRadius} or less. Another spot needs a new request from the person.` }
   }
   return { ok: true, radius: input.radius ?? Math.min(8, limits.maxRadius), minutes: input.expiresInMinutes ?? Math.min(limits.defaultMinutes, maxMinutes) }
 }

@@ -24,7 +24,7 @@ test('state file: default path, atomic write/read, corrupt file ignored, permane
   // resolve() keeps this platform-neutral: on Linux 'C:/x' is a relative path (CI failed with join()).
   const x = resolve(tmpdir(), 'x'), y = resolve(tmpdir(), 'y')
   assert.equal(resolveStateFile({ AGENT_DB: join(x, 'agent.sqlite') }), join(x, 'agent.sqlite.baglanti.json'))
-  assert.equal(resolveStateFile({ MCAI_STATE_FILE: join(y, 's.json'), AGENT_DB: join(x, 'a.sqlite') }), join(y, 's.json'))
+  assert.equal(resolveStateFile({ MCMATE_STATE_FILE: join(y, 's.json'), AGENT_DB: join(x, 'a.sqlite') }), join(y, 's.json'))
   assert.equal(resolveStateFile({ AGENT_DB: 'rel/agent.sqlite' }), resolve('rel/agent.sqlite.baglanti.json'))
   const dir = tmp('mcai-state-')
   const file = join(dir, 'sub', 'b.json')
@@ -72,7 +72,7 @@ test('boot decision: permanent stop blocks, budget/gap delay, local profile only
 
 // ----------------------------------------------------- real server lock ---
 
-test('real-server lock: loopback exempt, others need MCAI_GERCEK_IZIN pointing to an existing file', () => {
+test('real-server lock: loopback exempt, others need MCMATE_REAL_SERVER_PERMIT pointing to an existing file', () => {
   for (const host of ['127.0.0.1', 'localhost', '::1', '127.0.1.5', undefined]) assert.equal(isLoopbackHost(host), true, String(host))
   for (const host of ['play.example.net', '0.0.0.0', '192.168.1.5', '127.example.com']) assert.equal(isLoopbackHost(host), false, host)
   assert.equal(realServerLockDenial({ MINECRAFT_HOST: '127.0.0.1' }), undefined)
@@ -80,9 +80,9 @@ test('real-server lock: loopback exempt, others need MCAI_GERCEK_IZIN pointing t
   const exists = (file: string) => file.endsWith('GERCEK-IZIN.txt')
   // A made-up install root under the temp folder: the lock only asks whether the named file exists.
   const permissionFile = join(tmpdir(), 'install-root', 'bot', 'GERCEK-IZIN.txt')
-  assert.equal(realServerLockDenial({ MINECRAFT_HOST: 'play.example.net', MCAI_GERCEK_IZIN: permissionFile }, exists), undefined)
-  assert.equal(realServerLockDenial({ MINECRAFT_HOST: 'play.example.net', MCAI_GERCEK_IZIN: '1' }, exists, permissionFile), undefined)
-  assert.equal(realServerLockDenial({ MINECRAFT_HOST: 'play.example.net', MCAI_GERCEK_IZIN: '1' }, () => false)?.code, 'REAL_SERVER_LOCKED', 'file must exist')
+  assert.equal(realServerLockDenial({ MINECRAFT_HOST: 'play.example.net', MCMATE_REAL_SERVER_PERMIT:permissionFile }, exists), undefined)
+  assert.equal(realServerLockDenial({ MINECRAFT_HOST: 'play.example.net', MCMATE_REAL_SERVER_PERMIT:'1' }, exists, permissionFile), undefined)
+  assert.equal(realServerLockDenial({ MINECRAFT_HOST: 'play.example.net', MCMATE_REAL_SERVER_PERMIT:'1' }, () => false)?.code, 'REAL_SERVER_LOCKED', 'file must exist')
   assert.equal(forbiddenUsernameDenial('oWnErMc', ['ownermc'])?.code, 'FORBIDDEN_ACCOUNT')
   assert.equal(forbiddenUsernameDenial('McaiBot', ['ownermc']), undefined)
 })

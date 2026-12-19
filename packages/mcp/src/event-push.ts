@@ -3,7 +3,8 @@
 // failures are dropped silently. Each kind + person is rate limited (30 s).
 // Görev 7 §10-6: chat kinds (whisper, mentioned_in_chat) are keyed by person + exact text, so only a repeat
 // of the SAME message is dropped; a friend's different second message within 30 s still reaches the
-// supervisor, which owns the real suppression table (bot/notifications.json). Old: MCAI_SOHBET_BASTIRMA_ESKI=1.
+// supervisor, which owns the real suppression table (bot/notifications.json). Old: MCMATE_CHAT_SUPPRESS_LEGACY=1
+// (older name MCAI_SOHBET_BASTIRMA_ESKI).
 
 export type PushKind =
   | 'death'
@@ -20,7 +21,7 @@ export type PushKind =
   | 'permission_granted'
   | 'job_done'
   | 'job_failed'
-  /** Gorev 7: Grim setback storm guard fired (context/log only; off unless MCAI_SETBACK_OLAY=1). */
+  /** Gorev 7: Grim setback storm guard fired (context/log only; off unless MCMATE_SETBACK_EVENT=1). */
   | 'setback_storm'
 
 export interface PushEvent {
@@ -44,8 +45,9 @@ export interface EventPusherOptions {
   fetch?: FetchLike
   now?: () => number
   /**
-   * Görev 7 Ö10: süpervizör /event anahtarı (`x-mcai-olay` başlığı). Verilmezse MCAI_OLAY_ANAHTARI
-   * (süpervizör MCP'ye ortamla verir). Anahtar loglanmaz.
+   * Görev 7 Ö10: süpervizör /event anahtarı (`x-mcmate-event-key` başlığı; Görev 31: bir sürüm eski adı `x-mcai-olay`
+   * da gönderilir). Verilmezse MCMATE_EVENT_KEY, o da yoksa eski adı MCAI_OLAY_ANAHTARI (süpervizör MCP'ye ortamla
+   * verir). Anahtar loglanmaz.
    */
   key?: string
 }
@@ -71,7 +73,7 @@ export class EventPusher {
     this.maxInFlight = options.maxInFlight ?? 8
     this.fetchImpl = options.fetch ?? (typeof fetch === 'function' ? (fetch as unknown as FetchLike) : undefined)
     this.now = options.now ?? Date.now
-    const key = (options.key ?? process.env.MCAI_OLAY_ANAHTARI ?? '').trim()
+    const key = (options.key ?? process.env.MCMATE_EVENT_KEY ?? process.env.MCAI_OLAY_ANAHTARI ?? '').trim()
     this.key = /^[A-Za-z0-9_-]{24,128}$/.test(key) ? key : undefined
   }
 
@@ -86,7 +88,7 @@ export class EventPusher {
   push(event: Omit<PushEvent, 'source'>, options: { rateKey?: string } = {}): boolean {
     if (!this.enabled) return false
     // rateKey: events that are distinct by nature (one per background job) are not merged by person.
-    const chat = (event.kind === 'whisper' || event.kind === 'mentioned_in_chat') && process.env.MCAI_SOHBET_BASTIRMA_ESKI !== '1'
+    const chat = (event.kind === 'whisper' || event.kind === 'mentioned_in_chat') && (process.env.MCMATE_CHAT_SUPPRESS_LEGACY ?? process.env.MCAI_SOHBET_BASTIRMA_ESKI) !== '1'
     const textKey = chat ? `|${String(event.text ?? '').toLowerCase().replace(/\s+/g, ' ').trim().slice(0, 200)}` : ''
     const key = `${event.kind}|${options.rateKey ?? String(event.user ?? '').toLowerCase()}${textKey}`
     const at = this.now()
@@ -106,7 +108,7 @@ export class EventPusher {
       timer = setTimeout(() => controller?.abort(), this.timeoutMs)
       ;(timer as any).unref?.()
       Promise.resolve()
-        .then(() => this.fetchImpl!(this.url!, { method: 'POST', headers: { 'content-type': 'application/json', ...(this.key ? { 'x-mcai-olay': this.key } : {}) }, body, signal: controller!.signal }))
+        .then(() => this.fetchImpl!(this.url!, { method: 'POST', headers: { 'content-type': 'application/json', ...(this.key ? { 'x-mcmate-event-key': this.key, 'x-mcai-olay': this.key } : {}) }, body, signal: controller!.signal }))
         .then((response) => { if (response.ok) this.stats.sent++; else this.stats.failed++ }, () => { this.stats.failed++ })
         .finally(() => { this.inFlight--; if (timer) clearTimeout(timer) })
     } catch {

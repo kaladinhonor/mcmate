@@ -1,13 +1,16 @@
+// @ts-check
 // Modelsiz "dur" tanıma (Görev 7 Ö3). Başvuru kopyası: aynı kural dört yerde ikiz olarak durur ve hepsi
 // ses/test/stop-corpus.json ile sınanır (tools/test/g31-dur-stop-rule.test.mjs: sözcük listeleri aynı metin, korpus
-// kararı aynı): supervisor/src/status.ts durIstegiMi, minecraft-agent-mcp/src/plugin-mode.ts isStopRequest,
+// kararı aynı): supervisor/src/status.ts durIstegiMi, minecraft-agent-mcp/src/plugin-mode-events.ts isStopRequest,
 // plugin/shared/waker-core.js isStop. Birini değiştiren dördünü değiştirir.
 // Yalnız açık ve kısa durdurma sözü: uyandırma kelimesi (ekli biçimleri) ve dolgu (tamam, lütfen, hemen...) önde ya da
 // arkada olabilir; geri kalan her kelime bir durdurma sözü olmalı. "dur bakalım ne var", "durum ne", "orada dur",
 // "ağacı kes" DUR DEĞİL.
 // Görev 20 A41(2): durdur, vazgeç, cancel, abort, "please stop", "stop it" de dur. Görev 31: eklenti kipinin
 // İngilizce sözleri (halt, freeze, "stop playing") ortak kurala girdi; eski sözlük bayrağı (MCMATE_STOP_WORDS_LEGACY)
-// kaldırıldı, tanımlı olsa da yok sayılır.
+// kaldırıldı, tanımlı olsa da yok sayılır. 0.1.0 eklenti kipinin kısa İngilizce biçimleri de dur: dolgu now, ok, okay,
+// right, just, that, pls, no ("stop now", "ok stop", "stop that"); ardışık aynı dur sözü teke iner ("STOP STOP STOP STOP").
+// Nesne alan cümle dur değil ("stop following me", "stop doing that"): o bir oyun isteğidir, modele gider.
 
 function durKatla(metin) {
   return String(metin ?? '')
@@ -37,7 +40,7 @@ function adEslesir(tok, i, kaliplar) {
 }
 const DUR_DOLGU = ['hey', 'ey', 'ya', 'yahu', 'abi', 'kanka', 'lan', 'be', 'tamam', 'lutfen', 'hemen', 'artik', 'simdi', 'hadi', 'oglum', 'dostum'];
 /** Yalnız dur sözünün yanında atlanan İngilizce dolgu ("please stop", "stop it", "stop playing"); tek başına dur değil. */
-const DUR_DOLGU_EK = ['please', 'it', 'playing'];
+const DUR_DOLGU_EK = ['please', 'it', 'playing', 'now', 'ok', 'okay', 'right', 'just', 'that', 'pls', 'no'];
 const DUR_SOZ = /^(?:dur+|dursana|durun|durunuz|durdur|durdurun|stop|halt|freeze|iptal|birak|yeter|kes|vazgec|cancel|abort)$/;
 const DOLGU = new Set([...DUR_DOLGU, ...DUR_DOLGU_EK]);
 
@@ -46,7 +49,8 @@ const DOLGU = new Set([...DUR_DOLGU, ...DUR_DOLGU_EK]);
  * @param {string[]} [adlar] uyandırma adları (botun adı, ayarlardaki uyandırma kelimeleri ve varyantları; ekli biçimler de sayılır)
  */
 export function durIstegiMi(metin, adlar = []) {
-  const tok = durKatla(metin);
+  // Ardışık aynı dur sözü teke iner ("STOP STOP STOP STOP", "dur dur dur dur"), uzunluk sınırından önce.
+  const tok = durKatla(metin).filter((t, i, a) => !(i > 0 && t === a[i - 1] && DUR_SOZ.test(t)));
   if (!tok.length || tok.length > 7) return false;
   const kaliplar = durAdKaliplari(adlar);
   const kalan = [];

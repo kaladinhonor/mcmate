@@ -245,12 +245,12 @@ test('G26 layout texts: the reset hint names the mcmate command; the patch list 
   assert.ok(Array.isArray(list.yamalar ?? list.patches), 'the entries are untouched')
 })
 
-test('G26 MCP log folder: loglar/mcp next to the package in either layout; MCAI_LOG_DIR moves it or turns it off', () => {
+test('G26 MCP log folder: loglar/mcp next to the package in either layout; MCMATE_LOG_DIR moves it or turns it off', () => {
   // <root>/loglar/mcp in the private checkout, <root>/packages/loglar/mcp in the open-source tree (package = packages/mcp).
   assert.equal(DEFAULT_LOG_DIR, path.resolve(repoRoot, '..', 'loglar', 'mcp'))
   assert.equal(resolveLogDir({}), DEFAULT_LOG_DIR)
   assert.equal(resolveLogDir({ MCMATE_ROOT: path.join(os.tmpdir(), 'elsewhere') }), DEFAULT_LOG_DIR, 'MCMATE_ROOT does not move the MCP log')
   const target = path.join(os.tmpdir(), 'g26-mcp-logs')
-  assert.equal(resolveLogDir({ MCAI_LOG_DIR: target }), path.resolve(target))
-  for (const off of ['0', 'off', 'OFF', 'false', 'no']) assert.equal(resolveLogDir({ MCAI_LOG_DIR: off }), undefined, off)
+  assert.equal(resolveLogDir({ MCMATE_LOG_DIR: target }), path.resolve(target))
+  for (const off of ['0', 'off', 'OFF', 'false', 'no']) assert.equal(resolveLogDir({ MCMATE_LOG_DIR: off }), undefined, off)
 })

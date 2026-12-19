@@ -188,9 +188,13 @@ export interface ChatPerson {
 /**
  * Chat identity (the A06-1 rule for every channel): exact `people[].identities.<channel>` match on the id part of
  * userRef; display names are never used. `discord:<id>` also matches the legacy `discordId`. `web:panel` falls back
- * to the person with role "owner" when nobody claims a web identity (the panel key is held by the local user).
- * Guests (role "guest") are never verified.
+ * to the person with role "owner" when nobody claims a web identity (the panel key is held by the local user);
+ * MCMATE_WEB_PANEL_OWNER_FALLBACK=0 turns that fallback off, as in the voice bridge (Görev 31, 7e). Only the roles
+ * owner / trusted / friend (or no role = friend) are people: "guest", a typo or an unknown role is never verified
+ * (Görev 31, 2c; same rule as the bridge isMember).
  */
+const CHAT_MEMBER_ROLES: ReadonlySet<string> = new Set(['owner', 'trusted', 'friend'])
+
 export function chatPersonFor(people: readonly ChatPerson[], userRef: string | undefined): ChatPerson | undefined {
   if (!userRef) return undefined
   const i = userRef.indexOf(':')
@@ -204,8 +208,8 @@ export function chatPersonFor(people: readonly ChatPerson[], userRef: string | u
     return typeof v === 'string' && v === id
   })
   if (!p && channel === 'discord') p = list.find((x) => !!x.discordId && x.discordId === id)
-  if (!p && userRef === 'web:panel' && !list.some((x) => x.identities?.web)) p = list.find((x) => x.role === 'owner')
-  return p && p.role !== 'guest' ? p : undefined
+  if (!p && userRef === 'web:panel' && process.env.MCMATE_WEB_PANEL_OWNER_FALLBACK !== '0' && !list.some((x) => x.identities?.web)) p = list.find((x) => x.role === 'owner')
+  return p && (p.role === undefined || p.role === null || CHAT_MEMBER_ROLES.has(p.role)) ? p : undefined
 }
 
 /** Supervisor-side identity for source "chat": verified friend (user = MC name) or guest (user dropped). */

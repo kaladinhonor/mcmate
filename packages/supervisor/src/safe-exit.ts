@@ -2,8 +2,17 @@
 // stop() modeli kestikten sonra, MCP sürecini kapatmadan ÖNCE MCP durum ucuna POST /safe-quit gönderir.
 // MCP tarafı (M1): işi iptal eder, son ~30 sn'de PvP/savaş hasarı varsa bitene kadar en çok maxBekleSn bekler,
 // pencereleri kapatır, sonra çıkar; cevap {ok, bekledMs, neden}. Hata/404/zaman aşımında süpervizör normal
-// kapanışa devam eder (kapanış hiçbir durumda takılmaz). MCAI_GUVENLI_CIKIS=0 → atla (eski davranış).
+// kapanışa devam eder (kapanış hiçbir durumda takılmaz). MCMATE_SAFE_QUIT=0 (eski adı MCAI_GUVENLI_CIKIS) → atla
+// (eski davranış).
 // Saf modül: fetch ve saat enjekte edilebilir (birim testli, e1.test.ts).
+
+/** Cancel key header of the MCP status port's POST /cancel and POST /safe-quit. */
+export const IPTAL_BASLIK = 'x-mcmate-cancel-key'
+/** Görev 31: the header's name before the rename. Sent too for one release, so an MCP server one release older accepts it. */
+export const ESKI_IPTAL_BASLIK = 'x-mcai-iptal'
+export function iptalBasliklari(anahtar: string): Record<string, string> {
+  return { [IPTAL_BASLIK]: anahtar, [ESKI_IPTAL_BASLIK]: anahtar }
+}
 
 export const GUVENLI_CIKIS_VARSAYILAN_SN = 60
 /** `mcai durdur` 150 sn bütçesine sığsın: maxBekle en çok 120, zaman aşımı maxBekle + 5 sn. */
@@ -19,7 +28,7 @@ export interface GuvenliCikisGirdi {
   mcpProfilli: boolean
   /** Durum ucu portu (STATUS_PORT); 0: yok. */
   port: number
-  /** x-mcai-iptal anahtarı (süreç başına rastgele; MCP'ye ortamla verilir). */
+  /** x-mcmate-cancel-key anahtarı (süreç başına rastgele; MCP'ye ortamla verilir). */
   anahtar: string
   /** Son bilinen bağlantı: true/false durum ucundan; null/undefined bilinmiyor (yine denenir, hata ucuzdur). */
   bagli?: boolean | null
@@ -29,7 +38,7 @@ export interface GuvenliCikisGirdi {
 }
 
 export function guvenliCikisAcik(env: NodeJS.ProcessEnv = process.env): boolean {
-  return env.MCAI_GUVENLI_CIKIS !== '0'
+  return (env.MCMATE_SAFE_QUIT ?? env.MCAI_GUVENLI_CIKIS) !== '0'
 }
 
 /** MCMATE_SAFE_EXIT_MAX_SEC (vars. 60, 0..120). */
@@ -61,7 +70,7 @@ export async function guvenliCikis(g: GuvenliCikisGirdi): Promise<GuvenliCikisSo
   try {
     const res = await f(`http://127.0.0.1:${g.port}/safe-quit`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-mcai-iptal': g.anahtar },
+      headers: { 'content-type': 'application/json', ...iptalBasliklari(g.anahtar) },
       body: JSON.stringify({ maxBekleSn }),
       signal: AbortSignal.timeout((maxBekleSn + 5) * 1000),
     })

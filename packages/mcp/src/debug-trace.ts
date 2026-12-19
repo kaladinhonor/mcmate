@@ -3,10 +3,10 @@
 // - stream mode (default): lines are buffered and appended asynchronously every second (or at 256 KB);
 //   the file is capped at MCAI_LOOK_DEBUG_MAX_MB (default 64) by rotating it to "<file>.1", so disk use
 //   stays under 2x the cap. Remaining lines are written synchronously on process exit.
-// - ring mode (MCAI_LOOK_DEBUG_HALKA=<lines>): only the last N lines are kept in memory and written out
+// - ring mode (MCMATE_LOOK_DEBUG_RING=<lines>, older name MCAI_LOOK_DEBUG_HALKA): only the last N lines are kept in memory and written out
 //   when something worth a look happens (incoming server teleport = Grim setback, connection end/kick).
 //   For long runs.
-// Old behaviour (sync append per line, no cap): MCAI_LOOK_DEBUG_SENKRON=1.
+// Old behaviour (sync append per line, no cap): MCMATE_LOOK_DEBUG_SYNC=1 (older name MCAI_LOOK_DEBUG_SENKRON).
 import { appendFile, appendFileSync, renameSync, statSync } from 'node:fs'
 
 export interface DebugTraceOptions {
@@ -136,12 +136,12 @@ export class DebugTrace {
 
 export function debugTraceOptionsFromEnv(file: string, env: NodeJS.ProcessEnv = process.env): DebugTraceOptions {
   const mb = Number(env.MCAI_LOOK_DEBUG_MAX_MB)
-  const ring = Number(env.MCAI_LOOK_DEBUG_HALKA)
+  const ring = Number(env.MCMATE_LOOK_DEBUG_RING ?? env.MCAI_LOOK_DEBUG_HALKA)
   return {
     file,
     maxBytes: Number.isFinite(mb) && mb > 0 ? Math.round(mb * 1024 * 1024) : undefined,
     ringLines: Number.isFinite(ring) && ring > 0 ? Math.min(1_000_000, Math.floor(ring)) : 0,
-    sync: env.MCAI_LOOK_DEBUG_SENKRON === '1'
+    sync: (env.MCMATE_LOOK_DEBUG_SYNC ?? env.MCAI_LOOK_DEBUG_SENKRON) === '1'
   }
 }
 

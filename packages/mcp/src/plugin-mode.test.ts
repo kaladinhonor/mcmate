@@ -193,17 +193,21 @@ test('A39(1): idle polling (wait_for_events) does not use up the tool-call budge
   } finally { delete process.env.MCMATE_PLUGIN_BUDGET_LEGACY }
 })
 
-test('A18(3): plugin mode grant_permission needs a verified friend request in the last 5 minutes', () => {
+test('A18(3) / Görev 31: plugin mode grant_permission needs a granter\'s own channel request in the last 5 minutes; MCAI_PERMISSION_WINDOW_LEGACY is ignored', () => {
   let now = 1_000_000
-  const g = new PluginGuard({ maxToolCallsPerHour: 0, maxActionsPerHour: 0, sessionMaxMin: 0 }, () => now)
-  assert.equal(pluginGrantDenial(g, 'Alice', false)?.code, 'PERMISSION_DENIED')
-  g.noteFriendRequest('alice')
-  assert.equal(pluginGrantDenial(g, 'Alice', false), undefined)
+  const g = new PluginGuard({ maxToolCallsPerHour: 0, maxActionsPerHour: 0, sessionMaxMin: 0, granters: ['alice'] }, () => now)
+  const spot = { grantedBy: 'Alice', x: 1, y: 64, z: 1 }
+  assert.equal(pluginGrantDenial(g, spot)?.code, 'PERMISSION_DENIED')
+  g.noteGrantRequest('alice')
+  assert.equal(pluginGrantDenial(g, spot), undefined)
   now += 5 * 60_000 + 1
-  assert.equal(pluginGrantDenial(g, 'Alice', false)?.code, 'PERMISSION_DENIED')
-  // A verified in-game chat request (event log) is enough too; no guard (supervisor mode) is unchanged.
-  assert.equal(pluginGrantDenial(g, 'Alice', true), undefined)
-  assert.equal(pluginGrantDenial(undefined, 'Alice', false), undefined)
+  assert.equal(pluginGrantDenial(g, spot)?.code, 'PERMISSION_DENIED')
+  // Görev 31: any verified friend message (in game too) opens only the GUI window, not a grant request (the old
+  // `gameVerified` path is gone); no guard (supervisor mode) is unchanged.
+  g.noteFriendRequest('alice')
+  assert.equal(pluginGrantDenial(g, spot)?.code, 'PERMISSION_DENIED')
+  assert.equal(pluginGrantDenial(undefined, spot), undefined)
+  // Removed switch: set or not, a name outside the granters list gets no grant.
   process.env.MCAI_PERMISSION_WINDOW_LEGACY = '1'
-  try { assert.equal(pluginGrantDenial(g, 'Bob', false), undefined) } finally { delete process.env.MCAI_PERMISSION_WINDOW_LEGACY }
+  try { assert.equal(pluginGrantDenial(g, { ...spot, grantedBy: 'Bob' })?.code, 'PERMISSION_DENIED') } finally { delete process.env.MCAI_PERMISSION_WINDOW_LEGACY }
 })

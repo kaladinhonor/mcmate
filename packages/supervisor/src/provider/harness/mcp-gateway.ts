@@ -1,7 +1,7 @@
 // Loopback MCP gateway for harness-driven players (Task 15, EK 1).
 //
 // A harness (OpenCode serve, Codex app-server) runs in its own process and cannot reach the supervisor's in-process
-// SDK MCP server (bot tools: say, notes_*, danisman_iste, sema_*). It also bypasses the Agent SDK's permission
+// SDK MCP server (bot tools: say, notes_*, ask_advisor, schematic_*). It also bypasses the Agent SDK's permission
 // pipeline (canUseTool + PreToolUse/PostToolUse hooks). This gateway solves both:
 //  - it connects to every upstream MCP server itself (stdio child processes, or in-process McpServer instances via
 //    an in-memory transport),
@@ -54,7 +54,7 @@ export interface GatewayOptions {
  * Release fix 26 (B4b): environment of a stdio MCP upstream. The gateway runs inside the supervisor, whose own
  * environment holds provider keys, channel tokens and voice keys; the MCP server reads none of them. Selection is
  * child-env.ts role `mcp` (system baseline + the names the MCP server reads); `specEnv` (profile values, event and
- * cancel keys, blanks) is applied last, unfiltered. Rollback: MCMATE_MCP_ENV_LEGACY=1 (whole supervisor environment).
+ * cancel keys, blanks) is applied last, unfiltered. The only way out of the selection is MCMATE_CHILD_ENV_LEGACY=1.
  *
  * `secretNames`: the key names the settings point at (apiKeyEnv / tokenEnv / passwordEnv; default: the install's
  * settings). The role passes project-prefixed names, so a key stored under a name like MCMATE_MYROUTER, which does
@@ -65,7 +65,7 @@ export function stdioUpstreamEnv(
   base: NodeJS.ProcessEnv = process.env,
   secretNames: readonly string[] = configuredSecretNames(),
 ): Record<string, string> {
-  return childEnv('mcp', base, { extra: specEnv ?? {}, secretNames, legacy: base.MCMATE_MCP_ENV_LEGACY === '1' ? true : undefined })
+  return childEnv('mcp', base, { extra: specEnv ?? {}, secretNames })
 }
 
 /** tools/list pages read per upstream (a misbehaving server cannot loop forever). */
@@ -204,7 +204,7 @@ export class McpGateway {
     const h = String(req.headers.authorization ?? '')
     const m = /^Bearer (.+)$/.exec(h)
     if (!m) return false
-    const a = Buffer.from(m[1])
+    const a = Buffer.from(m[1]!)
     const b = Buffer.from(this.key)
     return a.length === b.length && crypto.timingSafeEqual(a, b)
   }
@@ -216,7 +216,7 @@ export class McpGateway {
         return
       }
       const m = /^\/mcp\/([A-Za-z0-9_-]+)\/?(?:\?.*)?$/.exec(req.url ?? '')
-      const u = m ? this.ups.get(m[1]) : undefined
+      const u = m ? this.ups.get(m[1]!) : undefined
       if (!u) {
         res.writeHead(404).end()
         return

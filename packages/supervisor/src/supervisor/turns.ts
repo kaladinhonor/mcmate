@@ -3,7 +3,7 @@ import { type HookCallback, type Options, type SDKMessage } from '@anthropic-ai/
 import { parseEvent, type BotEvent } from '../event-queue.js'
 import { kullanimOzeti } from '../gate.js'
 import { aracSonucAlanlari } from '../status.js'
-import { MINECRAFT_SERVER, lockShapesLegacy, minecraftAracFarki } from '../permissions.js'
+import { MINECRAFT_SERVER, minecraftAracFarki } from '../permissions.js'
 import { flattenRunSkillCalls } from '../run-skill-calls.js'
 import { type Channel } from '../bot-tools.js'
 import { IDENTITY_MISMATCH_REASON, LEDGER_FAULT_REASON, POLICY_GATE_NOTICE, POLICY_SLICE_MS, type PolicyBlockKind } from '../runtime-policy.js'
@@ -15,14 +15,10 @@ import { SupervisorBase } from './base.js'
 /**
  * Task 26 B5 (telemetry): which skill a run_skill input runs and whether it starts a background job, read the way
  * the MCP server unwraps the input (nested params wrapper, batch shapes, aliases). `label` is for the turn summary:
- * the first skill, plus "+N" for a batch. MCMATE_LOCKS_LEGACY_SHAPES=1: the old top-level read.
+ * the first skill, plus "+N" for a batch. Görev 31: the old top-level read (MCMATE_LOCKS_LEGACY_SHAPES=1) was removed;
+ * the environment argument is ignored.
  */
-export function runSkillSummary(input: unknown, env: NodeJS.ProcessEnv = process.env): { skillId: string | undefined; label: string | undefined; background: boolean } {
-  if (lockShapesLegacy(env)) {
-    const g = (input ?? {}) as { skillId?: unknown; background?: unknown }
-    const skillId = typeof g.skillId === 'string' ? g.skillId : undefined
-    return { skillId, label: skillId, background: g.background === true }
-  }
+export function runSkillSummary(input: unknown, _env: NodeJS.ProcessEnv = process.env): { skillId: string | undefined; label: string | undefined; background: boolean } {
   let flat: ReturnType<typeof flattenRunSkillCalls>
   try {
     flat = flattenRunSkillCalls(input)

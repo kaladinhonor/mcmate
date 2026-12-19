@@ -2,6 +2,8 @@
 // is a twin of the MCP rule (minecraft-agent-mcp/src/chat-safety.ts normalizeChatForSafety + containsCoordinates).
 // 1. both give the same answer on the same sample set;
 // 2. the bridge mask leaves no text either copy still reads as coordinates.
+// V-FIX-YETKI: a third copy in the supervisor (supervisor/src/discord-mcp.ts koordinatIceriyor), which refuses a Discord
+// MCP send_message with coordinates when privacy.coordinates.discord is false; it must agree with the other two.
 // The MCP copy is compiled code: without a build that arm is skipped out loud; with MCMATE_TEST_REQUIRE_BUILD=1 a missing
 // build fails the test (same rule as the other twin contracts, layout.mjs).
 import test from 'node:test'
@@ -9,7 +11,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { MCP_DIST, VOICE_SRC, importVoice } from './layout.mjs'
+import { MCP_DIST, SUP_DIST, VOICE_SRC, importSup, importVoice } from './layout.mjs'
 
 const voice = await importVoice('coords.js')
 const MCP_FILE = path.join(MCP_DIST, 'chat-safety.js')
@@ -17,6 +19,8 @@ let mcp = null
 if (fs.existsSync(MCP_FILE)) mcp = await import(pathToFileURL(MCP_FILE).href)
 else if (process.env.MCMATE_TEST_REQUIRE_BUILD === '1') throw new Error(`compiled MCP file missing: ${MCP_FILE} (run npm run build)`)
 const MCP_SKIP = mcp ? false : 'the MCP server is not built (run its build; MCMATE_TEST_REQUIRE_BUILD=1 makes this a failure)'
+const sup = await importSup('discord-mcp.js')
+const SUP_SKIP = sup ? false : 'the supervisor is not built (run its build; MCMATE_TEST_REQUIRE_BUILD=1 makes this a failure)'
 
 const YES = [
   'base 120 64 -40', '120 64 -40', '120, 64, -40', '120;64;-40', '-12.5/70/300', '120|64|-40', 'at 1 2 3.', 'Konum: Dünya X 121 Y 64 Z -340',
@@ -57,5 +61,22 @@ test('source: the bridge copy carries the MCP number and separator patterns unch
     const pick = (src) => new RegExp(`const ${name} = (String\\.raw\`[^\`]*\`)`).exec(src)?.[1]
     assert.ok(pick(ts), `${name} in chat-safety.ts`)
     assert.equal(pick(js), pick(ts), `${name} is the same text in both copies`)
+  }
+})
+
+test('twin: the supervisor Discord MCP copy agrees with the bridge copy on every sample', { skip: SUP_SKIP }, () => {
+  for (const s of [...YES, ...NO]) {
+    assert.equal(sup.koordinatIceriyor(s), voice.containsCoordinates(s), JSON.stringify(s))
+    assert.equal(sup.koordinatMetni(s), voice.normalizeForCoordinates(s), `normalize ${JSON.stringify(s)}`)
+  }
+})
+
+test('source: the supervisor copy carries the MCP number and separator patterns unchanged', () => {
+  const ts = fs.readFileSync(path.join(MCP_DIST, '..', 'src', 'chat-safety.ts'), 'utf8')
+  const sv = fs.readFileSync(path.join(SUP_DIST, '..', 'src', 'discord-mcp.ts'), 'utf8')
+  for (const name of ['NUMBER', 'SEP']) {
+    const pick = (src) => new RegExp(`const ${name} = (String\\.raw\`[^\`]*\`)`).exec(src)?.[1]
+    assert.ok(pick(sv), `${name} in discord-mcp.ts`)
+    assert.equal(pick(sv), pick(ts), `${name} is the same text in both copies`)
   }
 })

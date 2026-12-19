@@ -1,6 +1,6 @@
 // mcmate event hub (Gorev 15, plugin mode): the small background service a harness hook starts instead of the
 // supervisor. It speaks the supervisor's event API to the voice bridge and chat channels (GET /health, POST /event
-// with the `x-mcai-olay` key) on the same port (eventApi.port, default 47811), keeps the events in memory, and
+// with the `x-mcmate-event-key` key) on the same port (eventApi.port, default 47811), keeps the events in memory, and
 // serves them to the MCP server in plugin mode (GET /events?after=N&waitMs=M, long poll, same key).
 // Identities are verified here, against the configured people: a Discord event counts as a friend only when its
 // discordId belongs to a non-guest person; a chat-channel event only when `userRef` (<channel>:<id>) matches
@@ -37,7 +37,13 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { childEnv } from '../child-env.mjs'
 
-export const KEY_HEADER = 'x-mcai-olay'
+export const KEY_HEADER = 'x-mcmate-event-key'
+/** Görev 31: the key header's name before the rename. Accepted for one release (one warning per hub); clients send both. */
+export const LEGACY_KEY_HEADER = 'x-mcai-olay'
+/** What a client sends: both names for one release, so a hub or bridge one release older accepts the request too. */
+export function keyHeaders(key) {
+  return { [KEY_HEADER]: key, [LEGACY_KEY_HEADER]: key }
+}
 export const SERVICE_NAME = 'mcmate-event-hub'
 const MAX_BODY = 16 * 1024
 const MAX_WAIT_MS = 55_000
@@ -100,12 +106,20 @@ function keyEqual(given, key) {
 /** Görev 15 EK 2: person role for events (trusted counts as friend for harness plugins). */
 const ROLE_OF = (p) => (p.role === 'owner' ? 'owner' : 'friend')
 const own = (o, k) => Boolean(o) && Object.prototype.hasOwnProperty.call(o, k)
+/**
+ * Görev 31 (2c): only the roles owner / trusted / friend (or no role = friend) are people; "guest", a typo ("Guest",
+ * "admin") or an unknown role is a guest. Same rule as the bridge (ses/src/channels/identity.js isMember) and the
+ * supervisor (event-queue.ts chatPersonFor).
+ */
+const MEMBER_ROLES = new Set(['owner', 'trusted', 'friend'])
+const isMember = (p) => !!p && (p.role === undefined || p.role === null || MEMBER_ROLES.has(p.role))
 
 /**
  * Chat identity, the same rule as the supervisor's chatPersonFor (supervisor/src/event-queue.ts; a contract test keeps
  * the two equal): exact `people[].identities.<channel>` match on the id part of userRef; `discord:<id>` also matches
  * the legacy `discordId`; `web:panel` falls back to the person with role "owner" when nobody claims a web identity
- * (the panel key is held by the local user). Guests are never verified. Görev 20 C12: the hub used a narrower rule,
+ * (the panel key is held by the local user); MCMATE_WEB_PANEL_OWNER_FALLBACK=0 turns that fallback off, as in the
+ * bridge (Görev 31, 7e). Guests and unknown roles are never verified. Görev 20 C12: the hub used a narrower rule,
  * so a panel "stop" counted as a guest in plugin mode and was not applied while the panel said it was.
  */
 export function chatPersonFor(people, userRef) {
@@ -118,13 +132,13 @@ export function chatPersonFor(people, userRef) {
   const list = (Array.isArray(people) ? people : []).filter((p) => p && typeof p.minecraftName === 'string' && p.minecraftName)
   let p = list.find((x) => { const v = own(x.identities, channel) ? x.identities[channel] : undefined; return typeof v === 'string' && v === id })
   if (!p && channel === 'discord') p = list.find((x) => !!x.discordId && x.discordId === id)
-  if (!p && userRef === 'web:panel' && !list.some((x) => x.identities?.web)) p = list.find((x) => x.role === 'owner')
-  return p && p.role !== 'guest' ? p : undefined
+  if (!p && userRef === 'web:panel' && process.env.MCMATE_WEB_PANEL_OWNER_FALLBACK !== '0' && !list.some((x) => x.identities?.web)) p = list.find((x) => x.role === 'owner')
+  return isMember(p) ? p : undefined
 }
 
 /** Verifies the sender against the people list. Returns { user, verifiedFriend, role? }. */
 export function verifySender(body, people = []) {
-  const persons = people.filter((p) => p && p.minecraftName && p.role !== 'guest')
+  const persons = people.filter((p) => p && p.minecraftName && isMember(p))
   if (body.source === 'discord_voice' || body.source === 'discord_text') {
     const id = typeof body.discordId === 'string' && /^\d{5,25}$/.test(body.discordId) ? body.discordId : null
     const p = id ? persons.find((x) => x.discordId === id) : null
@@ -144,7 +158,17 @@ export function verifySender(body, people = []) {
  * Creates the hub. `listen()` resolves { url, port }. Events: { id, at, source, user, text, verifiedFriend, channel?,
  * kind?, priority?, role? } (kind/priority/role only on game/system events forwarded by the MCP server).
  */
-export function createEventHub({ host = '127.0.0.1', port = 47811, key = newKey(), people = [], now = Date.now, maxEvents = 500, onShutdown, routes = null, epoch = crypto.randomBytes(8).toString('hex'), env = process.env } = {}) {
+export function createEventHub({ host = '127.0.0.1', port = 47811, key = newKey(), people = [], now = Date.now, maxEvents = 500, onShutdown, routes = null, epoch = crypto.randomBytes(8).toString('hex'), env = process.env, warn = (m) => process.stderr.write(`[event-hub] ${m}\n`) } = {}) {
+  // Görev 31: the new key header first, the old name as a fallback; the first request with only the old name warns once.
+  let legacyHeaderWarned = false
+  const requestKey = (headers) => {
+    if (headers[KEY_HEADER] !== undefined) return headers[KEY_HEADER]
+    if (headers[LEGACY_KEY_HEADER] !== undefined && !legacyHeaderWarned) {
+      legacyHeaderWarned = true
+      warn(`WARNING: a request used the old header ${LEGACY_KEY_HEADER}; send ${KEY_HEADER} (the old name works until the next release)`)
+    }
+    return headers[LEGACY_KEY_HEADER]
+  }
   // Release fix 26 switches (read once per hub): see the header.
   const epochReset = String(env?.MCMATE_HUB_EPOCH_RESET ?? '').trim() !== '0'
   const claimNeedsEpoch = String(env?.MCMATE_HUB_CLAIM_REQUIRE_EPOCH ?? '').trim() === '1'
@@ -261,7 +285,7 @@ export function createEventHub({ host = '127.0.0.1', port = 47811, key = newKey(
     if (!new RegExp(`^(127\\.0\\.0\\.1|localhost|\\[::1\\]):${boundPort}$`, 'i').test(hostHeader) || req.headers.origin) return send(403, { ok: false, error: 'local requests only' })
     const url = new URL(req.url ?? '/', 'http://127.0.0.1')
     if (req.method === 'GET' && url.pathname === '/health') return send(200, { ok: true, service: SERVICE_NAME, pid: process.pid, events: events.length, last: nextId - 1, epoch })
-    if (!keyEqual(req.headers[KEY_HEADER], key)) { req.resume(); return send(401, { ok: false, error: 'missing or wrong key' }) }
+    if (!keyEqual(requestKey(req.headers), key)) { req.resume(); return send(401, { ok: false, error: 'missing or wrong key' }) }
     if (req.method === 'GET' && url.pathname === '/events') {
       const after = Math.max(0, Number(url.searchParams.get('after') ?? 0) || 0)
       const waitMs = Math.max(0, Math.min(MAX_WAIT_MS, Number(url.searchParams.get('waitMs') ?? 0) || 0))
@@ -414,12 +438,11 @@ export function writeKeyFile(file, key) {
  * the advisor provider's key name (settings: roles.advisor, else roles.player -> providers.<id>.apiKeyEnv) and the
  * plain settings in the file; every other secret (chat tokens, voice keys, unused model keys) stays out of this
  * process. Same selection as the service's spawn env (tools/child-env.mjs role "event-hub"). Names only: no value is
- * read here beyond copying. MCMATE_HUB_FULL_ENV=1 (in the hub's environment or in the file) = the whole file, as before.
+ * read here beyond copying.
  * `names` = { allow, secretNames } from the settings (plugin-service.mjs advisorKeyNames / configuredSecretNames).
  */
-export function selectEnvFile(fileEnv, { allow = [], secretNames = [], env = process.env, platform } = {}) {
+export function selectEnvFile(fileEnv, { allow = [], secretNames = [], platform } = {}) {
   const entries = Object.fromEntries(Object.entries(fileEnv ?? {}).filter(([, v]) => typeof v === 'string'))
-  if (env?.MCMATE_HUB_FULL_ENV === '1' || entries.MCMATE_HUB_FULL_ENV === '1') return entries
   return childEnv('event-hub', entries, { allow, secretNames, legacy: false, ...(platform ? { platform } : {}) })
 }
 
@@ -464,7 +487,7 @@ export async function runHubProcess(argv = process.argv.slice(2), { signals = pr
     idle?.stop()
     void hub.close().then(() => { try { if (keyFile) fs.rmSync(keyFile, { force: true }) } catch {} ; exit(0) })
   }
-  const hub = createEventHub({ port, people, onShutdown: shutdown, env, ...(now ? { now } : {}) })
+  const hub = createEventHub({ port, people, onShutdown: shutdown, env, warn: (m) => stderr(`[event-hub] ${m}\n`), ...(now ? { now } : {}) })
   try {
     const { url } = await hub.listen()
     if (keyFile) writeKeyFile(keyFile, hub.key)

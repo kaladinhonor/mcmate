@@ -3,7 +3,7 @@
 //            service manager tools) no longer receive the secrets of the caller's shell
 //   B8/Y17   `plugin install`: localized notes and errors, the readable command line, one-line shell steps
 //   Y15      setup: the wizard sees the cloud voice keys of .env; `setup --answers` lists missing voice parts
-//   logs     log folders moved with MCAI_LOG_DIR / MCMATE_SUPERVISOR_LOG are cleaned and searched
+//   logs     log folders moved with MCMATE_LOG_DIR / MCMATE_SUPERVISOR_LOG are cleaned and searched
 //   Y07      doctor: the ledger's own fault code (spendSummary().fault) is an error line, with any spend limit
 //   plugin service: reads the CLI's environment (ctx.env), not process.env
 //   incident (wave 3): the private bridge is used only for the checkout it belongs to, never for another --root
@@ -247,7 +247,7 @@ test('plugin install: a shell step (Windows shim) is passed as one quoted line a
 
 // ---------------------------------------------------------------- logs
 
-test('logs: folders moved with MCAI_LOG_DIR / MCMATE_SUPERVISOR_LOG (shell or .env) are cleaned and searched', async () => {
+test('logs: folders moved with MCMATE_LOG_DIR / MCMATE_SUPERVISOR_LOG (shell or .env) are cleaned and searched', async () => {
   const root = tmp()
   const moved = path.join(root, 'elsewhere', 'mcp')
   const sup = path.join(root, 'elsewhere', 'sup')
@@ -258,7 +258,7 @@ test('logs: folders moved with MCAI_LOG_DIR / MCMATE_SUPERVISOR_LOG (shell or .e
   fs.writeFileSync(path.join(moved, 'mcp-new.log'), 'fresh line\n')
   // one folder named in the shell, the other in the install's .env
   fs.writeFileSync(path.join(root, '.env'), `MCMATE_SUPERVISOR_LOG=${sup.replace(/\\/g, '/')}\n`)
-  const env = { MCAI_LOG_DIR: moved }
+  const env = { MCMATE_LOG_DIR: moved }
   const found = await run(['--root', root, 'logs', '--file', 'mcp-new', '--lines', '5'], { env })
   assert.equal(found.code, 0, found.err)
   assert.match(found.out, /fresh line/)

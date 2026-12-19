@@ -43,15 +43,21 @@ jobs:
       - name: Lint (ESLint, JavaScript only; TypeScript is checked by the compiler)
         if: ${{ matrix.os == 'ubuntu-latest' && matrix.node == 26 }}
         run: npm run lint
+      - name: Type check (tsc --noEmit: the MCP server, and the voice bridge JavaScript that opts in with // @ts-check)
+        if: ${{ matrix.os == 'ubuntu-latest' && matrix.node == 26 }}
+        # The compiler does not depend on the operating system or on the Node version of the leg, so one run is enough.
+        run: npm run typecheck
       - name: Allow unprivileged user namespaces (Linux sandbox tests of generated skills)
         if: runner.os == 'Linux'
         # Ubuntu 24.04 restricts them through AppArmor, which skips the sandbox integration tests. A failure here
-        # is logged and the job goes on: those tests then skip as before.
-        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || echo "::warning::could not lift the user namespace restriction; the Linux sandbox tests will be skipped"
+        # is logged and the job goes on; the test steps set MCMATE_TEST_REQUIRE_SANDBOX=1 on Linux, so the sandbox
+        # tests then fail instead of skipping.
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || echo "::warning::could not lift the user namespace restriction; the Linux sandbox tests will fail"
       - run: npm test               # unit tests only; no network, no server, no model keys
         if: ${{ !(matrix.os == 'ubuntu-latest' && matrix.node == 26) }}
         env:
           MCMATE_TEST_REQUIRE_BUILD: '1'   # a missing build fails the tool tests instead of skipping them
+          MCMATE_TEST_REQUIRE_SANDBOX: ${{ runner.os == 'Linux' && '1' || '0' }}   # Linux: a sandbox that does not work fails the tests
       - name: Unit tests with coverage report (the same tests, run once; report only, no threshold)
         if: ${{ matrix.os == 'ubuntu-latest' && matrix.node == 26 }}
         run: |
@@ -60,6 +66,7 @@ jobs:
           npm run test:coverage 2>&1 | tee .cache/coverage/test.log
         env:
           MCMATE_TEST_REQUIRE_BUILD: '1'
+          MCMATE_TEST_REQUIRE_SANDBOX: ${{ runner.os == 'Linux' && '1' || '0' }}
       - name: Coverage summary
         if: ${{ !cancelled() && matrix.os == 'ubuntu-latest' && matrix.node == 26 }}
         run: |

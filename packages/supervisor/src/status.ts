@@ -12,7 +12,7 @@ export interface McpDurum {
   food?: number | null
   dimension?: string | null
   inventorySummary?: Array<{ name: string; count: number }>
-  /** Görev 8: bot konumu (sema_insa kökeni). Danışman istemine KOYULMAZ (koordinatsız kural). */
+  /** Görev 8: bot konumu (schematic_build kökeni). Danışman istemine KOYULMAZ (koordinatsız kural). */
   position?: { x: number; y: number; z: number } | null
   nearbyPlayers?: Array<{ name: string; distance: number }>
   time?: { epochMs?: number; timeOfDay?: number | null; dayPhase?: string | null }
@@ -116,7 +116,7 @@ export function sesDurumOzeti(d: McpDurum | null, yasMs: number): string {
 // ayarlardaki uyandırma kelimeleri, ekli biçimleriyle: <ad>ım, bota...) ve dolgu (tamam, lütfen, hemen...) önde ya da arkada olabilir; geri kalan her kelime bir
 // durdurma sözü olmalı. "dur bakalım ne var", "durum ne", "orada dur" DUR DEĞİL.
 // Görev 31 M7: ses köprüsünün kuralının ikizi (başvuru: ses/src/stop.js). Aynı kural MCP eklenti kipinde
-// (minecraft-agent-mcp/src/plugin-mode.ts) ve waker'da (plugin/shared/waker-core.js) da var; dördü
+// (minecraft-agent-mcp/src/plugin-mode-events.ts) ve waker'da (plugin/shared/waker-core.js) da var; dördü
 // ses/test/stop-corpus.json ile sınanır ve sözcük listeleri aynı metin olmalı (tools/test/g31-dur-stop-rule.test.mjs).
 // Eski kalıp bayrağı (MCMATE_STOP_LEGACY) kaldırıldı: tanımlı olsa da yok sayılır.
 
@@ -165,7 +165,7 @@ export function durAdlari(): string[] {
 }
 const DUR_DOLGU = ['hey', 'ey', 'ya', 'yahu', 'abi', 'kanka', 'lan', 'be', 'tamam', 'lutfen', 'hemen', 'artik', 'simdi', 'hadi', 'oglum', 'dostum']
 /** English filler skipped only next to a stop word ("please stop", "stop it", "stop playing"); never a stop alone. */
-const DUR_DOLGU_EK = ['please', 'it', 'playing']
+const DUR_DOLGU_EK = ['please', 'it', 'playing', 'now', 'ok', 'okay', 'right', 'just', 'that', 'pls', 'no']
 const DUR_SOZ = /^(?:dur+|dursana|durun|durunuz|durdur|durdurun|stop|halt|freeze|iptal|birak|yeter|kes|vazgec|cancel|abort)$/
 const DOLGU = new Set([...DUR_DOLGU, ...DUR_DOLGU_EK])
 /** Filler for "leave the game" (cikisIstegiMi): the Turkish list only, as before. */
@@ -176,7 +176,8 @@ const CIKIS_DOLGU = new Set(DUR_DOLGU)
  * Görev 31: the third argument (environment) is ignored; MCMATE_STOP_LEGACY no longer selects the old pattern.
  */
 export function durIstegiMi(metin: string, adlar: readonly string[] = durAdlari(), _env?: NodeJS.ProcessEnv): boolean {
-  const tok = durKatla(metin)
+  // A repeated stop word counts once ("STOP STOP STOP STOP", "dur dur dur dur"), before the length limit.
+  const tok = durKatla(metin).filter((t, i, a) => !(i > 0 && t === a[i - 1] && DUR_SOZ.test(t)))
   if (!tok.length || tok.length > 7) return false
   const kaliplar = durAdKaliplari(adlar)
   const kalan: string[] = []

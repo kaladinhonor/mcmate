@@ -75,9 +75,10 @@ test('B1 layer 1: `extra` is applied last (a caller can still set a value on pur
   assert.equal(out.ANTHROPIC_API_KEY, FAKE_KEY)
 })
 
-test('B1 layer 1 rollback: MCMATE_CHILD_HOST_ENV=inherit restores the old forwarding (keys are still dropped)', () => {
+test('B1 layer 1: the removed MCMATE_CHILD_HOST_ENV=inherit changes nothing (markers stripped, keys dropped)', () => {
   const out = buildChildEnv({ ...HOST, ...KEPT, ANTHROPIC_API_KEY: FAKE_KEY, MCMATE_CHILD_HOST_ENV: 'inherit' }, {}, { secretNames: [] })
-  for (const [k, v] of Object.entries(HOST)) assert.equal(out[k], v, k)
+  assert.equal(out.CLAUDE_CODE_ENTRYPOINT, 'sdk-ts')
+  for (const k of Object.keys(HOST)) if (k !== 'CLAUDE_CODE_ENTRYPOINT') assert.equal(k in out, false, k)
   assert.equal(out.ANTHROPIC_API_KEY, undefined)
 })
 
@@ -87,21 +88,21 @@ test('B1 layer 1: the key-filter rollback (MCMATE_CHILD_ENV_LEGACY=1) does not b
   assert.equal('CLAUDE_CODE_REMOTE' in out, false)
   assert.equal('CLAUDECODE' in out, false)
   assert.equal(out.ANTHROPIC_API_KEY, undefined)
-  // Both rollbacks together: the complete pre-fix behaviour.
+  // The removed host switch next to the legacy filter: still no host markers.
   const both = buildChildEnv({ ...HOST, MCMATE_CHILD_ENV_LEGACY: '1', MCMATE_CHILD_HOST_ENV: 'inherit' })
-  assert.equal(both.CLAUDE_CODE_ENTRYPOINT, 'claude-desktop')
-  assert.equal(both.CLAUDE_CODE_REMOTE, 'true')
+  assert.equal(both.CLAUDE_CODE_ENTRYPOINT, 'sdk-ts')
+  assert.equal('CLAUDE_CODE_REMOTE' in both, false)
 })
 
-test('B1 layer 1: filterCliEnv (harness / CLI child) drops host markers too; rollback flag keeps them', () => {
+test('B1 layer 1: filterCliEnv (harness / CLI child) drops host markers too; no flag keeps them', () => {
   const out = filterCliEnv({ ...HOST, ...KEPT, CODEX_HOME: '/synthetic/codex' }, { secretNames: [] })
   for (const k of Object.keys(HOST)) assert.equal(k in out, false, `${k} reached the harness CLI`)
   assert.equal(out.PATH, KEPT.PATH)
   assert.equal(out.CODEX_HOME, '/synthetic/codex', 'the CLI keeps its own settings')
-  assert.equal(filterCliEnv({ ...HOST, MCMATE_CHILD_HOST_ENV: 'inherit' }, { secretNames: [] }).CLAUDECODE, '1')
-  // Pre-fix deny list (rollback) still without host markers, unless both flags are set.
+  assert.equal('CLAUDECODE' in filterCliEnv({ ...HOST, MCMATE_CHILD_HOST_ENV: 'inherit' }, { secretNames: [] }), false, 'the removed switch changes nothing')
+  // Pre-fix deny list (rollback) still without host markers, also with the removed host switch.
   assert.equal('CLAUDECODE' in filterCliEnv({ ...HOST, MCMATE_CHILD_ENV_LEGACY: '1' }), false)
-  assert.equal(filterCliEnv({ ...HOST, MCMATE_CHILD_ENV_LEGACY: '1', MCMATE_CHILD_HOST_ENV: 'inherit' }).CLAUDECODE, '1')
+  assert.equal('CLAUDECODE' in filterCliEnv({ ...HOST, MCMATE_CHILD_ENV_LEGACY: '1', MCMATE_CHILD_HOST_ENV: 'inherit' }), false)
 })
 
 // ---------------------------------------------------------------------------------------------
@@ -138,11 +139,11 @@ test('N0: buildChildEnv drops inherited provider / login switches (the child can
   for (const k of Object.keys(CLOUD)) assert.equal(k in legacy, false, `${k} reached the SDK child (legacy key filter)`)
 })
 
-test('N0 rollback: MCMATE_CHILD_HOST_ENV=inherit forwards the switches again; a deliberate extra value always wins', () => {
+test('N0: the removed MCMATE_CHILD_HOST_ENV=inherit forwards nothing; a deliberate extra value always wins', () => {
   const out = buildChildEnv({ ...CLOUD, MCMATE_CHILD_HOST_ENV: 'inherit' }, {}, { secretNames: [] })
-  for (const [k, v] of Object.entries(CLOUD)) assert.equal(out[k], v, k)
+  for (const k of Object.keys(CLOUD)) assert.equal(k in out, false, k)
   const both = buildChildEnv({ ...CLOUD, MCMATE_CHILD_ENV_LEGACY: '1', MCMATE_CHILD_HOST_ENV: 'inherit' })
-  assert.equal(both.CLAUDE_CODE_USE_BEDROCK, '1')
+  assert.equal('CLAUDE_CODE_USE_BEDROCK' in both, false)
   assert.equal(buildChildEnv({}, { CLAUDE_CODE_USE_VERTEX: '1' }, { secretNames: [] }).CLAUDE_CODE_USE_VERTEX, '1')
 })
 

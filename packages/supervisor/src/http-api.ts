@@ -14,17 +14,38 @@ export interface ApiHandlers {
 
 const MAX_BODY = 16 * 1024
 
-/** Ö10: /event için süreç başına anahtar başlığı (/cancel'daki x-mcai-iptal gibi). */
-export const OLAY_BASLIK = 'x-mcai-olay'
+/** Ö10: /event için süreç başına anahtar başlığı (/cancel'daki x-mcmate-cancel-key gibi). */
+export const OLAY_BASLIK = 'x-mcmate-event-key'
+/** Görev 31: the header's name before the rename; accepted for one release, with one warning. */
+export const ESKI_OLAY_BASLIK = 'x-mcai-olay'
 const ANAHTAR_KALIBI = /^[A-Za-z0-9_-]{24,128}$/
 
 /**
- * Ö10: olay anahtarı. MCAI_OLAY_ANAHTARI (başlatıcı üretip çocuk süreçlere verir) geçerliyse o, yoksa rastgele.
- * Araçlar ve ses köprüsü için `<kök>/.runtime/olay-anahtari` dosyasına yazılır (yalnız yerel kullanıcı; .runtime
- * git dışı). Anahtar ASLA loglanmaz.
+ * Görev 31: the headers a client sends with the event key. Both names for one release, so a server one release older
+ * (a bridge or hub still running from the previous install) accepts the request too.
+ */
+export function olayBasliklari(anahtar: string): Record<string, string> {
+  return { [OLAY_BASLIK]: anahtar, [ESKI_OLAY_BASLIK]: anahtar }
+}
+
+/**
+ * Görev 31: the key a request carries under a renamed header: the new name first, the old one as a fallback. A
+ * request with only the old name calls `eski()` (the caller warns once). Returns undefined without either header.
+ */
+export function basliktakiAnahtar(headers: http.IncomingHttpHeaders, yeni: string, eskiAd: string, eski: () => void): unknown {
+  if (headers[yeni] !== undefined) return headers[yeni]
+  if (headers[eskiAd] === undefined) return undefined
+  eski()
+  return headers[eskiAd]
+}
+
+/**
+ * Ö10: olay anahtarı. MCMATE_EVENT_KEY (eski adı MCAI_OLAY_ANAHTARI; başlatıcı üretip çocuk süreçlere verir) geçerliyse
+ * o, yoksa rastgele. Araçlar ve ses köprüsü için `<kök>/.runtime/olay-anahtari` dosyasına yazılır (yalnız yerel
+ * kullanıcı; .runtime git dışı). Anahtar ASLA loglanmaz.
  */
 export function olayAnahtariHazirla(kok: string, env: NodeJS.ProcessEnv = process.env): { anahtar: string; dosya: string | null } {
-  const e = env.MCAI_OLAY_ANAHTARI?.trim()
+  const e = (env.MCMATE_EVENT_KEY ?? env.MCAI_OLAY_ANAHTARI)?.trim()
   const anahtar = e && ANAHTAR_KALIBI.test(e) ? e : crypto.randomBytes(24).toString('hex')
   const dosya = path.join(kok, '.runtime', 'olay-anahtari')
   try {
@@ -69,10 +90,19 @@ function govdeVar(req: http.IncomingMessage): boolean {
 }
 
 /**
- * opts.anahtar (Ö10): verilirse POST /event ve POST /shutdown (Görev 20 A14) `x-mcai-olay` başlığında aynı anahtarı ister, yoksa 401
- * (MCMATE_EVENT_NO_KEY=1: eski davranış, anahtarsız kabul). /health anahtarsız. Verilmezse (süreç içi testler) kilit yok.
+ * opts.anahtar (Ö10): verilirse POST /event ve POST /shutdown (Görev 20 A14) `x-mcmate-event-key` başlığında aynı anahtarı ister, yoksa 401
+ * (Eski anahtarsız kabul anahtarı kaldırıldı.) /health anahtarsız. Verilmezse (süreç içi testler) kilit yok.
+ * Görev 31: the old header name `x-mcai-olay` is accepted for one release; the first request that uses it prints one
+ * warning line (opts.warn, default console.warn; one server per process).
  */
-export function startEventApi(host: string, port: number, h: ApiHandlers, opts: { anahtar?: string } = {}): Promise<http.Server> {
+export function startEventApi(host: string, port: number, h: ApiHandlers, opts: { anahtar?: string; warn?: (m: string) => void } = {}): Promise<http.Server> {
+  let eskiBaslikUyarildi = false
+  const eskiBaslik = () => {
+    if (eskiBaslikUyarildi) return
+    eskiBaslikUyarildi = true
+    ;(opts.warn ?? console.warn)(`WARNING: a request used the old header ${ESKI_OLAY_BASLIK}; send ${OLAY_BASLIK} (the old name works until the next release)`)
+  }
+  const gelenAnahtar = (req: http.IncomingMessage) => basliktakiAnahtar(req.headers, OLAY_BASLIK, ESKI_OLAY_BASLIK, eskiBaslik)
   const server = http.createServer((req, res) => {
     const send = (code: number, obj: unknown) => {
       res.writeHead(code, { 'content-type': 'application/json; charset=utf-8' })
@@ -87,9 +117,9 @@ export function startEventApi(host: string, port: number, h: ApiHandlers, opts: 
     if (req.method === 'GET' && req.url === '/health') return send(200, h.health())
     if (req.method === 'POST' && req.url === '/shutdown' && h.shutdown) {
       // Görev 20 A14(1a)/C23: kapanış da süreç anahtarı ister (aynı makinedeki başka süreç botu kapatamasın).
-      if (opts.anahtar && process.env.MCMATE_EVENT_NO_KEY !== '1' && !anahtarEsit(req.headers[OLAY_BASLIK], opts.anahtar)) {
+      if (opts.anahtar && !anahtarEsit(gelenAnahtar(req), opts.anahtar)) {
         req.resume()
-        return send(401, { ok: false, error: 'olay anahtarı yok ya da yanlış (x-mcai-olay)' })
+        return send(401, { ok: false, error: `olay anahtarı yok ya da yanlış (${OLAY_BASLIK})` })
       }
       // Gövdesiz istek kabul (başlatıcının durdur komutu gövdesiz POST atıyor); gövde varsa JSON olmalı.
       if (govdeVar(req) && !jsonIcerikMi(req)) return send(415, { ok: false, error: 'content-type application/json olmalı' })
@@ -98,9 +128,9 @@ export function startEventApi(host: string, port: number, h: ApiHandlers, opts: 
       return
     }
     if (req.method === 'POST' && req.url === '/event') {
-      if (opts.anahtar && process.env.MCMATE_EVENT_NO_KEY !== '1' && !anahtarEsit(req.headers[OLAY_BASLIK], opts.anahtar)) {
+      if (opts.anahtar && !anahtarEsit(gelenAnahtar(req), opts.anahtar)) {
         req.resume()
-        return send(401, { ok: false, error: 'olay anahtarı yok ya da yanlış (x-mcai-olay)' })
+        return send(401, { ok: false, error: `olay anahtarı yok ya da yanlış (${OLAY_BASLIK})` })
       }
       if (!jsonIcerikMi(req)) return send(415, { ok: false, error: 'content-type application/json olmalı' })
       let size = 0

@@ -351,7 +351,7 @@ test('Ö7: [durum] eki tazelik eşiği 30 sn (MCMATE_STATUS_EXTRA_SEC=15 eski); 
 })
 
 // ---- Ö10: olay API anahtarı ----
-test('Ö10: /event anahtarsız 401, yanlış anahtar 401, doğru 202; /health anahtarsız; MCMATE_EVENT_NO_KEY=1 eski; anahtar dosyası; MCP env', async () => {
+test('Ö10: /event anahtarsız 401, yanlış anahtar 401, doğru 202; /health anahtarsız; kaldırılan MCMATE_EVENT_NO_KEY=1 etkisiz; anahtar dosyası; MCP env', async () => {
   const { startEventApi, olayAnahtariHazirla, OLAY_BASLIK } = await import('../http-api.js')
   const { buildMcpServers } = await import('../supervisor.js')
   const { buildChildEnv } = await import('../env.js')
@@ -359,7 +359,9 @@ test('Ö10: /event anahtarsız 401, yanlış anahtar 401, doğru 202; /health an
   const { anahtar, dosya } = olayAnahtariHazirla(kok, {})
   assert.match(anahtar, /^[0-9a-f]{48}$/)
   assert.equal(fs.readFileSync(dosya!, 'utf8').trim(), anahtar)
-  assert.equal(olayAnahtariHazirla(kok, { MCAI_OLAY_ANAHTARI: 'a'.repeat(32) }).anahtar, 'a'.repeat(32), 'ortamdaki anahtar kullanılır')
+  assert.equal(olayAnahtariHazirla(kok, { MCMATE_EVENT_KEY: 'a'.repeat(32) }).anahtar, 'a'.repeat(32), 'ortamdaki anahtar kullanılır')
+  assert.equal(olayAnahtariHazirla(kok, { MCAI_OLAY_ANAHTARI: 'c'.repeat(32) }).anahtar, 'c'.repeat(32), 'G31: eski ad hâlâ okunur')
+  assert.equal(olayAnahtariHazirla(kok, { MCAI_OLAY_ANAHTARI: 'c'.repeat(32), MCMATE_EVENT_KEY: 'a'.repeat(32) }).anahtar, 'a'.repeat(32), 'G31: yeni ad kazanır')
   const gelen: unknown[] = []
   const srv = await startEventApi('127.0.0.1', 0, { onEvent: (e) => (gelen.push(e), { accepted: true }), health: () => ({ ok: true, state: 'idle', model: 'x' }) }, { anahtar })
   const port = (srv.address() as any).port
@@ -369,13 +371,14 @@ test('Ö10: /event anahtarsız 401, yanlış anahtar 401, doğru 202; /health an
   assert.equal(await post({ [OLAY_BASLIK]: 'b'.repeat(48) }), 401)
   assert.equal(await post({ [OLAY_BASLIK]: anahtar }), 202)
   assert.equal((await fetch(`http://127.0.0.1:${port}/health`)).status, 200)
+  // Görev 31: the old switch was removed; defined, the endpoint still wants the key.
   process.env.MCMATE_EVENT_NO_KEY = '1'
   try {
-    assert.equal(await post(), 202)
+    assert.equal(await post(), 401)
   } finally {
     delete process.env.MCMATE_EVENT_NO_KEY
   }
-  assert.equal(gelen.length, 2)
+  assert.equal(gelen.length, 1)
   srv.close()
   // MCP ortamına verilir; model (claude) sürecine geçmez
   const s = new Supervisor({
@@ -388,9 +391,14 @@ test('Ö10: /event anahtarsız 401, yanlış anahtar 401, doğru 202; /health an
     olayAnahtari: anahtar,
   })
   const m = buildMcpServers(s.cfg, { type: 'sdk', name: 'bot', instance: {} } as any) as any
+  assert.equal(m.minecraft.env.MCMATE_EVENT_KEY, anahtar)
+  assert.match(m.minecraft.env.MCMATE_SESSION_LABEL, /^sup-\d+$/)
+  // G31: one release the old names are written too, with the same values (an older MCP reads only those).
   assert.equal(m.minecraft.env.MCAI_OLAY_ANAHTARI, anahtar)
-  assert.match(m.minecraft.env.MCAI_OTURUM_ETIKETI, /^sup-\d+$/)
-  const ce = buildChildEnv({ MCAI_OLAY_ANAHTARI: anahtar, MCAI_IPTAL_ANAHTARI: 'x', PATH: 'p' })
+  assert.equal(m.minecraft.env.MCAI_OTURUM_ETIKETI, m.minecraft.env.MCMATE_SESSION_LABEL)
+  const ce = buildChildEnv({ MCMATE_EVENT_KEY: anahtar, MCMATE_CANCEL_KEY: 'x', MCAI_OLAY_ANAHTARI: anahtar, MCAI_IPTAL_ANAHTARI: 'x', PATH: 'p' })
+  assert.equal(ce.MCMATE_EVENT_KEY, undefined)
+  assert.equal(ce.MCMATE_CANCEL_KEY, undefined)
   assert.equal(ce.MCAI_OLAY_ANAHTARI, undefined)
   assert.equal(ce.MCAI_IPTAL_ANAHTARI, undefined)
   assert.equal(ce.PATH, 'p')
@@ -445,13 +453,13 @@ test('§10-6: arkadaşın 30 sn içindeki FARKLI ikinci sohbet mesajı bastırı
   assert.equal(r.yonlendir(ev('mentioned_in_chat', 'botley nerdesin')).karar, 'yonlendir')
   assert.equal(r.yonlendir(ev('attacked_by_player', 'x')).karar, 'yonlendir')
   assert.equal(r.yonlendir(ev('attacked_by_player', 'y')).karar, 'bastirildi', 'sohbet dışı türler tür|kişi')
-  process.env.MCAI_SOHBET_BASTIRMA_ESKI = '1'
+  process.env.MCMATE_CHAT_SUPPRESS_LEGACY = '1'
   try {
     t = 100_000
     assert.equal(r.yonlendir(ev('whisper', 'a')).karar, 'yonlendir')
     assert.equal(r.yonlendir(ev('whisper', 'b')).karar, 'bastirildi', 'eski: tür|kişi')
   } finally {
-    delete process.env.MCAI_SOHBET_BASTIRMA_ESKI
+    delete process.env.MCMATE_CHAT_SUPPRESS_LEGACY
   }
 })
 
@@ -496,11 +504,11 @@ test('G17: api_retry rate_limit (uzun bekleme) kapıyı kapatır ve sahibe BİR 
   h(retry(4_200_000))
   assert.equal(s.gate.state().blocked, true)
   assert.equal(sesler.length, 1, 'uzun bekleme bir kez bildirilir')
-  assert.match(sesler[0], /sınır bildirdi, yaklaşık 71 dakika/)
+  assert.match(sesler[0]!, /sınır bildirdi, yaklaşık 71 dakika/)
   h(RESULT())
   h(retry(120_000, 'authentication_failed'))
   assert.equal(sesler.length, 2, 'başarılı turdan sonra yeni red yine bildirilir')
-  assert.match(sesler[1], /erişemiyorum \(authentication_failed\)/)
+  assert.match(sesler[1]!, /erişemiyorum \(authentication_failed\)/)
   await s.stop()
   const L = satirlar(dir)
   assert.equal(L.filter((o) => o.t === 'kota_bildirim').length, 2)

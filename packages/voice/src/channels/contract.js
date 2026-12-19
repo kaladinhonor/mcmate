@@ -1,3 +1,4 @@
+// @ts-check
 // Channel contract helpers shared by the gateway, the adapters and the contract test.
 export const CHANNEL_ID = /^[a-z][a-z0-9_-]{1,23}$/;
 export const CAPABILITY_KEYS = Object.freeze(['text', 'voiceNotes', 'liveVoice', 'dm', 'groups']);

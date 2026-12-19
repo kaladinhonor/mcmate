@@ -5,7 +5,7 @@
 // Koordinat Discord'a (ses + yazılı kanal) söylenebilir; oyun içi sohbete ASLA gitmez (köprünün oyuna yolu yok).
 // Görev 31 (C5): privacy.coordinates.discord false ise "neredesin" cevabı konumu söylemez, kısa bir ret verir
 // (dil ayarına göre). Görev 31 (C6): MCP konum, envanter, can, açlık alanlarını yalnız olay anahtarlı isteğe verir;
-// istek x-mcai-olay başlığını taşır.
+// istek x-mcmate-event-key başlığını taşır.
 import { uyandirmaCikar } from './text.js';
 
 /** Görev 31 (C5): konum Discord'da paylaşılmıyorsa sabit cevap; dil feedback-text.js gibi (bilinmeyen dil → İngilizce). */
@@ -55,11 +55,12 @@ export function niyetBul(metin, uyandirmaKelimeleri = []) {
 
 /**
  * GET <durumUrl>/status → nesne ya da null (kapalı, zaman aşımı, HTTP hatası, bozuk JSON).
- * anahtar: olay anahtarı (x-mcai-olay); yoksa MCP yalnız hassas olmayan alanları verir (konum/envanter/can yok).
+ * anahtar: olay anahtarı (x-mcmate-event-key); yoksa MCP yalnız hassas olmayan alanları verir (konum/envanter/can yok).
  */
 export async function durumAl(durumUrl, { zamanAsimiMs = 700, fetchFn = fetch, anahtar } = {}) {
   try {
-    const headers = anahtar ? { 'x-mcai-olay': anahtar } : {};
+    // Görev 31: bir sürüm iki başlık adı (bir sürüm eski MCP de anahtarı tanısın).
+    const headers = anahtar ? { 'x-mcmate-event-key': anahtar, 'x-mcai-olay': anahtar } : {};
     const r = await fetchFn(durumUrl.replace(/\/$/, '') + '/status', { headers, signal: AbortSignal.timeout(zamanAsimiMs) });
     if (!r.ok) return null;
     const v = await r.json();

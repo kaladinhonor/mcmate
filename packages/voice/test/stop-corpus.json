@@ -7,7 +7,9 @@
     "bota dur", "bot dur", "botum dur", "dur botley", "dur bot", "botley dur lütfen", "lütfen dur",
     "hey botley dur", "botley yeter", "botley iptal", "botley bırak", "Botley stop", "abi dur",
     "botlay dur", "botley dur dur", "yeter artık", "dur be", "botley hemen dur",
-    "durdur", "vazgeç", "botley vazgeç", "cancel", "abort", "please stop", "stop it", "halt", "freeze", "stop playing", "Bot stop!"
+    "durdur", "vazgeç", "botley vazgeç", "cancel", "abort", "please stop", "stop it", "halt", "freeze", "stop playing", "Bot stop!",
+    "stop now", "ok stop", "okay stop", "stop that", "stop right now", "no stop", "just stop", "stop pls", "cancel that",
+    "Botley, stop it now", "STOP STOP STOP STOP", "dur dur dur dur", "dur dur dur dur dur dur dur dur", "tamam tamam dur artık"
   ],
   "degil": [
     "durum ne", "durumun ne", "dur bakalım ne var", "dur bakalım", "dur sana bir şey diyeceğim",
@@ -17,6 +19,8 @@
     "botley neden durdun", "stop yazısı", "kes şu ağacı", "dur bakalım ne oluyor botley", "bot",
     "neden durdun", "botley durum ne",
     "şu ağacı kes", "saldırıyı durdur ve gel", "neden vazgeçtin", "cancel the trade with bob", "keep playing", "stop sign",
-    "stopwatch time", "please", "it", "playing"
+    "stopwatch time", "please", "it", "playing",
+    "stop by later", "don't stop", "don't stop now", "that was a nice stop", "okay now build a house", "stop following me", "stop doing that",
+    "ok", "okay", "now", "right", "just", "that", "pls", "no", "right now", "no no no", "just do it", "dur dur dur bakalım", "stop stop sign"
   ]
 }

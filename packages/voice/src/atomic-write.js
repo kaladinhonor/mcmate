@@ -1,3 +1,4 @@
+// @ts-check
 // Task 26 (B13): one atomic file write for the voice package (temporary file + rename). On Windows a virus scanner,
 // indexer or sync tool can hold the target for a moment and renameSync fails with EPERM / EBUSY / EACCES; the rename
 // is retried a few times with a short wait. On failure the temporary file is removed and the last error is thrown.

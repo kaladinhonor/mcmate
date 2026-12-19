@@ -460,7 +460,7 @@
   "start.resetDone": "Bağlantı durdurması temizlendi: {file} silindi; bot bu başlatmada yeniden girebilir.",
   "start.resetDry": "Bağlantı durumu {file} silinirdi (--reset-connection).",
   "start.resetNone": "Temizlenecek bağlantı durumu yok ({file} yok).",
-  "start.resetNoPath": "Bağlantı durumu dosyası bulunamadı: {file} içindeki profilde AGENT_DB ya da MCAI_STATE_FILE yok.",
+  "start.resetNoPath": "Bağlantı durumu dosyası bulunamadı: {file} içindeki profilde AGENT_DB ya da MCMATE_STATE_FILE yok.",
   "plugin.service.bridgeStarting": "Kanal köprüsü hâlâ başlıyor: {reason}. `mcmate plugin service status` ile denetleyin.",
   "start.exitCode": "Süpervizör {code} koduyla çıktı.",
   "start.bridgeStopped": "Süpervizör çıktı; bu çalıştırmanın başlattığı kanal köprüsü (pid {pid}) durduruldu.",

@@ -154,8 +154,7 @@ async function main() {
     health: () => sup.health(),
     shutdown: () => void shutdown('http /shutdown'),
   }, { anahtar: olay.anahtar })
-  if (!olay.dosya) console.warn('UYARI: .runtime/olay-anahtari yazılamadı; araçlar ve ses köprüsü MCAI_OLAY_ANAHTARI ortamıyla çalışmalı.')
-  if (process.env.MCMATE_EVENT_NO_KEY === '1') console.warn('UYARI: MCMATE_EVENT_NO_KEY=1: /event anahtarsız kabul ediliyor (eski davranış).')
+  if (!olay.dosya) console.warn('UYARI: .runtime/olay-anahtari yazılamadı; araçlar ve ses köprüsü MCMATE_EVENT_KEY ortamıyla çalışmalı.')
   console.log(`süpervizör hazır: http://${ayarlar.olayApi.host}:${ayarlar.olayApi.port} profil=${profilAd} bot=${botAdi} pid=${process.pid}`)
 
   const shutdown = async (sig: string) => {

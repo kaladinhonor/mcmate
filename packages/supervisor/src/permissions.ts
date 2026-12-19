@@ -16,13 +16,13 @@ export const MINECRAFT_SERVER = 'minecraft'
 export const BOT_SERVER = 'bot'
 
 /**
- * danisman_iste (Görev 7 B'): Haiku'nun Sonnet danışmandan plan istemesi (advisor.ts). Oyunda etkisi yok,
+ * ask_advisor (Görev 7 B'): Haiku'nun Sonnet danışmandan plan istemesi (advisor.ts). Oyunda etkisi yok,
  * yalnız saatlik bütçeden geçen bir danışma başlatır; araç bot sunucusunda yoksa izin listesindeki ad etkisizdir.
- * sema_bilgi / sema_insa (Görev 8, schematic-build.ts): indirilenler/ altındaki yapı planını okur, inşa parçası verir;
+ * schematic_info / schematic_build (Görev 8, schematic-build.ts): indirilenler/ altındaki yapı planını okur, inşa parçası verir;
  * yerleşimler run_skill çağrısında PreToolUse kancasıyla (supervisor.ts semaGenislet) eklenir.
- * sema_iptal (Görev 11): süren plan inşasını bırakır (alan sınırı kalkar); oyunda etkisi yok.
+ * schematic_cancel (Görev 11): süren plan inşasını bırakır (alan sınırı kalkar); oyunda etkisi yok.
  */
-export const BOT_TOOL_NAMES = ['say', 'notes_context', 'notes_read', 'notes_edit', 'notes_create', 'danisman_iste', 'sema_bilgi', 'sema_insa', 'sema_iptal'] as const
+export const BOT_TOOL_NAMES = ['say', 'notes_context', 'notes_read', 'notes_edit', 'notes_create', 'ask_advisor', 'schematic_info', 'schematic_build', 'schematic_cancel'] as const
 
 /**
  * minecraft MCP'nin --fast modundaki araçları (Görev 4 init logu, 22 araç). Joker yerine açık liste (A06-5):
@@ -171,12 +171,15 @@ export const ALLOWED_SUBAGENTS = ['insaatci']
 // Pencereyi YALNIZ kimliği doğrulanmış istek açar (A06-1/A06-3/A03-10): Discord ses/yazı (discordId →
 // kisiler.json) ya da sohbet kanalı (people[].identities). Politika (Görev 20 C22c, bot/CLAUDE.md ile aynı):
 // oyun içi fısıltı/anma, UUID doğrulanmış olsa bile izin/eşya penceresi AÇMAZ (çevrimdışı sunucuda ad taklidi,
-// A2(4)); MCMATE_GAME_GRANT_WINDOW=1 eski davranış (oyun içi doğrulanmış arkadaş da açar).
+// A2(4)). Görev 31: eski davranış bayrağı MCMATE_GAME_GRANT_WINDOW kaldırıldı (tanımlı olsa da açmaz).
 //
 // Görev 20 A2(3)/C22a: pencere artık küresel "ad + zaman" değil. Süpervizör her model turunda modele verilen
 // olayların doğrulanmış göndericilerini kaydeder (turnBegin / turnAddEvent); grantedBy / requestedBy yalnız AKTİF
 // turdaki pencere açabilen göndericiyle eşleşirse kabul edilir. Sıradan selam ve "dur"/"oyundan çık" pencere
-// açmaz (C22b). MCMATE_PERMISSION_WINDOW_LEGACY=1: eski 5 dk küresel pencere.
+// açmaz (C22b). Görev 31: eski 5 dk küresel pencere bayrağı (MCMATE_PERMISSION_WINDOW_LEGACY) kaldırıldı.
+// Görev 31 (C2): grant_permission o kişinin turdaki EN YENİ pencere açan talebine bağlanır (windowOlayId/windowAt):
+// sonraki selam ya da "dur" talebi yenilemez; talep en çok 5 dk; bir talep tek merkez (x,y,z ve boyut; aynı merkez yinelenebilir,
+// kanca ve canUseTool aynı çağrıyı iki kez sorar; farklı merkez yeni talep ister).
 export const IZIN_PENCERE_MS = 5 * 60 * 1000
 /** expiresInMinutes verilmezse uygulanan süre (dk). */
 export const IZIN_VARSAYILAN_DK = 120
@@ -205,6 +208,9 @@ export interface TurnPrincipal {
   /** Bu olay izin/eşya penceresi açabilir mi (Discord/sohbet kanalı, selam/dur değil). */
   window: boolean
   at: number
+  /** Görev 31: bu kişinin turdaki en yeni pencere açan talebi (kimlik ve zaman); selam/dur değiştirmez. */
+  windowOlayId?: string
+  windowAt?: number
 }
 export type GuestPolicy = 'ignore' | 'chat' | 'basic'
 /** permissions.grant ayarı (settings) → sınırlar; ayar yalnız daraltır (MCP sabitleri tavan). */
@@ -258,7 +264,10 @@ export function turnAddEvent(ev: { olayId: string; source: string; user?: string
   const k = ev.user.trim().toLowerCase()
   const onceki = tur.principals.get(k)
   const window = ev.window === true || onceki?.window === true
-  tur.principals.set(k, { user: ev.user, perms: ev.perms ?? new Set(), olayId: ev.olayId, source: ev.source, window, at: ev.at ?? Date.now() })
+  const at = ev.at ?? Date.now()
+  // Görev 31: only a window event sets the request; a later greeting or "stop" of the same person keeps the old one.
+  const talep = ev.window === true ? { windowOlayId: ev.olayId, windowAt: at } : onceki?.windowOlayId !== undefined ? { windowOlayId: onceki.windowOlayId, windowAt: onceki.windowAt } : {}
+  tur.principals.set(k, { user: ev.user, perms: ev.perms ?? new Set(), olayId: ev.olayId, source: ev.source, window, at, ...talep })
 }
 /** Test/günlük için turun özeti. */
 export function turnSnapshot(): { binding: boolean; misafir: boolean; principals: TurnPrincipal[] } {
@@ -267,22 +276,21 @@ export function turnSnapshot(): { binding: boolean; misafir: boolean; principals
 /** Test sıfırlaması: pencere ve tur bağlama (süpervizör yeniden kurulunca tekrar açılır). */
 export function clearHumanRequests(): void {
   sonIstekler.clear()
+  talepMerkezleri.clear()
   tur = null
   misafirPolitikasi = () => 'chat'
   grantSinirlari = () => ({})
   sahipMi = () => false
 }
 
-const pencereEski = (env: NodeJS.ProcessEnv) => env.MCMATE_PERMISSION_WINDOW_LEGACY === '1'
-
 /**
- * `by` adına pencere açık mı. Tur bağlama açıkken: aktif turda pencere açabilen gönderici ve 5 dk içinde.
- * Kapalıyken (ya da eski bayrakla): son 5 dakikadaki doğrulanmış istek.
+ * `by` adına pencere açık mı (eşya kilidi). Tur bağlama açıkken: aktif turda pencere açabilen gönderici ve 5 dk
+ * içinde. Kapalıyken (süpervizörsüz testler): son 5 dakikadaki doğrulanmış istek.
  */
-function pencereAcik(by: unknown, now: number, env: NodeJS.ProcessEnv): boolean {
+function pencereAcik(by: unknown, now: number): boolean {
   if (typeof by !== 'string' || !by.trim()) return false
   const k = by.trim().toLowerCase()
-  if (tur && !pencereEski(env)) {
+  if (tur) {
     const p = tur.principals.get(k)
     return !!p && p.window && now - p.at <= IZIN_PENCERE_MS
   }
@@ -290,31 +298,80 @@ function pencereAcik(by: unknown, now: number, env: NodeJS.ProcessEnv): boolean 
   return t !== undefined && now - t.at <= IZIN_PENCERE_MS
 }
 
+/**
+ * Görev 31 (C2): the request `by`'s grant is bound to: its key, or undefined when there is none within 5 minutes.
+ * Turn binding on: the person's newest window event in the active turn (a greeting/"stop" after it does not renew
+ * it). Off (no supervisor: tests, tools): the last noted request; key = event id, else name@time.
+ */
+function grantTalebi(by: unknown, now: number): string | undefined {
+  if (typeof by !== 'string' || !by.trim()) return undefined
+  const k = by.trim().toLowerCase()
+  if (tur) {
+    const p = tur.principals.get(k)
+    if (!p || p.windowOlayId === undefined || p.windowAt === undefined || now - p.windowAt > IZIN_PENCERE_MS) return undefined
+    return p.windowOlayId
+  }
+  const t = sonIstekler.get(k)
+  if (!t || now - t.at > IZIN_PENCERE_MS) return undefined
+  return t.olayId ?? `${k}@${t.at}`
+}
+
+/**
+ * Görev 31 (C2): request key → the spot its first allowed grant used. At most 200 kept.
+ * V-FIX-YETKI: the spot is the floored x,y,z AND the dimension, so the same numbers in the nether are another spot.
+ * The dimension is read as written (lower case, "minecraft:" dropped); a missing one (the MCP uses the bot's dimension
+ * then) is its own key: the supervisor cannot know which dimension the bot will be in when the call runs, so "current"
+ * is never taken for a written dimension. Same rule as the MCP's PluginGuard.grantDenial (tools/test g31-yetki contract).
+ */
+const talepMerkezleri = new Map<string, string>()
+
+/** V-FIX-YETKI: grant_permission's dimension as part of the spot key ('' = not given: the bot's current dimension). */
+export function merkezBoyutu(dimension: unknown): string {
+  return String(dimension ?? '').trim().toLowerCase().replace(/^minecraft:/, '')
+}
+
+function merkezKilidi(talep: string, g: Record<string, unknown>): PermissionResult | null {
+  const xyz = [g.x, g.y, g.z]
+  if (!xyz.every((v) => typeof v === 'number' && Number.isFinite(v))) return { behavior: 'deny', message: 'x, y and z must be numbers.' }
+  const merkez = `${(xyz as number[]).map((v) => Math.floor(v)).join(',')}@${merkezBoyutu(g.dimension)}`
+  const kayitli = talepMerkezleri.get(talep)
+  if (kayitli === undefined) {
+    talepMerkezleri.set(talep, merkez)
+    if (talepMerkezleri.size > 200) talepMerkezleri.delete(talepMerkezleri.keys().next().value!)
+    return null
+  }
+  if (kayitli === merkez) return null
+  return { behavior: 'deny', message: 'This request already gave a permission at another spot (x,y,z and dimension). One request covers one spot: use one kind=area grant around it, or ask them again.' }
+}
+
 /** Görev 15 EK 2: role check for the grant/give locks (access.ts `can`); null = no role table (tests, legacy). */
 let roleCheck: ((user: string, perm: 'grantAccess' | 'give') => boolean) | null = null
 export function setRoleCheck(fn: typeof roleCheck): void { roleCheck = fn }
 /** null: grant_permission değil. deny ya da (allow için) sınırlanmış girdi döner. */
-function grantKontrol(name: string, input: unknown, env: NodeJS.ProcessEnv, now = Date.now()): PermissionResult | null {
+function grantKontrol(name: string, input: unknown, now = Date.now()): PermissionResult | null {
   if (name !== `mcp__${MINECRAFT_SERVER}__grant_permission`) return null
   const g = (input ?? {}) as Record<string, unknown>
   const by = g.grantedBy
-  if (!pencereAcik(by, now, env))
+  const talep = grantTalebi(by, now)
+  if (talep === undefined)
     return {
       behavior: 'deny',
       message:
         'İzin yalnız bu turda Discord\'da (ses/yazı) ya da sohbet kanalında kimliği doğrulanmış olarak bizzat isteyen kişinin adıyla verilebilir (grantedBy = isteyen kişi). Oyun içi fısıltı/sohbet, selam ve "dur" izin açmaz.',
     }
   if (roleCheck && !roleCheck(String(by), 'grantAccess'))
-    return { behavior: 'deny', message: 'Only the owner may grant build/area permissions (role table: grantAccess is owner-only).' }
+    return { behavior: 'deny', message: `Only the owner, or a person the owner gave grantAccess, may grant; ${String(by)} may not.` }
   const l = sinirlar(String(by))
   if (g.kind === 'area') {
     const r = g.radius
     if (r !== undefined && (typeof r !== 'number' || !(r > 0) || r > l.maxRadius))
-      return { behavior: 'deny', message: `Alan izni yarıçapı en çok ${l.maxRadius} blok; daha büyük alan için birkaç ayrı izin ver.` }
+      return { behavior: 'deny', message: `Alan izni yarıçapı en çok ${l.maxRadius} blok; yarıçapı ${l.maxRadius} ya da daha küçük ver. Bir talep tek merkez kapsar: başka bir merkez için kişiden yeni bir istek gerekir.` }
   }
   const e = g.expiresInMinutes
   if (e !== undefined && (typeof e !== 'number' || !(e > 0) || e > l.enCokDk))
     return { behavior: 'deny', message: `expiresInMinutes 1-${l.enCokDk} olmalı (süresiz izin yok).` }
+  const merkez = merkezKilidi(talep, g)
+  if (merkez) return merkez
   // Süre verilmediyse varsayılan (canUseTool updatedInput ile uygular; aracı otomatik onaylı değil).
   return { behavior: 'allow', updatedInput: e === undefined ? { ...g, expiresInMinutes: l.defaultMinutes } : g }
 }
@@ -335,10 +392,9 @@ function sinirlar(by: string): { maxRadius: number; enCokDk: number; defaultMinu
  * Task 26 B5: every lock that inspects a run_skill input reads it through the shared flattener
  * (run-skill-calls.ts, byte-identical twin of the MCP server's own unwrapping), so a lock can never check one
  * shape while the server runs another (nested params wrappers, batch wrapper ids, aliases, bare ids, nested
- * coordinates). MCMATE_LOCKS_LEGACY_SHAPES=1 restores the old per-lock scans (diagnosis only: the old scans miss
- * shapes the server accepts).
+ * coordinates). Görev 31: the old per-lock scans and their switch (MCMATE_LOCKS_LEGACY_SHAPES) are removed; a set
+ * value is ignored.
  */
-export const lockShapesLegacy = (env: NodeJS.ProcessEnv = process.env): boolean => env.MCMATE_LOCKS_LEGACY_SHAPES === '1'
 
 /**
  * `{ skillId: X, params: { steps: [X, ...] } }` with at most 4 steps runs as the batch on every server profile; the
@@ -354,7 +410,7 @@ export interface LockCall {
   skillId: string
   tail: string
   params: Record<string, unknown>
-  /** Where the call sits in the input (`$`, `$.params.steps[1]`, ...); absent in the legacy scans. */
+  /** Where the call sits in the input (`$`, `$.params.steps[1]`, ...). */
   path?: string
 }
 
@@ -386,33 +442,6 @@ export function runSkillLockView(input: unknown, env: NodeJS.ProcessEnv = proces
   return view
 }
 
-/** Old istekKilidi scan (MCMATE_LOCKS_LEGACY_SHAPES=1): top-level call and `steps`, one merged nested params level. */
-function legacyRequestCalls(input: unknown): LockCall[] {
-  const g = (input ?? {}) as Record<string, unknown>
-  const cagrilar: { skillId: unknown; params: unknown }[] = [{ skillId: g.skillId, params: g.params }]
-  if (Array.isArray(g.steps)) for (const st of g.steps) if (st && typeof st === 'object') cagrilar.push(st as { skillId: unknown; params: unknown })
-  const out: LockCall[] = []
-  for (const c of cagrilar) {
-    if (typeof c.skillId !== 'string') continue
-    let p = (c.params && typeof c.params === 'object' ? c.params : {}) as Record<string, unknown>
-    if (p.params && typeof p.params === 'object' && !Array.isArray(p.params)) p = { ...p, ...(p.params as Record<string, unknown>) }
-    out.push({ skillId: c.skillId, tail: c.skillId.split('.').pop()!.toLowerCase(), params: p })
-  }
-  return out
-}
-
-/** Old guiKilidi scan (MCMATE_LOCKS_LEGACY_SHAPES=1): top-level id, `steps` ids and `params.skillId`. */
-function legacyGuiCalls(input: unknown): LockCall[] {
-  const g = (input ?? {}) as Record<string, unknown>
-  const idler: unknown[] = [g.skillId]
-  if (Array.isArray(g.steps)) for (const st of g.steps) if (st && typeof st === 'object') idler.push((st as { skillId?: unknown }).skillId)
-  const p = g.params
-  if (p && typeof p === 'object' && !Array.isArray(p)) idler.push((p as { skillId?: unknown }).skillId)
-  return idler
-    .filter((id): id is string => typeof id === 'string')
-    .map((id) => ({ skillId: id, tail: id.trim().toLowerCase().split('.').pop()!, params: {} }))
-}
-
 const RUN_SKILL_TOOL = `mcp__${MINECRAFT_SERVER}__run_skill`
 
 /**
@@ -420,25 +449,25 @@ const RUN_SKILL_TOOL = `mcp__${MINECRAFT_SERVER}__run_skill`
  * `storage.discard_junk {force:true}` yalnız son 5 dakikada kimliği doğrulanmış istekte bulunan arkadaşın
  * adı `requestedBy` olarak verilirse geçer. MCP aynı isteği kendi olay günlüğünden de doğrular; bu ikinci kattır.
  * Task 26 B5: the calls come from the shared flattener (`view`), so every shape the MCP server unwraps is checked
- * (nested params wrapper, batch wrapper ids, params.steps, aliases, bare ids). Without `view` (legacy flag) the old scan runs.
+ * (nested params wrapper, batch wrapper ids, params.steps, aliases, bare ids).
  */
-function istekKilidi(name: string, input: unknown, env: NodeJS.ProcessEnv, now = Date.now(), view?: RunSkillLockView): PermissionResult | null {
-  if (name !== RUN_SKILL_TOOL) return null
-  for (const c of view ? view.calls : legacyRequestCalls(input)) {
+function istekKilidi(name: string, now = Date.now(), view?: RunSkillLockView): PermissionResult | null {
+  if (name !== RUN_SKILL_TOOL || !view) return null
+  for (const c of view.calls) {
     const kuyruk = c.tail
     const p = c.params
     // The skill takes a boolean; any other set value is treated as "forced" (the server refuses it anyway).
-    const zorla = view ? p.force !== undefined && p.force !== null && p.force !== false : p.force === true
+    const zorla = p.force !== undefined && p.force !== null && p.force !== false
     const gerekli = kuyruk === 'give_item' || (kuyruk === 'discard_junk' && zorla)
     if (!gerekli) continue
     const by = p.requestedBy
-    const acik = pencereAcik(by, now, env)
+    const acik = pencereAcik(by, now)
     if (acik && roleCheck && !roleCheck(String(by), 'give'))
       return { behavior: 'deny', message: `The role of ${String(by)} may not ask for items (role table: give).` }
     // The refused entry is not one of the calls that run as written (extra nesting the server ignores, or reads
     // differently per profile): say so, instead of asking for a requestedBy the model may already have given on
     // the call that runs. An input the server refuses as a whole gets that reason.
-    if (!acik && view?.ignored.has(c))
+    if (!acik && view.ignored.has(c))
       return {
         behavior: 'deny',
         message: view.shapeDenied ?? `run_skill input names ${c.skillId}${c.path ? ` at ${c.path}` : ''} in a nested form that is not run as written, and that entry has no valid requestedBy; the whole call is refused. ${RUN_SKILL_SHAPE_HINT} Put requestedBy (the verified friend who asked in this turn) in the params of each such call and drop the extra nesting.`,
@@ -478,12 +507,12 @@ export function guiKilidiAktif(env: NodeJS.ProcessEnv = process.env): boolean {
   if (env.MCMATE_GUI_LOCK === '1') return true
   return sikiProfil ?? sikiProfilMi(env)
 }
-function guiKilidi(name: string, input: unknown, env: NodeJS.ProcessEnv, now = Date.now(), view?: RunSkillLockView): PermissionResult | null {
-  if (name !== RUN_SKILL_TOOL || !guiKilidiAktif(env)) return null
-  // Task 26 B5: calls come from the shared flattener (every shape the MCP server unwraps); legacy flag: old scan.
-  const gui = (view ? view.calls : legacyGuiCalls(input)).find((c) => GUI_KILITLI_BECERILER.has(c.tail))?.skillId
+function guiKilidi(name: string, env: NodeJS.ProcessEnv, now = Date.now(), view?: RunSkillLockView): PermissionResult | null {
+  if (name !== RUN_SKILL_TOOL || !view || !guiKilidiAktif(env)) return null
+  // Task 26 B5: calls come from the shared flattener (every shape the MCP server unwraps).
+  const gui = view.calls.find((c) => GUI_KILITLI_BECERILER.has(c.tail))?.skillId
   if (!gui) return null
-  if (tur && !pencereEski(env)) {
+  if (tur) {
     // Görev 20 A2(5): bu turdaki doğrulanmış göndericilerden birinin rolünde 'gui' izni olmalı.
     for (const p of tur.principals.values()) if (p.perms.has('gui') && now - p.at <= IZIN_PENCERE_MS) return null
   } else {
@@ -501,15 +530,15 @@ function guiKilidi(name: string, input: unknown, env: NodeJS.ProcessEnv, now = D
  * Görev 20 A2(2): misafir turu (modele verilen doğrulanmamış insan olayı var, 'command' yetkili doğrulanmış
  * gönderici yok) kod düzeyinde sınırlı. permissions.guests: 'chat' (varsayılan) yalnız sohbet araçları; 'basic'
  * ek olarak salt okuma durum/bilgi araçları; 'ignore' misafir olayı zaten modele gitmez. Otonom/sistem turu
- * (insan olayı yok) kısıtlanmaz. MCMATE_GUEST_TOOLS_LEGACY=1: eski davranış (yalnız istem metni).
+ * (insan olayı yok) kısıtlanmaz. Görev 31: eski davranış bayrağı (MCMATE_GUEST_TOOLS_LEGACY) kaldırıldı; yok sayılır.
  */
 export const GUEST_CHAT_TOOLS: ReadonlySet<string> = new Set([`mcp__${BOT_SERVER}__say`, 'mcp__discord__send_message'])
 export const GUEST_BASIC_TOOLS: ReadonlySet<string> = new Set([
   ...GUEST_CHAT_TOOLS,
   ...['quick_status', 'observe_summary', 'connection_status', 'catalog_search', 'knowledge_obtain', 'minecraft_lookup'].map((t) => `mcp__${MINECRAFT_SERVER}__${t}`),
 ])
-export function misafirTuruMu(env: NodeJS.ProcessEnv = process.env): boolean {
-  if (!tur || !tur.misafir || env.MCMATE_GUEST_TOOLS_LEGACY === '1') return false
+export function misafirTuruMu(_env: NodeJS.ProcessEnv = process.env): boolean {
+  if (!tur || !tur.misafir) return false
   for (const p of tur.principals.values()) if (p.perms.has('command')) return false
   return true
 }
@@ -521,28 +550,29 @@ function misafirKilidi(name: string, env: NodeJS.ProcessEnv): PermissionResult |
 }
 
 /**
- * Görev 20 A2(1)/C20: danisman_iste yalnız turda 'advisor' izinli doğrulanmış gönderici varken ya da otonom turda;
- * `arastir:true` (web araştırması) yalnız turda 'research' izinli gönderici varken (yoksa arastir düşer, hızlı plan).
- * MCMATE_ROLE_GATE_ADVISOR=0: eski davranış.
+ * Görev 20 A2(1)/C20: ask_advisor yalnız turda 'advisor' izinli doğrulanmış gönderici varken ya da otonom turda;
+ * `research:true` (web araştırması) yalnız turda 'research' izinli gönderici varken (yoksa research düşer, hızlı plan).
+ * Görev 31: eski davranış bayrağı (MCMATE_ROLE_GATE_ADVISOR=0) kaldırıldı; yok sayılır.
  */
 function danismanKilidi(name: string, input: unknown, env: NodeJS.ProcessEnv): { red?: PermissionResult; input: unknown } {
-  if (name !== `mcp__${BOT_SERVER}__danisman_iste` || !tur || env.MCMATE_ROLE_GATE_ADVISOR === '0') return { input }
+  if (name !== `mcp__${BOT_SERVER}__ask_advisor` || !tur) return { input }
   const kisiler = [...tur.principals.values()]
   if (kisiler.length && !kisiler.some((p) => p.perms.has('advisor')))
     return { red: { behavior: 'deny', message: 'Bu turdaki isteyenin rolünde danışman (advisor) izni yok; kendin karar ver.' }, input }
   const g = (input ?? {}) as Record<string, unknown>
-  if (g.arastir !== true || turArastirmaIzni(env)) return { input }
-  const { arastir: _a, ...kalan } = g
+  if (g.research !== true || turArastirmaIzni(env)) return { input }
+  const { research: _a, ...kalan } = g
   return { input: kalan }
 }
 
 /**
- * Görev 20 A2(1)/C20: bu turda web araştırması (danisman_iste arastir:true) açılabilir mi: turda 'research' izinli
- * doğrulanmış gönderici olmalı. danisman_iste otomatik onaylı (allowedTools) olduğundan canUseTool'un updatedInput'u
- * uygulanmaz; araç işleyicisi (advisor.ts) bunu ayrıca sorar. Tur bağlama yoksa ya da MCMATE_ROLE_GATE_ADVISOR=0: true.
+ * Görev 20 A2(1)/C20: bu turda web araştırması (ask_advisor research:true) açılabilir mi: turda 'research' izinli
+ * doğrulanmış gönderici olmalı. ask_advisor otomatik onaylı (allowedTools) olduğundan canUseTool'un updatedInput'u
+ * uygulanmaz; araç işleyicisi (advisor.ts) bunu ayrıca sorar. Tur bağlama yoksa: true. Ortam argümanı Görev 31'den
+ * beri kullanılmaz (MCMATE_ROLE_GATE_ADVISOR kaldırıldı).
  */
-export function turArastirmaIzni(env: NodeJS.ProcessEnv = process.env): boolean {
-  if (!tur || env.MCMATE_ROLE_GATE_ADVISOR === '0') return true
+export function turArastirmaIzni(_env: NodeJS.ProcessEnv = process.env): boolean {
+  if (!tur) return true
   for (const p of tur.principals.values()) if (p.perms.has('research')) return true
   return false
 }
@@ -552,23 +582,23 @@ export function decide(name: string, input: unknown, env: NodeJS.ProcessEnv = pr
     return {
       behavior: 'deny',
       message: isAgent(name)
-        ? 'Alt ajan yok: plan/inşa için danisman_iste kullan (Sonnet danışman plan gönderir).'
+        ? 'Alt ajan yok: plan/inşa için ask_advisor kullan (Sonnet danışman plan gönderir).'
         : `Araç izinli değil: ${name}`,
     }
   const discordRed = decideDiscord(name, input) // discord-mcp.ts: yalnız yazı kanalı
   if (discordRed) return discordRed
   const misafir = misafirKilidi(name, env)
   if (misafir) return misafir
-  const grant = grantKontrol(name, input, env)
+  const grant = grantKontrol(name, input)
   if (grant?.behavior === 'deny') return grant
-  // Task 26 B5: one flattened view of a run_skill input for every lock below (legacy flag: per-lock old scans).
-  const view = name === RUN_SKILL_TOOL && !lockShapesLegacy(env) ? runSkillLockView(input, env) : undefined
-  const istek = istekKilidi(name, input, env, undefined, view)
+  // Task 26 B5: one flattened view of a run_skill input for every lock below.
+  const view = name === RUN_SKILL_TOOL ? runSkillLockView(input, env) : undefined
+  const istek = istekKilidi(name, undefined, view)
   if (istek) return istek
   const danisma = danismanKilidi(name, input, env)
   if (danisma.red) return danisma.red
   input = danisma.input
-  const gui = guiKilidi(name, input, env, undefined, view)
+  const gui = guiKilidi(name, env, undefined, view)
   if (gui) return gui
   // A shape the server refuses (or one too deep to scan) runs nothing there; refuse it here too, so a future
   // difference between the two unwrappers can only ever fail closed.

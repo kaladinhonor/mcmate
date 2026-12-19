@@ -147,7 +147,7 @@ test('B9b: MCMATE_VOICE_CLOUD_ALLOW_HTTP=1 is the way back (same switch as the v
   const nc = settingsNotices(quiet, { CLAUDE_CODE_USE_BEDROCK: '1', CLAUDE_CODE_USE_VERTEX: '', CLAUDE_CODE_USE_FOUNDRY: '0', CLAUDE_CODE_USE_POWERSHELL_TOOL: '1' })
   assert.equal(nc.length, 1)
   assert.match(nc[0]!, /^CLAUDE_CODE_USE_BEDROCK is set in the environment but is not passed/)
-  assert.deepEqual(settingsNotices(quiet, { CLAUDE_CODE_USE_BEDROCK: '1', MCMATE_CHILD_HOST_ENV: 'inherit' }), [], 'passed through: nothing to say')
+  assert.equal(settingsNotices(quiet, { CLAUDE_CODE_USE_BEDROCK: '1', MCMATE_CHILD_HOST_ENV: 'inherit' }).length, 1, 'the removed switch passes nothing through: still named')
 })
 
 // The bridge reads the raw file and applies its own copy of the rule; the two must not drift apart.

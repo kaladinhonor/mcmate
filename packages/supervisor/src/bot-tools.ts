@@ -24,12 +24,15 @@ export interface SayOptions {
 }
 
 /** Header the voice bridge checks on POST /say (same header and key as the supervisor's /event). */
-export const SAY_KEY_HEADER = 'x-mcai-olay'
+export const SAY_KEY_HEADER = 'x-mcmate-event-key'
+/** Görev 31: the header's name before the rename. Sent too for one release, so a bridge one release older accepts /say. */
+export const LEGACY_SAY_KEY_HEADER = 'x-mcai-olay'
 const SAY_KEY_SHAPE = /^[A-Za-z0-9_-]{24,128}$/
 
 /**
  * The key the voice bridge validates /say with (ses/src/event.js olayAnahtari): the NEWEST valid file of
- * `<root>/.runtime/olay-anahtari` and the older `<root>/packages/.runtime/olay-anahtari`, else MCAI_OLAY_ANAHTARI.
+ * `<root>/.runtime/olay-anahtari` and the older `<root>/packages/.runtime/olay-anahtari`, else MCMATE_EVENT_KEY
+ * (older name MCAI_OLAY_ANAHTARI).
  * Returns null when there is none; the value is never logged.
  */
 export function bridgeSayKey(root: string = INSTALL_ROOT, env: NodeJS.ProcessEnv = process.env): string | null {
@@ -45,7 +48,7 @@ export function bridgeSayKey(root: string = INSTALL_ROOT, env: NodeJS.ProcessEnv
     }
   }
   if (best) return best.key
-  const e = env.MCAI_OLAY_ANAHTARI?.trim()
+  const e = (env.MCMATE_EVENT_KEY ?? env.MCAI_OLAY_ANAHTARI)?.trim()
   return e && SAY_KEY_SHAPE.test(e) ? e : null
 }
 
@@ -115,7 +118,7 @@ export async function sayViaBridge(
   try {
     res = await f(new URL(bekle ? `/say?bekle=1&ms=${SAY_BEKLE_MS}` : '/say', o.url), {
       method: 'POST',
-      headers: { 'content-type': 'application/json', ...(key ? { [SAY_KEY_HEADER]: key } : {}) },
+      headers: { 'content-type': 'application/json', ...(key ? { [SAY_KEY_HEADER]: key, [LEGACY_SAY_KEY_HEADER]: key } : {}) },
       body,
       signal: AbortSignal.timeout(o.timeoutMs + (bekle ? SAY_BEKLE_MS : 0)),
     })
@@ -131,7 +134,7 @@ export async function sayViaBridge(
       ? `the voice bridge requires a /say key (HTTP 401) and the key was withheld: ${unsafeUrl}`
       : key
       ? 'the voice bridge refused the /say key (HTTP 401): bridge and supervisor read different keys; restart the bridge after the supervisor so both use <root>/.runtime/olay-anahtari'
-      : 'the voice bridge requires a /say key (HTTP 401) and none was found (<root>/.runtime/olay-anahtari or MCAI_OLAY_ANAHTARI); start the supervisor before the bridge, or set MCMATE_SAY_REQUIRE_KEY=0 on the bridge for the old behaviour'
+      : 'the voice bridge requires a /say key (HTTP 401) and none was found (<root>/.runtime/olay-anahtari or MCMATE_EVENT_KEY); start the supervisor before the bridge'
     if (o.warn) o.warn(mesaj)
     else if (!sayKeyWarned) {
       sayKeyWarned = true
@@ -171,7 +174,7 @@ export function createBotServer(o: {
    * it replaces istekId/replyTo.
    */
   hedef?: (to?: string) => { istekId?: string; replyTo?: string } | { hata: string }
-  /** Görev 7 B': ek araçlar (ör. danisman_iste; yalnız danışman açıkken verilir, A kolunda araç yok). */
+  /** Görev 7 B': ek araçlar (ör. ask_advisor; yalnız danışman açıkken verilir, A kolunda araç yok). */
   ekAraclar?: SdkMcpToolDefinition<any>[]
 }) {
   const wrap =

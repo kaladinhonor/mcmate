@@ -161,9 +161,9 @@ function v6Gruplar(ip: string): number[] | null {
   let s = ip
   const v4 = s.match(/(\d+\.\d+\.\d+\.\d+)$/)
   if (v4) {
-    const n = v4Sayi(v4[1])
+    const n = v4Sayi(v4[1]!)
     if (n === null) return null
-    s = s.slice(0, s.length - v4[1].length) + (n >>> 16).toString(16) + ':' + (n & 0xffff).toString(16)
+    s = s.slice(0, s.length - v4[1]!.length) + (n >>> 16).toString(16) + ':' + (n & 0xffff).toString(16)
   }
   const iki = s.split('::')
   if (iki.length > 2) return null
@@ -193,15 +193,15 @@ export function ozelAdresMi(ip: string): boolean {
   if (!net.isIPv6(s)) return true
   const g = v6Gruplar(s)
   if (!g) return true
-  const gomulu = () => v4Ozel(((g[6] << 16) | g[7]) >>> 0)
+  const gomulu = () => v4Ozel(((g[6]! << 16) | g[7]!) >>> 0)
   if (g.slice(0, 6).every((x) => x === 0)) return true // ::, ::1, ::a.b.c.d (eski v4-uyumlu)
   if (g.slice(0, 5).every((x) => x === 0) && g[5] === 0xffff) return gomulu() // ::ffff:a.b.c.d
   if (g.slice(0, 4).every((x) => x === 0) && g[4] === 0xffff && g[5] === 0) return gomulu() // ::ffff:0:a.b.c.d
   if (g[0] === 0x64 && g[1] === 0xff9b) return g.slice(2, 6).every((x) => x === 0) ? gomulu() : true // NAT64
-  if (g[0] === 0x2002) return v4Ozel(((g[1] << 16) | g[2]) >>> 0) // 6to4
-  if ((g[0] & 0xe000) !== 0x2000) return true // 2000::/3 dışı
-  if (g[0] === 0x2001 && (g[1] < 0x200 || g[1] === 0xdb8)) return true // Teredo/IETF, belgeleme
-  if (g[0] === 0x3fff && g[1] < 0x1000) return true // belgeleme (3fff::/20)
+  if (g[0] === 0x2002) return v4Ozel(((g[1]! << 16) | g[2]!) >>> 0) // 6to4
+  if ((g[0]! & 0xe000) !== 0x2000) return true // 2000::/3 dışı
+  if (g[0] === 0x2001 && (g[1]! < 0x200 || g[1] === 0xdb8)) return true // Teredo/IETF, belgeleme
+  if (g[0] === 0x3fff && g[1]! < 0x1000) return true // belgeleme (3fff::/20)
   return false
 }
 
@@ -288,7 +288,7 @@ export function dosyaAdiTemizle(ad: string): { ok: true; ad: string } | { ok: fa
   const yasak = uzantilar.find((u) => YASAK_UZANTILAR.has(u))
   if (yasak) return red('uzanti_yasak', `Çalıştırılabilir/betik uzantısı yasak (${yasak}).`)
   const son = uzantilar[uzantilar.length - 1]
-  if (!IZINLI_UZANTILAR.has(son)) return red('uzanti_yasak', `İzinsiz uzantı (${son}); izinli: ${[...IZINLI_UZANTILAR].join(' ')}`)
+  if (!IZINLI_UZANTILAR.has(son!)) return red('uzanti_yasak', `İzinsiz uzantı (${son}); izinli: ${[...IZINLI_UZANTILAR].join(' ')}`)
   if (AYRILMIS_AD.test(parcalar[0])) return red('ad_gecersiz', `Windows ayrılmış adı kullanılamaz (${parcalar[0]}).`)
   if (t.length > AD_EN_COK) {
     const uz = t.slice(t.lastIndexOf('.'))
@@ -305,7 +305,7 @@ export function klasorAdiTemizle(ad: string): { ok: true; ad: string } | Red {
   if (yolKarakteriVar(t)) return red('yol_kacisi', '..')
   t = t.replace(/^\.+/, '').replace(/\.+$/, '').slice(0, AD_EN_COK)
   if (!t) return red('ad_gecersiz', 'boş klasör adı')
-  if (AYRILMIS_AD.test(t.split('.')[0])) return red('ad_gecersiz', 'ayrılmış ad')
+  if (AYRILMIS_AD.test(t.split('.')[0]!)) return red('ad_gecersiz', 'ayrılmış ad')
   return { ok: true, ad: t }
 }
 
@@ -319,7 +319,7 @@ export function guvenliYol(kok: string, goreli: string): string | null {
   if (goreli.includes('\u0000') || goreli.includes(':')) return null
   for (const p of goreli.split(/[\\/]+/)) {
     if (!p || p === '.') continue
-    if (/^\.+$/.test(p) || /[. ]$/.test(p) || AYRILMIS_AD.test(p.split('.')[0])) return null
+    if (/^\.+$/.test(p) || /[. ]$/.test(p) || AYRILMIS_AD.test(p.split('.')[0]!)) return null
   }
   const win = process.platform === 'win32'
   // '\\' is a separator in the segment check above; on POSIX path.resolve would keep it as a file-name character

@@ -62,11 +62,11 @@ function yapiNbt(): Buffer {
 const kancaGirdisi = (tool_input: unknown) =>
   ({ hook_event_name: 'PreToolUse', tool_name: 'mcp__minecraft__run_skill', tool_input, tool_use_id: 't1', session_id: 's', transcript_path: '', cwd: '' }) as any
 
-test('G8 bağlama: sema araçları izin listesinde; ekBotAraclari sema_bilgi/sema_insa içerir', () => {
-  assert.equal(isToolAllowed('mcp__bot__sema_bilgi'), true)
-  assert.equal(isToolAllowed('mcp__bot__sema_insa'), true)
+test('G8 bağlama: sema araçları izin listesinde; ekBotAraclari schematic_info/schematic_build içerir', () => {
+  assert.equal(isToolAllowed('mcp__bot__schematic_info'), true)
+  assert.equal(isToolAllowed('mcp__bot__schematic_build'), true)
   const s = sup(tmp('mcai-g8k-'))
-  assert.ok(s.ekBotAraclari().some((t) => t.name === 'sema_insa'))
+  assert.ok(s.ekBotAraclari().some((t) => t.name === 'schematic_build'))
 })
 
 test('G8 bağlama: semaGenisletKancasi {sema, parca} → mutlak placements (updatedInput), köken yoksa deny, semasız dokunmaz', async () => {
@@ -76,10 +76,10 @@ test('G8 bağlama: semaGenisletKancasi {sema, parca} → mutlak placements (upda
   // Köken yokken genişletme reddedilir
   const r0: any = await s.semaGenisletKancasi(kancaGirdisi({ skillId: 'building.place_blueprint_resilient', params: { sema: 'ev.nbt', parca: 1 } }), 't1', { signal: new AbortController().signal })
   assert.equal(r0.hookSpecificOutput.permissionDecision, 'deny')
-  // Durum (konum) verilip sema_insa parca 1 çağrılınca köken kurulur
+  // Durum (konum) verilip schematic_build parca 1 çağrılınca köken kurulur
   s.sonMcpDurum = { ts: Date.now(), d: { connected: true, activity: 'idle', position: { x: 100.4, y: 64, z: 200.9 }, inventorySummary: [] } }
-  const arac = s.ekBotAraclari().find((t) => t.name === 'sema_insa')!
-  const cevap: any = await (arac as any).handler({ dosya: 'ev.nbt', parca: 1 }, {})
+  const arac = s.ekBotAraclari().find((t) => t.name === 'schematic_build')!
+  const cevap: any = await (arac as any).handler({ file: 'ev.nbt', part: 1 }, {})
   assert.match(cevap.content[0].text, /run_skill/)
   const r: any = await s.semaGenisletKancasi(kancaGirdisi({ skillId: 'building.place_blueprint_resilient', params: { sema: 'ev.nbt', parca: 1 } }), 't1', { signal: new AbortController().signal })
   assert.equal(r.hookSpecificOutput.permissionDecision, 'allow')

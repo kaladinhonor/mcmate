@@ -12,7 +12,7 @@ export function createSetbackGuard(ctx: McpContext) {
   // position corrections in a short window (default 5 in 1 s, or 8 in 5 s) stop all movement, end the
   // running job with SETBACK_STORM (normal job_failed push to the supervisor) and hold still for 1.5 s
   // (doubled on a repeat within 30 s) so only teleport confirmations go out. Login/spawn/respawn grace
-  // and big teleports (> 8 blocks) are not counted. Off: MCAI_SETBACK_BEKCI=0.
+  // and big teleports (> 8 blocks) are not counted. Off: MCMATE_SETBACK_GUARD=0.
   const setbackConfig = setbackStormOptionsFromEnv()
   const setbackDetector = new SetbackStormDetector(setbackConfig.options, Date.now, setbackConfig.enabled)
   let setbackBot: unknown
@@ -84,11 +84,11 @@ export function createSetbackGuard(ctx: McpContext) {
   }
   // Gorev 7 D devri: attach when MineflayerBody creates the bot (first packets included, every reconnect).
   // A bot created before this point (none in practice) is picked up once here. Old 200 ms polling of the
-  // private field: MCAI_SETBACK_YOKLAMA=1.
+  // private field: MCMATE_SETBACK_POLL=1 (older name MCAI_SETBACK_YOKLAMA).
   const currentRawBot = (): unknown => (ctx.rawBody as unknown as { bot?: unknown }).bot
   ctx.onBotCreatedHook = attachSetbackToBot
   attachSetbackToBot(currentRawBot())
-  const setbackAttachTimer = process.env.MCAI_SETBACK_YOKLAMA === '1' ? setInterval(() => attachSetbackToBot(currentRawBot()), 200) : undefined
+  const setbackAttachTimer = (process.env.MCMATE_SETBACK_POLL ?? process.env.MCAI_SETBACK_YOKLAMA) === '1' ? setInterval(() => attachSetbackToBot(currentRawBot()), 200) : undefined
   setbackAttachTimer?.unref()
   const setbackHoldWait = async (): Promise<void> => {
     const left = setbackDetector.holdRemainingMs()

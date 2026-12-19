@@ -113,9 +113,9 @@ test('C13 gate rules: closed by a stop; opened by the end of the turn, a new tur
   assert.deepEqual(g.closedBy, STOP)
 
   // Action tools, and anything unknown, are refused; observation, chat, notes and stopping tools are not.
-  for (const t of [RUN, 'mcp__minecraft__mark_location', 'mcp__minecraft__grant_permission', 'mcp__minecraft__inspect_container', 'mcp__minecraft__inspect_villager', 'mcp__bot__sema_insa', 'mcp__bot__danisman_iste', 'Agent', 'mcp__minecraft__some_new_tool'])
+  for (const t of [RUN, 'mcp__minecraft__mark_location', 'mcp__minecraft__grant_permission', 'mcp__minecraft__inspect_container', 'mcp__minecraft__inspect_villager', 'mcp__bot__schematic_build', 'mcp__bot__ask_advisor', 'Agent', 'mcp__minecraft__some_new_tool'])
     assert.match(g.refusal(t) ?? '', /Alice said stop/, t)
-  for (const t of ['mcp__minecraft__quick_status', 'mcp__minecraft__query_inventory', 'mcp__minecraft__cancel_action', 'mcp__minecraft__revoke_permission', 'mcp__bot__say', 'mcp__bot__notes_edit', 'mcp__bot__sema_iptal', 'mcp__discord__send_message'])
+  for (const t of ['mcp__minecraft__quick_status', 'mcp__minecraft__query_inventory', 'mcp__minecraft__cancel_action', 'mcp__minecraft__revoke_permission', 'mcp__bot__say', 'mcp__bot__notes_edit', 'mcp__bot__schematic_cancel', 'mcp__discord__send_message'])
     assert.equal(g.refusal(t), null, t)
   // Every free tool is one the supervisor offers at all (no stale names in the list).
   for (const t of STOP_GATE_FREE_TOOLS) assert.ok(isToolAllowed(t, {}), `free tool is a known tool: ${t}`)
@@ -165,7 +165,7 @@ test('C13: verified stop while a turn is open -> action tools refused in that tu
       assert.equal(r.karar, 'deny', JSON.stringify(input))
       assert.match(r.neden, /Alice said stop/)
     }
-    for (const t of ['mcp__minecraft__mark_location', 'mcp__minecraft__grant_permission', 'mcp__bot__sema_insa', 'mcp__bot__danisman_iste'])
+    for (const t of ['mcp__minecraft__mark_location', 'mcp__minecraft__grant_permission', 'mcp__bot__schematic_build', 'mcp__bot__ask_advisor'])
       assert.match((await hook(s, t, {})).neden, /said stop/, t)
     // Observation, chat and stopping stay available.
     for (const t of ['mcp__minecraft__quick_status', 'mcp__minecraft__cancel_action', 'mcp__minecraft__revoke_permission', 'mcp__minecraft__query_inventory'])
@@ -367,8 +367,9 @@ test('K3: after a stop, a greeting from another verified friend does not re-open
     }
     // Second review: an acknowledgement, the bot's name alone and a stop phrase the stop matcher does not know
     // are not requests either. (Görev 31 M7: "please stop" and "stop it" became model-free stops of their own, so the
-    // unknown stop phrases here are longer ones.)
-    for (const text of ['stop right there', 'just stop now', 'Botley stop it now', 'tamam', 'evet', 'ok', 'yes', 'haha', 'Botley']) {
+    // unknown stop phrases here are longer ones; V-FIX-UYUM: "just stop now" and "stop it now" became model-free stops
+    // too, so these keep a word the stop matcher does not take as filler, "there".)
+    for (const text of ['stop right there', 'just stop right there', 'Botley stop it right there', 'tamam', 'evet', 'ok', 'yes', 'haha', 'Botley']) {
       bobSays(s, text, (t += 100))
       assert.equal(s.stopGate.closedBy?.by, 'Alice', `gate still closed after "${text}"`)
     }

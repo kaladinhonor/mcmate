@@ -315,11 +315,13 @@ test('B1 (real CLI): layer 1 alone is enough (isolation off: MCMATE_CLAUDE_CONFI
   assert.equal(r.requests.some(foreign), false, r.diag)
 })
 
-test('B1 (real CLI): layer 2 alone is enough (markers forwarded: MCMATE_CHILD_HOST_ENV=inherit)', { skip, timeout: 150_000 }, async (t) => {
+// Görev 31: MCMATE_CHILD_HOST_ENV was removed, so the marker is handed over as a deliberate extra value (applied last,
+// unfiltered) to reach the child anyway.
+test('B1 (real CLI): layer 2 alone is enough (marker forwarded as an extra value)', { skip, timeout: 150_000 }, async (t) => {
   const cfgDir = sdkTempDir('g26-b1-cfg-')
   try {
-    const base = cleanBase({ ...HOST_MARKERS, ANTHROPIC_API_KEY: FAKE_KEY, MCMATE_CHILD_HOST_ENV: 'inherit', MCMATE_CLAUDE_CONFIG_DIR: cfgDir })
-    const extra = claudeChildExtraEnv({ auth: 'api-key', apiKeyEnv: 'ANTHROPIC_API_KEY' }, { ANTHROPIC_BASE_URL: catcherUrl }, base)
+    const base = cleanBase({ ...HOST_MARKERS, ANTHROPIC_API_KEY: FAKE_KEY, MCMATE_CLAUDE_CONFIG_DIR: cfgDir })
+    const extra = { ...claudeChildExtraEnv({ auth: 'api-key', apiKeyEnv: 'ANTHROPIC_API_KEY' }, { ANTHROPIC_BASE_URL: catcherUrl }, base), ...HOST_MARKERS }
     const r = await runChild(base, extra)
     t.diagnostic(r.diag)
     assert.equal(r.childEnv.CLAUDE_CODE_ENTRYPOINT, 'claude-desktop', 'the marker really reached the child in this test')
@@ -335,12 +337,12 @@ test('B1 (real CLI): layer 2 alone is enough (markers forwarded: MCMATE_CHILD_HO
   }
 })
 
-// CONTROL (always on): both rollback flags = the configuration before the fix. The child must send the profile's
+// CONTROL (always on): the marker forwarded (as an extra value) with the isolation off = the configuration before the fix. The child must send the profile's
 // login (here: the fake one) instead of the configured key. That is the defect, reproduced on any machine; without
 // this result the four tests above would pass with or without the fix.
 test('B1 control (real CLI): the pre-fix configuration sends the profile login instead of the configured key', { skip: skipProfileLogin, timeout: 150_000 }, async (t) => {
-  const base = cleanBase({ ...HOST_MARKERS, ANTHROPIC_API_KEY: FAKE_KEY, MCMATE_CHILD_HOST_ENV: 'inherit', MCMATE_CLAUDE_CONFIG_DIR: 'home' })
-  const extra = claudeChildExtraEnv({ auth: 'api-key', apiKeyEnv: 'ANTHROPIC_API_KEY' }, { ANTHROPIC_BASE_URL: catcherUrl }, base)
+  const base = cleanBase({ ...HOST_MARKERS, ANTHROPIC_API_KEY: FAKE_KEY, MCMATE_CLAUDE_CONFIG_DIR: 'home' })
+  const extra = { ...claudeChildExtraEnv({ auth: 'api-key', apiKeyEnv: 'ANTHROPIC_API_KEY' }, { ANTHROPIC_BASE_URL: catcherUrl }, base), ...HOST_MARKERS }
   const r = await runChild(base, extra)
   t.diagnostic(r.diag)
   assert.equal(r.childEnv.CLAUDE_CODE_ENTRYPOINT, 'claude-desktop', 'the marker reached the child')
@@ -381,13 +383,13 @@ test('N0 (real CLI): an inherited CLAUDE_CODE_USE_BEDROCK does not move the chil
   }
 })
 
-// CONTROL: the switch forwarded as before the fix (MCMATE_CHILD_HOST_ENV=inherit). The child leaves the configured
+// CONTROL: the switch forwarded as before the fix (now only possible as a deliberate extra value). The child leaves the configured
 // endpoint and key: nothing arrives at the catcher and the run does not succeed.
 test('N0 control (real CLI): with the switch forwarded the child never asks the configured endpoint', { skip, timeout: 150_000 }, async (t) => {
   const cfgDir = sdkTempDir('g26-n0-cfg-')
   try {
-    const base = cleanBase({ ...CLOUD_SWITCH, ANTHROPIC_API_KEY: FAKE_KEY, MCMATE_CHILD_HOST_ENV: 'inherit', MCMATE_CLAUDE_CONFIG_DIR: cfgDir })
-    const extra = claudeChildExtraEnv({ auth: 'api-key', apiKeyEnv: 'ANTHROPIC_API_KEY' }, { ANTHROPIC_BASE_URL: catcherUrl }, base)
+    const base = cleanBase({ ...CLOUD_SWITCH, ANTHROPIC_API_KEY: FAKE_KEY, MCMATE_CLAUDE_CONFIG_DIR: cfgDir })
+    const extra = { ...claudeChildExtraEnv({ auth: 'api-key', apiKeyEnv: 'ANTHROPIC_API_KEY' }, { ANTHROPIC_BASE_URL: catcherUrl }, base), ...CLOUD_SWITCH }
     const r = await runChild(base, extra)
     t.diagnostic(r.diag)
     assert.equal(r.childEnv.CLAUDE_CODE_USE_BEDROCK, '1', 'the switch reached the child in this test')

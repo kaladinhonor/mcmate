@@ -1,3 +1,4 @@
+// @ts-check
 // Channel registry (Task 14 item 2, TASARIM §12). A channel is a manifest plus a factory that returns a
 // ChannelAdapter. Built-in channels register in ./index.js with static imports; nothing is loaded dynamically.
 //

@@ -80,8 +80,8 @@ test('cave spider: fight back (even unarmed) instead of a futile retreat; crowds
   assert.equal(d.priority, 91)
   assert.equal(evaluateQuickReflex({ ...near, health: 5 }).type, 'defend', 'Gorev 7 M1: the spider defend lasts down to 3 hp')
   assert.equal(evaluateQuickReflex({ ...near, health: 3 }).type, 'retreat', 'at <= 3 the defend would abort: retreat / cornered fight')
-  process.env.MCAI_SPIDER_ESIK_ESKI = '1'
-  try { assert.equal(evaluateQuickReflex({ ...near, health: 5 }).type, 'retreat', 'old threshold 6') } finally { delete process.env.MCAI_SPIDER_ESIK_ESKI }
+  process.env.MCMATE_SPIDER_THRESHOLD_LEGACY = '1'
+  try { assert.equal(evaluateQuickReflex({ ...near, health: 5 }).type, 'retreat', 'old threshold 6') } finally { delete process.env.MCMATE_SPIDER_THRESHOLD_LEGACY }
   assert.equal(evaluateQuickReflex(near, undefined, new Set([9])).type, 'retreat', 'skipped (unreachable) target')
   const crowd = { ...near, nearby: { visibleHostiles: [{ id: 9, name: 'cave_spider', distance: 0.8 }, { id: 10, name: 'cave_spider', distance: 2 }, { id: 11, name: 'zombie', distance: 5 }] } }
   assert.notEqual(evaluateQuickReflex(crowd).type, 'defend')

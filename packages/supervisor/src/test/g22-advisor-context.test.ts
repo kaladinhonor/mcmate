@@ -1,6 +1,6 @@
 // Görev 22 D: danışman bağlamı. Önbellek dostu düzen (sabit önek sistem isteminde, değişkenler kullanıcı isteminde),
 // oyuncunun son N turunun özeti, eski düzen bayrağı (MCMATE_ADVISOR_CONTEXT_LEGACY=1), ayar okuma
-// (MCMATE_ADVISOR_RECENT_TURNS / sonTurSayisi), danisman_iste açıklaması ve bot/CLAUDE.md "ne zaman danışılır".
+// (MCMATE_ADVISOR_RECENT_TURNS / sonTurSayisi), ask_advisor açıklaması ve bot/CLAUDE.md "ne zaman danışılır".
 // Gerçek model/API çağrısı yok (sahte çağırıcı).
 import './fixtures/settings-fixture.js'
 import { test } from 'node:test'
@@ -223,7 +223,7 @@ test('G22 D: MCMATE_ADVISOR_CONTEXT_LEGACY=1 → eski sistem istemi ve eski kull
     assert.match(c.istem, /Otonom hedefler/)
     assert.doesNotMatch(c.istem, /Son oyuncu turları/)
     const d = new Danisman({ ayar: { ...DANISMAN_VARSAYILAN }, yaz: () => {}, ilet: () => {}, cagirici: async () => sonuc() })
-    assert.doesNotMatch(String((d.danismanAraciTanimi() as any).description), /ÇAĞIRMA/)
+    assert.doesNotMatch(String((d.danismanAraciTanimi() as any).description), /DO NOT CALL/)
   })
   // eski fonksiyon (plugin-companion da kullanır) değişmedi: beceri listesi kullanıcı isteminde
   assert.match(danismaIstemi({ tetik: 'periyodik', gerekce: 'x', durum: null, isler: [] }), /Beceriler: /)
@@ -243,19 +243,20 @@ test('G22 D: sonTurSayisi ayarı: varsayılan 6, ham ayar alanı, ortam önceli�
 })
 
 // ---- ne zaman danışılır (kaba metin) ----
-test('G22 D: danisman_iste açıklaması ve bot/CLAUDE.md Plan sözleşmesi yeni koşulları içerir', () => {
+test('G22 D: ask_advisor açıklaması (İngilizce) ve bot/CLAUDE.md Plan sözleşmesi yeni koşulları içerir', () => {
   const d = new Danisman({ ayar: { ...DANISMAN_VARSAYILAN }, yaz: () => {}, ilet: () => {}, cagirici: async () => sonuc() })
   const ac = String((d.danismanAraciTanimi() as any).description)
   const md = fs.readFileSync(path.join(BOT_DIR, 'CLAUDE.md'), 'utf8')
-  const TR = [/ÇAĞIR:/, /3\+ adımlı\/inşa\/araştırma/, /aynı hata koduyla 2 kez/, /plan bitti\/bırakıldı/, /eşya kurtarma/, /sıkışma/, /ÇAĞIRMA:/, /tek beceriyle biten iş/, /tehlike anı \(önce refleks\/kaç\)/, /aktif danışman planı varken/, /meşgul\/bütçe dolu/, /arastir/]
+  const TR = [/ÇAĞIR:/, /3\+ adımlı\/inşa\/araştırma/, /aynı hata koduyla 2 kez/, /plan bitti\/bırakıldı/, /eşya kurtarma/, /sıkışma/, /ÇAĞIRMA:/, /tek beceriyle biten iş/, /tehlike anı \(önce refleks\/kaç\)/, /aktif danışman planı varken/, /meşgul\/bütçe dolu/, /research/]
   // Açık kaynak dağıtımında bot/CLAUDE.md İngilizcedir (aynı kurallar, İngilizce başlık ve ifadeler).
-  const EN = [/CALL:/, /multi-step\/build\/research/, /failed twice with the same error code/, /finished or was dropped/, /recovering items/, /stuck/, /DO NOT CALL:/, /work one skill finishes/, /danger \(reflex\/flee first\)/, /while an advisor plan is active/, /busy\/budget used up/, /arastir/]
+  const EN = [/CALL:/, /multi-step\/build\/research/, /failed twice with the same error code/, /finished or was dropped/, /recovering items/, /stuck/, /DO NOT CALL:/, /work one skill finishes/, /danger \(reflex\/flee first\)/, /while an advisor plan is active/, /busy\/budget used up/, /research/]
   const tr = md.includes('## Plan sözleşmesi')
   const bolum = tr
     ? md.slice(md.indexOf('## Plan sözleşmesi'), md.indexOf('## Karar kuralları'))
     : md.slice(md.indexOf('## Plan contract'), md.indexOf('## Decision rules'))
   assert.ok(bolum.length > 0)
-  for (const re of TR) assert.match(ac, re, `${re} (araç)`)
+  // Görev 31: araç açıklaması İngilizce (modele görünen araç metni); Türkçe bot/CLAUDE.md ayrı denetlenir.
+  for (const re of EN) assert.match(ac, re, `${re} (araç)`)
   for (const re of tr ? TR : EN) assert.match(bolum, re, `${re} (CLAUDE.md)`)
   assert.ok(ac.length <= 700, `araç açıklaması kısa kalsın: ${ac.length}`)
 })

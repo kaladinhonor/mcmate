@@ -1,7 +1,7 @@
 // Connection decision and login budget that survive a process restart (A05-2).
 //
 // Contract (read by the supervisor status code and the launcher's
-// connection reset option): the file is `MCAI_STATE_FILE` or
+// connection reset option): the file is `MCMATE_STATE_FILE` (older name `MCAI_STATE_FILE`) or
 // `${AGENT_DB}.baglanti.json`, written atomically (tmp + rename):
 //   { "state": "online|reconnecting|stopped_<reason>", "reason": "...",
 //     "at": "<ISO>", "permanent": bool, "loginAttempts": ["<ISO>", ...] }
@@ -30,7 +30,7 @@ export const LOGIN_WINDOW_MS = 60 * 60_000
 export const STRICT_LOGINS_PER_HOUR = 4
 
 export function resolveStateFile(env: NodeJS.ProcessEnv = process.env): string {
-  const explicit = env.MCAI_STATE_FILE?.trim()
+  const explicit = (env.MCMATE_STATE_FILE ?? env.MCAI_STATE_FILE)?.trim()
   if (explicit) return resolve(explicit)
   return resolve(`${env.AGENT_DB ?? './data/agent.sqlite'}.baglanti.json`)
 }

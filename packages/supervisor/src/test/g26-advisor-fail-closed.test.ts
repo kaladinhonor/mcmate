@@ -70,7 +70,7 @@ test('class 5: the disabled selection never builds the SDK caller and its caller
   assert.equal(iyi.problem, undefined)
 })
 
-test('class 5: the advisor given the refusing caller is closed: no call, a `yapilandirma` error line, no danisman_iste tool', () => {
+test('class 5: the advisor given the refusing caller is closed: no call, a `yapilandirma` error line, no ask_advisor tool', () => {
   const { deger: sec } = sessiz(() => selectAdvisorCaller(BROKEN, { env: {} }))
   const yaz: any[] = []
   const d = new Danisman({ ayar: { ...danismanAyari({}), acik: true }, yaz: (o: any) => yaz.push(o), ilet: () => {}, cagirici: sec.caller } as any)

@@ -1,4 +1,4 @@
-// Görev 20 A14(2): köprü POST /say anahtarı (x-mcai-olay) ve replyTo ile keyfi sohbete gönderim;
+// Görev 20 A14(2): köprü POST /say anahtarı (x-mcmate-event-key; Görev 31 öncesi adı x-mcai-olay) ve replyTo ile keyfi sohbete gönderim;
 // A36(2): izinli grupta tanınmayan kişinin sesli notu STT'ye gitmez. Ağ yok (yalnız 127.0.0.1).
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -41,14 +41,31 @@ test('A14(2) /say: yanlış anahtar 401; anahtar zorunluyken anahtarsız 401, do
   const a = await sunucu({ kuyruk, saglik: () => ({}), anahtar: () => KEY, anahtarZorunlu: () => true });
   t.after(() => a.s.close());
   assert.equal((await post(a.url, { text: 'x' })).status, 401, 'anahtarsız');
-  assert.equal((await post(a.url, { text: 'x' }, { 'x-mcai-olay': 'y'.repeat(40) })).status, 401, 'yanlış anahtar');
-  assert.equal((await post(a.url, { text: 'x' }, { 'x-mcai-olay': KEY })).status, 200);
+  assert.equal((await post(a.url, { text: 'x' }, { 'x-mcmate-event-key': 'y'.repeat(40) })).status, 401, 'yanlış anahtar');
+  assert.equal((await post(a.url, { text: 'x' }, { 'x-mcmate-event-key': KEY })).status, 200);
   assert.equal(eklenen.length, 1);
   // Zorunlu değilken (geçiş: süpervizör/hub henüz başlık göndermiyor) yanlış anahtar yine 401, anahtarsız kuyruk yolu açık.
   const b = await sunucu({ kuyruk, saglik: () => ({}), anahtar: () => KEY, anahtarZorunlu: () => false });
   t.after(() => b.s.close());
-  assert.equal((await post(b.url, { text: 'x' }, { 'x-mcai-olay': 'y'.repeat(40) })).status, 401);
+  assert.equal((await post(b.url, { text: 'x' }, { 'x-mcmate-event-key': 'y'.repeat(40) })).status, 401);
   assert.equal((await post(b.url, { text: 'x' })).status, 200);
+});
+
+test('G31 /say: eski başlık x-mcai-olay bir sürüm kabul edilir, sunucu başına tek uyarı; yeni başlık kazanır', async (t) => {
+  const eklenen = [];
+  const loglar = [];
+  const a = await sunucu({ kuyruk: { ekle: (x) => { eklenen.push(x); return 1; } }, saglik: () => ({}), anahtar: () => KEY, anahtarZorunlu: () => true, log: (m) => loglar.push(m) });
+  t.after(() => a.s.close());
+  const uyarilar = () => loglar.filter((l) => l.includes('old header'));
+  assert.equal((await post(a.url, { text: 'x' }, { 'x-mcmate-event-key': KEY })).status, 200);
+  assert.deepEqual(uyarilar(), [], 'yeni başlık uyarı vermez');
+  assert.equal((await post(a.url, { text: 'x' }, { 'x-mcai-olay': KEY })).status, 200);
+  assert.equal((await post(a.url, { text: 'x' }, { 'x-mcai-olay': KEY })).status, 200);
+  assert.equal((await post(a.url, { text: 'x' }, { 'x-mcai-olay': 'y'.repeat(40) })).status, 401);
+  assert.equal((await post(a.url, { text: 'x' }, { 'x-mcmate-event-key': 'y'.repeat(40), 'x-mcai-olay': KEY })).status, 401, 'yanlış yeni anahtarı eski başlık kurtarmaz');
+  assert.equal(eklenen.length, 3);
+  assert.deepEqual(uyarilar(), ['WARNING: a request used the old header x-mcai-olay; send x-mcmate-event-key (the old name works until the next release)']);
+  assert.ok(!loglar.join('\n').includes(KEY), 'anahtar loglanmaz');
 });
 
 test('A14(2) /say replyTo: köprünün vermediği hedefe anahtarsız gönderilmez; bilinen hedef ve anahtarlı istek geçer', async (t) => {
@@ -63,7 +80,7 @@ test('A14(2) /say replyTo: köprünün vermediği hedefe anahtarsız gönderilme
   assert.equal(g.delivered.length, 0, 'keyfi sohbete teslim yok');
   assert.equal((await post(a.url, { text: 'cevap', replyTo: 'telegram:42' })).status, 200, 'köprünün kaydettiği hedef');
   assert.equal((await post(a.url, { text: 'cevap2', istekId: r.istekId })).status, 200, 'istekId ile');
-  assert.equal((await post(a.url, { text: 'yetkili', replyTo: 'telegram:7' }, { 'x-mcai-olay': KEY })).status, 200, 'anahtarlı istek kendi hedefini seçebilir');
+  assert.equal((await post(a.url, { text: 'yetkili', replyTo: 'telegram:7' }, { 'x-mcmate-event-key': KEY })).status, 200, 'anahtarlı istek kendi hedefini seçebilir');
   assert.deepEqual(g.delivered.map((d) => d.to.chatId), ['42', '42', '7']);
 });
 

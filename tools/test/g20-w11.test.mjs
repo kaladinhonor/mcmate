@@ -209,7 +209,7 @@ test('stop words: the plugin waker core copy equals the MCP isStopRequest word l
   // Görev 31: the old STOP_WORDS pattern was replaced by the voice bridge's rule (DUR_SOZ + filler lists) in every
   // copy; tools/test/g31-dur-stop-rule.test.mjs compares all four copies and the corpus.
   const plugin = path.join(ROOT, 'plugin', 'shared', 'waker-core.js')
-  const mcp = pkgFile('mcp', 'minecraft-agent-mcp', path.join('src', 'plugin-mode.ts'))
+  const mcp = pkgFile('mcp', 'minecraft-agent-mcp', path.join('src', 'plugin-mode-events.ts'))
   const re = /^const DUR_SOZ = (\/.+\/[a-z]*)\s*$/m
   const a = re.exec(fs.readFileSync(plugin, 'utf8'))?.[1]
   const b = mcp ? re.exec(fs.readFileSync(mcp, 'utf8'))?.[1] : a

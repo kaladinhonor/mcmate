@@ -317,11 +317,11 @@ export const caveSpiderFightRadius = 3
 /**
  * Below this the reflex supervisor's cave spider defend aborts, so retreat/cornered fight instead.
  * Gorev 7: 3 (running from it fails anyway; D4 died retreating at 7.5 hp). Old value 6
- * (the general criticalHealth): MCAI_SPIDER_ESIK_ESKI=1.
+ * (the general criticalHealth): MCMATE_SPIDER_THRESHOLD_LEGACY=1 (older name MCAI_SPIDER_ESIK_ESKI).
  */
 export const caveSpiderFightMinHealth = 3
 export function caveSpiderAbortHealth(): number {
-  return process.env.MCAI_SPIDER_ESIK_ESKI === '1' ? defaultReflexPolicy.criticalHealth : caveSpiderFightMinHealth
+  return (process.env.MCMATE_SPIDER_THRESHOLD_LEGACY ?? process.env.MCAI_SPIDER_ESIK_ESKI) === '1' ? defaultReflexPolicy.criticalHealth : caveSpiderFightMinHealth
 }
 
 /**

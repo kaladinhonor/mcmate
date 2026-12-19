@@ -33,7 +33,7 @@ import { settingsOf, sttCorrections, peopleHints, sttHints, voiceMemoryMode, wak
 import { CumleBolucu, stereo48kTo16kMono, wavYaz } from './audio-pcm.js';
 import { KonusmaPenceresi, karar, sozKarari, olayGonder, olayAnahtari } from './event.js';
 import { SoylemeKuyrugu, wavToDiscordPcm, oynaticidaCal, pcmSureMs } from './speak.js';
-import { apiSunucusu, sayAnahtariZorunlu, DM_USER_ID, BRIDGE_CAPS } from './http-api.js';
+import { apiSunucusu, DM_USER_ID, BRIDGE_CAPS } from './http-api.js';
 import { hizliCevapDene, cevabiKuyrugaAl, niyetBul } from './quick-reply.js';
 import { discordTextFilter, discordCoordinatesAllowed } from './coords.js';
 import { istekIsle, yeniIstekId, zamanSatiri } from './request-flow.js';
@@ -769,10 +769,9 @@ const sunucu = apiSunucusu({
   zaman,
   channels: sohbetKanallari.length ? kanallar : null,
   // Görev 20 A14(2): /say anahtarı süpervizörün olay anahtarı (her istekte güncel dosyadan).
-  // Task 26 (A14a): the key header is REQUIRED by default (the supervisor's say tool and the plugin hub send it).
-  // Old behaviour (requests without the header are accepted): MCMATE_SAY_REQUIRE_KEY=0.
+  // Task 26 (A14a): the key header is REQUIRED (the supervisor's say tool and the plugin hub send it).
   anahtar: () => olayAnahtari(),
-  anahtarZorunlu: () => sayAnahtariZorunlu(),
+  anahtarZorunlu: () => true,
   // Task 26 (Y10): `dmUserId` in the /say body -> private Discord message to that user only.
   ozelMesaj: DISCORD_AKTIF ? ozelMesajGonder : null,
 });

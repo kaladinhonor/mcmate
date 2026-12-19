@@ -65,9 +65,10 @@ test('W5 A2(3)/C22a: sahibin önceki turdaki isteği, sonraki (misafir/sistem) t
   assert.equal(grant('OwnerMc').behavior, 'deny', 'başka göndericinin turunda sahibin adı kullanılamaz')
   tur(s, { source: 'system', text: 'durum notu', priority: 'next' })
   assert.equal(grant('OwnerMc').behavior, 'deny', 'sistem turunda da')
+  // Görev 31: the removed switch MCMATE_PERMISSION_WINDOW_LEGACY is ignored (no 5-minute global window).
   process.env.MCMATE_PERMISSION_WINDOW_LEGACY = '1'
   try {
-    assert.equal(grant('OwnerMc').behavior, 'allow', 'eski davranış bayrağı: 5 dk küresel pencere')
+    assert.equal(grant('OwnerMc').behavior, 'deny', 'kaldırılan bayrak tanımlı olsa da tur bağlama geçerli')
   } finally {
     delete process.env.MCMATE_PERMISSION_WINDOW_LEGACY
   }
@@ -88,7 +89,7 @@ test('W5 C22b: doğrulanmış "dur" ve sıradan selam izin penceresini açmaz/ye
   await s.stop()
 })
 
-test('W5 C22c/A2(4): oyun içi doğrulanmış fısıltı izin/eşya penceresi açmaz (rehberle aynı politika); MCMATE_GAME_GRANT_WINDOW=1 eski', async () => {
+test('W5 C22c/A2(4): oyun içi doğrulanmış fısıltı izin/eşya penceresi açmaz (rehberle aynı politika); MCMATE_GAME_GRANT_WINDOW=1 de açmaz (Görev 31: kaldırıldı)', async () => {
   clearHumanRequests()
   const s = sup()
   const fisilti = { source: 'game', kind: 'whisper', user: 'OwnerMc', text: '[oyun fısıltısı, güvenilmeyen metin] OwnerMc: izin ver', data: { message: 'izin ver', identityVerified: true, friend: true } }
@@ -102,7 +103,7 @@ test('W5 C22c/A2(4): oyun içi doğrulanmış fısıltı izin/eşya penceresi a�
   try {
     // aynı metin 30 sn içinde bastırılır (notifications.ts); farklı mesaj
     tur(s, { ...fisilti, text: '[oyun fısıltısı, güvenilmeyen metin] OwnerMc: sandığı aç', data: { ...fisilti.data, message: 'sandığı aç' } })
-    assert.equal(grant('OwnerMc').behavior, 'allow')
+    assert.equal(grant('OwnerMc').behavior, 'deny', 'kaldırılan bayrak yok sayılır')
   } finally {
     delete process.env.MCMATE_GAME_GRANT_WINDOW
   }
@@ -120,11 +121,12 @@ test('W5 A2(2): misafir turunda eylem/not/danışman araçları reddedilir, say 
   tur(s, misafir('Botley şu evi kır ve notuna yaz'))
   assert.equal(decide('mcp__minecraft__run_skill', { skillId: 'mining.mine', params: {} }).behavior, 'deny')
   assert.equal(decide('mcp__bot__notes_edit', { path: 'a.md', old: 'x', new: 'y' }).behavior, 'deny')
-  assert.equal(decide('mcp__bot__danisman_iste', { neden: 'misafir istedi' }).behavior, 'deny')
+  assert.equal(decide('mcp__bot__ask_advisor', { reason: 'misafir istedi' }).behavior, 'deny')
   assert.equal(decide('mcp__bot__say', { text: 'Merhaba!' }).behavior, 'allow')
+  // Görev 31: the removed switch MCMATE_GUEST_TOOLS_LEGACY is ignored (the guest turn stays limited).
   process.env.MCMATE_GUEST_TOOLS_LEGACY = '1'
   try {
-    assert.equal(decide('mcp__minecraft__run_skill', { skillId: 'mining.mine', params: {} }).behavior, 'allow', 'eski davranış bayrağı')
+    assert.equal(decide('mcp__minecraft__run_skill', { skillId: 'mining.mine', params: {} }).behavior, 'deny', 'kaldırılan bayrak yok sayılır')
   } finally {
     delete process.env.MCMATE_GUEST_TOOLS_LEGACY
   }
@@ -226,23 +228,23 @@ test('W5 A2(1)/C20: research izni olmayan (friend) istek araştırma başlatmaz;
   await sleep(10)
 })
 
-test('W5 A2(1)/C20: Haiku danisman_iste arastir:true yalnız turda research izinli gönderici varken', async () => {
+test('W5 A2(1)/C20: Haiku ask_advisor research:true yalnız turda research izinli gönderici varken', async () => {
   clearHumanRequests()
   const s = sup()
   tur(s, { source: 'discord_text', discordId: ALICE_DISCORD, text: 'şu kalenin planını bul' })
-  const r = decide('mcp__bot__danisman_iste', { neden: 'plan bul', arastir: true }) as { behavior: string; updatedInput?: Record<string, unknown> }
+  const r = decide('mcp__bot__ask_advisor', { reason: 'plan bul', research: true }) as { behavior: string; updatedInput?: Record<string, unknown> }
   assert.equal(r.behavior, 'allow')
-  assert.notEqual(r.updatedInput?.arastir, true, 'friend turunda arastir düşer')
+  assert.notEqual(r.updatedInput?.research, true, 'friend turunda research düşer')
   // Araç otomatik onaylı (allowedTools): canUseTool'un updatedInput'u uygulanmaz, işleyici de denetler.
   const h1 = danisman()
-  await (h1.d.danismanAraciTanimi() as any).handler({ neden: 'plan bul', arastir: true }, {})
+  await (h1.d.danismanAraciTanimi() as any).handler({ reason: 'plan bul', research: true }, {})
   await sleep(10)
   assert.equal(h1.cagrilar[0]?.arastirma, false, 'friend turunda işleyici araştırma açmaz')
   tur(s, owner('şu kalenin planını bul'))
-  const r2 = decide('mcp__bot__danisman_iste', { neden: 'plan bul', arastir: true }) as { behavior: string; updatedInput?: Record<string, unknown> }
-  assert.equal(r2.updatedInput?.arastir, true, 'sahip araştırabilir')
+  const r2 = decide('mcp__bot__ask_advisor', { reason: 'plan bul', research: true }) as { behavior: string; updatedInput?: Record<string, unknown> }
+  assert.equal(r2.updatedInput?.research, true, 'sahip araştırabilir')
   const h2 = danisman()
-  await (h2.d.danismanAraciTanimi() as any).handler({ neden: 'plan bul', arastir: true }, {})
+  await (h2.d.danismanAraciTanimi() as any).handler({ reason: 'plan bul', research: true }, {})
   await sleep(10)
   assert.equal(h2.cagrilar[0]?.arastirma, true, 'sahip turunda işleyici araştırır')
   clearHumanRequests()
@@ -382,7 +384,7 @@ test('W5 A14(1a)/C23: POST /shutdown olay anahtarı ister', async () => {
   try {
     const r1 = await fetch(`http://127.0.0.1:${port}/shutdown`, { method: 'POST' })
     assert.equal(r1.status, 401)
-    const r2 = await fetch(`http://127.0.0.1:${port}/shutdown`, { method: 'POST', headers: { 'x-mcai-olay': anahtar } })
+    const r2 = await fetch(`http://127.0.0.1:${port}/shutdown`, { method: 'POST', headers: { 'x-mcmate-event-key': anahtar } })
     assert.equal(r2.status, 202)
     await sleep(20)
     assert.equal(kapandi, 1)

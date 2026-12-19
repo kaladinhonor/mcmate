@@ -148,7 +148,7 @@ export function arastirIpucu(metin: string): string | null {
 // ---------------------------------------------------------------------------------------------
 
 /** Haiku'daki şema araçları (Görev 8 md. 4; bot MCP'sine eklenecek). Plan adımı olarak izinli. */
-export const SEMA_BECERILERI: readonly string[] = ['sema_bilgi', 'sema_insa']
+export const SEMA_BECERILERI: readonly string[] = ['schematic_info', 'schematic_build']
 /** Bilinen MCP beceri alanları (`alan.ad` kalıbı yalnız bunlarla geçer). */
 export const BECERI_ALANLARI: readonly string[] = [
   'exploration',
@@ -165,7 +165,7 @@ export const BECERI_ALANLARI: readonly string[] = [
   'combat',
 ]
 /** Plana giremeyen kimlikler (danışman kendini yeniden çağırtmaz). */
-const PLAN_YASAK_BECERI = new Set(['danisman_iste'])
+const PLAN_YASAK_BECERI = new Set(['ask_advisor'])
 
 /** Kelime başında `/` ile başlayan sohbet/sunucu komutu ve argümanları (cümle sonuna kadar). */
 const KOMUT_KALIBI = /(?<![\p{L}\p{N}_:/.\\])\/[\p{L}_][^\s]*(?:[^\S\n]+[^\s.,;!?«»"'()]+)*/gu
@@ -269,7 +269,7 @@ export interface PlanTemizligi {
 
 /**
  * Plan temizliği (istemden bağımsız): (a) beceri yalnız bilinen kimlik ya da `alan.ad` + bilinen alan (diğer adımlar
- * düşer; `danisman_iste` plana giremez); şema adımlarında `dosya` düz ad + izinli uzantı; (b) metin alanlarından
+ * düşer; `ask_advisor` plana giremez); şema adımlarında `file` düz ad + izinli uzantı; (b) metin alanlarından
  * /komutlar, enjeksiyon kalıpları (alan düşer; hedefte → plan reddedilir), URL'ler (→ alan adı), e-posta, token,
  * yerel yol silinir; parametre değerinde bunlardan biri → anahtar düşer; (c) kaynaklar yalnız https, ≤3, ≤200;
  * (d) dosyalar yalnız `[A-Za-z0-9._-]+` parçalı göreli ad (zip içeriği için `klasor/ad`, `..`/mutlak yol yok) +
@@ -321,7 +321,9 @@ export function planTemizleAyrintili(plan: Plan | null, beceriler?: readonly str
         }
         parametre[k] = v
       }
-      if (SEMA_BECERILERI.includes(id) && a.parametre.dosya !== undefined && !planDosyasiGecerli(parametre.dosya)) dusur = true
+      // Görev 31: araç parametresi `file`; eski `dosya` anahtarı da (modelin eski alışkanlığı) aynı denetimden geçer.
+      if (SEMA_BECERILERI.includes(id))
+        for (const k of ['file', 'dosya']) if (a.parametre[k] !== undefined && !planDosyasiGecerli(parametre[k])) dusur = true
       if (!Object.keys(parametre).length) parametre = undefined
     }
     if (dusur) {

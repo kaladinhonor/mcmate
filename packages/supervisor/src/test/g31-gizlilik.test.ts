@@ -1,4 +1,4 @@
-// Görev 31 (C5, C6): the supervisor reads the MCP /status with the event key (x-mcai-olay), so it keeps the inventory,
+// Görev 31 (C5, C6): the supervisor reads the MCP /status with the event key (x-mcmate-event-key), so it keeps the inventory,
 // the players nearby and the position the MCP now gives only to keyed requests; privacy.coordinates.discord is applied
 // in both modes (the voice bridge masks Discord text), so it is no longer in the "not applied" start-up warning.
 import { TEST_SETTINGS } from './fixtures/settings-fixture.js'
@@ -18,7 +18,7 @@ const KEY = 'k'.repeat(40)
 test('C6 mcpDurum: GET /status carries the event key header; without a configured key none', async (t) => {
   const seen: Array<string | undefined> = []
   const srv = http.createServer((req, res) => {
-    if (req.method === 'GET' && req.url === '/status') seen.push(req.headers['x-mcai-olay'] as string | undefined)
+    if (req.method === 'GET' && req.url === '/status') seen.push(req.headers['x-mcmate-event-key'] as string | undefined)
     res.writeHead(200, { 'content-type': 'application/json' })
     res.end(JSON.stringify({ connected: true, activity: 'idle' }))
   })

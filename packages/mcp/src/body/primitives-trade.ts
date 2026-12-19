@@ -1,6 +1,7 @@
 // Villager trade, enchant and anvil primitives.
 // Split out of mineflayer-body.ts (Gorev 16 B); MineflayerBody keeps thin forwarding methods.
 import type { Bot } from 'mineflayer'
+import type { MfBot } from './mf-types.js'
 import { Vec3 as McVec3 } from 'vec3'
 import type { PrimitiveAction, SkillResult, VillagerObservation } from '../contracts.js'
 import type { MineflayerBody } from '../mineflayer-body.js'
@@ -12,7 +13,7 @@ export async function runTradePrimitive(body: MineflayerBody, bot: Bot, action: 
       const entity = bot.entities[action.entityId]
       if (!entity) return body.fail(startedAt, 'MISSING_ENTITY', `Villager ${action.entityId} is not tracked`, true)
       if (body.perceptionMode === 'human_equivalent') {
-        const canSeeEntity = (bot as any).canSeeEntity
+        const canSeeEntity = (bot as MfBot).canSeeEntity
         if (typeof canSeeEntity === 'function' && !canSeeEntity.call(bot, entity)) return body.fail(startedAt, 'TARGET_NOT_VISIBLE', `Villager ${action.entityId} is not visible`, true)
         if (bot.entity.position.distanceTo(entity.position) > 6) return body.fail(startedAt, 'OUT_OF_RANGE', `Villager ${action.entityId} is out of interaction range`, true)
       }
@@ -31,7 +32,7 @@ export async function runTradePrimitive(body: MineflayerBody, bot: Bot, action: 
       const tableBlock = bot.blockAt(new McVec3(action.table.x, action.table.y, action.table.z))
       if (!tableBlock || tableBlock.name !== 'enchanting_table') return body.fail(startedAt, 'NO_ENCHANTING_TABLE', 'Enchanting table not found', true)
       if (body.perceptionMode === 'human_equivalent') {
-        if (!body.blockVisible(bot, tableBlock as any, v(bot.entity.position))) return body.fail(startedAt, 'TARGET_NOT_VISIBLE', 'Enchanting table is not visible', true)
+        if (!body.blockVisible(bot, tableBlock, v(bot.entity.position))) return body.fail(startedAt, 'TARGET_NOT_VISIBLE', 'Enchanting table is not visible', true)
         if (bot.entity.position.distanceTo(tableBlock.position.offset(0.5, 0.5, 0.5)) > 6) return body.fail(startedAt, 'OUT_OF_RANGE', 'Enchanting table is out of interaction range', true)
       }
       const targetItem = bot.inventory.items().find((x) => x.name === action.item)
@@ -49,17 +50,17 @@ export async function runTradePrimitive(body: MineflayerBody, bot: Bot, action: 
         // numbers no longer match the mirrored player-inventory slots in
         // that window. Reacquire inputs from the authoritative window range
         // before calling Mineflayer's slot-based enchanting helpers.
-        let windowTarget = table.itemsRange(table.inventoryStart, table.inventoryEnd).find((x: any) => x.name === action.item)
+        let windowTarget = table.itemsRange(table.inventoryStart, table.inventoryEnd).find((x) => x.name === action.item)
         if (!windowTarget) {
           await bot.waitForTicks(1)
-          windowTarget = table.itemsRange(table.inventoryStart, table.inventoryEnd).find((x: any) => x.name === action.item)
+          windowTarget = table.itemsRange(table.inventoryStart, table.inventoryEnd).find((x) => x.name === action.item)
         }
         if (!windowTarget) return body.fail(startedAt, 'MISSING_ITEM', `Enchant target ${action.item} was not present in the open table inventory`, true)
         await table.putTargetItem(windowTarget)
-        let windowLapis = table.itemsRange(table.inventoryStart, table.inventoryEnd).find((x: any) => x.name === 'lapis_lazuli')
+        let windowLapis = table.itemsRange(table.inventoryStart, table.inventoryEnd).find((x) => x.name === 'lapis_lazuli')
         if (!windowLapis) {
           await bot.waitForTicks(1)
-          windowLapis = table.itemsRange(table.inventoryStart, table.inventoryEnd).find((x: any) => x.name === 'lapis_lazuli')
+          windowLapis = table.itemsRange(table.inventoryStart, table.inventoryEnd).find((x) => x.name === 'lapis_lazuli')
         }
         if (!windowLapis) return body.fail(startedAt, 'MISSING_LAPIS', 'lapis_lazuli was not present in the open table inventory', true)
         await table.putLapis(windowLapis)
@@ -71,7 +72,7 @@ export async function runTradePrimitive(body: MineflayerBody, bot: Bot, action: 
           })
         }
         await new Promise<void>((resolve, reject) => {
-          const ready = (table.enchantments ?? []).every((e: any) => typeof e?.level === 'number' && e.level >= 0)
+          const ready = (table.enchantments ?? []).every((e) => typeof e?.level === 'number' && e.level >= 0)
           if (ready) return resolve()
           let settled = false
           let timer: ReturnType<typeof setTimeout> | undefined
@@ -131,8 +132,8 @@ export async function runTradePrimitive(body: MineflayerBody, bot: Bot, action: 
         await table.takeTargetItem().catch(() => undefined)
         await bot.waitForTicks(1)
         const playerLapis = table.itemsRange(table.inventoryStart, table.inventoryEnd)
-          .filter((x: any) => x.name === 'lapis_lazuli')
-          .reduce((sum: number, x: any) => sum + Number(x.count ?? 0), 0)
+          .filter((x) => x.name === 'lapis_lazuli')
+          .reduce((sum: number, x) => sum + Number(x.count ?? 0), 0)
         const tableLapis = table.slots?.[1]?.name === 'lapis_lazuli' ? Number(table.slots[1].count ?? 0) : 0
         const afterLapisCount = playerLapis + tableLapis
         const afterXpLevel = Number(bot.experience?.level ?? beforeXpLevel)
@@ -160,7 +161,7 @@ export async function runTradePrimitive(body: MineflayerBody, bot: Bot, action: 
       const anvilBlock = bot.blockAt(new McVec3(action.anvil.x, action.anvil.y, action.anvil.z))
       if (!anvilBlock || !anvilBlock.name.includes('anvil')) return body.fail(startedAt, 'NO_ANVIL', 'Anvil not found', true)
       if (body.perceptionMode === 'human_equivalent') {
-        if (!body.blockVisible(bot, anvilBlock as any, v(bot.entity.position))) return body.fail(startedAt, 'TARGET_NOT_VISIBLE', 'Anvil is not visible', true)
+        if (!body.blockVisible(bot, anvilBlock, v(bot.entity.position))) return body.fail(startedAt, 'TARGET_NOT_VISIBLE', 'Anvil is not visible', true)
         if (bot.entity.position.distanceTo(anvilBlock.position.offset(0.5, 0.5, 0.5)) > 6) return body.fail(startedAt, 'OUT_OF_RANGE', 'Anvil is out of interaction range', true)
       }
       const first = bot.inventory.items().find((x) => x.name === action.firstItem)
@@ -195,8 +196,8 @@ export async function runTradePrimitive(body: MineflayerBody, bot: Bot, action: 
         await bot.waitForTicks(1)
         const anvilWindow = anvil as any
         const mirroredInventory = anvilWindow.itemsRange(anvilWindow.inventoryStart, anvilWindow.inventoryEnd)
-        const afterFirstCount = mirroredInventory.filter((x: any) => x.name === action.firstItem).reduce((sum: number, x: any) => sum + Number(x.count ?? 0), 0)
-        const afterSecondCount = mirroredInventory.filter((x: any) => x.name === action.secondItem).reduce((sum: number, x: any) => sum + Number(x.count ?? 0), 0)
+        const afterFirstCount = mirroredInventory.filter((x: { name?: string }) => x.name === action.firstItem).reduce((sum: number, x: { count?: number }) => sum + Number(x.count ?? 0), 0)
+        const afterSecondCount = mirroredInventory.filter((x: { name?: string }) => x.name === action.secondItem).reduce((sum: number, x: { count?: number }) => sum + Number(x.count ?? 0), 0)
         const sameItem = action.firstItem === action.secondItem
         const consumedInput = sameItem
           ? beforeFirstCount - afterFirstCount
@@ -234,7 +235,7 @@ export async function runTradePrimitive(body: MineflayerBody, bot: Bot, action: 
           retryable: false
         }
       } finally {
-        ;(anvil as any).close?.()
+        ;(anvil as { close?: () => void }).close?.()
       }
     }
   }
@@ -253,16 +254,16 @@ export async function approachEntityForUse(body: MineflayerBody, bot: Bot, entit
 
 export async function openVillagerSafe(body: MineflayerBody, bot: Bot, entity: any, timeoutMs = 6_000): Promise<any> {
   await body.approachEntityForUse(bot, entity)
-  const client = (bot as any)._client
+  const client = bot._client
   const names = ['trade_list', 'minecraft:trader_list', 'MC|TrList']
   const before = new Map(names.map((name) => [name, new Set(client.listeners(name))]))
   const cleanup = (): void => {
     for (const name of names) {
-      for (const listener of client.listeners(name)) if (!before.get(name)!.has(listener)) client.removeListener(name, listener)
+      for (const listener of client.listeners(name)) if (!before.get(name)!.has(listener)) client.removeListener(name, listener as (...args: unknown[]) => void)
     }
   }
   let timedOut = false
-  const opening: Promise<any> = (bot as any).openVillager(entity)
+  const opening: Promise<any> = bot.openVillager(entity)
   opening.then((window) => { if (timedOut) window?.close?.() }, () => cleanup())
   let timer: NodeJS.Timeout | undefined
   try {
@@ -298,7 +299,7 @@ export async function manualAnvilCombine(body: MineflayerBody, bot: Bot, window:
   }
   await moveTo(firstStack.slot, 0)
   await moveTo(secondStack.slot, 1)
-  if (rename) (bot as any)._client.write('name_item', { name: rename })
+  if (rename) bot._client.write('name_item', { name: rename })
   let output: any
   for (let tick = 0; tick < 20 && !output; tick++) {
     await bot.waitForTicks(1)
@@ -333,7 +334,7 @@ export async function inspectVillager(body: MineflayerBody, entityId: number): P
   const entity = bot.entities[entityId]
   if (!entity) throw new Error(`Villager entity ${entityId} is not tracked`)
   if (body.perceptionMode === 'human_equivalent') {
-    const canSeeEntity = (bot as any).canSeeEntity
+    const canSeeEntity = (bot as MfBot).canSeeEntity
     if (typeof canSeeEntity === 'function' && !canSeeEntity.call(bot, entity)) throw new Error('Villager is not visible in human-equivalent mode')
     if (bot.entity.position.distanceTo(entity.position) > 6) throw new Error('Villager is out of interaction range')
   }

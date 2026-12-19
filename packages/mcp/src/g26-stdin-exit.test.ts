@@ -38,8 +38,8 @@ function childEnv (dir: string, extra: Record<string, string>): NodeJS.ProcessEn
   return {
     ...env,
     MINECRAFT_HOST: '127.0.0.1', MINECRAFT_AUTH: 'offline', MINECRAFT_USERNAME: 'StdinProbe', MINECRAFT_VERSION: '1.21.4', SERVER_PROFILE: 'local',
-    AGENT_DB: path.join(dir, 'agent.sqlite'), MCAI_STATE_FILE: path.join(dir, 'state.json'), STATUS_PORT: '0', MCAI_LOG_DIR: 'off',
-    MCP_REFLEX_SUPERVISOR: '0', EVENT_PUSH_URL: '', MCAI_GUVENLI_CIKIS: '0',
+    AGENT_DB: path.join(dir, 'agent.sqlite'), MCMATE_STATE_FILE: path.join(dir, 'state.json'), STATUS_PORT: '0', MCMATE_LOG_DIR: 'off',
+    MCP_REFLEX_SUPERVISOR: '0', EVENT_PUSH_URL: '', MCMATE_SAFE_QUIT: '0',
     ...extra
   }
 }

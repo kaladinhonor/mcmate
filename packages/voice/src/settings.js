@@ -1,3 +1,4 @@
+// @ts-check
 // Versioned English settings (config.json `version: 1`, schema: supervisor/src/settings/schema.ts).
 // The voice bridge only reads: owner, people, botName, voice.{wakeWords,secondaryWakeWords,stt.hints,idleUnloadMin,wake},
 // channels.discord. No dependencies; the file is read raw (the supervisor validates it).
@@ -91,6 +92,8 @@ export function rootDir(env = process.env, here) {
  * Python environment and log (tts/.venv, tts/tts.log), cached short answers (sesler/) and debug recordings
  * (kayitlar/). In a checkout this is the voice package folder itself (unchanged); in a packaged install it is
  * `<install root>/data/voice` (the program files, src/ and tts/server.py, stay in the package).
+ * @param {{ root?: string, env?: NodeJS.ProcessEnv, codeDir?: string, packaged?: boolean }} [opts]
+ *   root: install root (default rootDir(env)); packaged: force the packaged or the checkout layout (default: detect from codeDir)
  */
 export function voiceDataDir({ root, env = process.env, codeDir = PACKAGE_DIR, packaged } = {}) {
   const p = packaged ?? isPackagedCode(codeDir);

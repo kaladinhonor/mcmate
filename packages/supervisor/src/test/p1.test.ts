@@ -484,7 +484,8 @@ test('A02-9: doğrulanmış arkadaşın "dur"u kapı kapalıyken bile modelsiz P
   while (!gelen.length && Date.now() - t0 < 2000) await new Promise((r) => setTimeout(r, 10))
   assert.equal(gelen.length, 1)
   assert.equal(gelen[0]!.url, '/cancel')
-  assert.equal(gelen[0]!.h['x-mcai-iptal'], s.iptalAnahtari)
+  assert.equal(gelen[0]!.h['x-mcmate-cancel-key'], s.iptalAnahtari)
+  assert.equal(gelen[0]!.h['x-mcai-iptal'], s.iptalAnahtari, 'G31: eski başlık da gider (bir sürüm)')
   assert.match(String(gelen[0]!.h['content-type']), /application\/json/)
   // Görev 7 Ö3: model turu açılmaz; yalnız bağlam (shouldQuery:false)
   const b = s.queue.shift()!

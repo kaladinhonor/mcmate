@@ -1,3 +1,4 @@
+// @ts-check
 // Yerel Türkçe akışlı STT (sherpa-onnx-node, Zipformer2 transducer).
 import { createRequire } from 'node:module';
 import { existsSync } from 'node:fs';

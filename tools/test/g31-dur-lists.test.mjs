@@ -1,5 +1,5 @@
 // Görev 31 M6: the supervisor's stop gate (supervisor/src/stop-gate.ts STOP_GATE_FREE_TOOLS) and the MCP plugin
-// guard (minecraft-agent-mcp/src/plugin-mode.ts PASSIVE_TOOLS) must agree on what may still run after a verified
+// guard (minecraft-agent-mcp/src/plugin-mode-config.ts PASSIVE_TOOLS) must agree on what may still run after a verified
 // "stop". The two packages do not import each other, so each keeps its list; this test is the contract between the
 // compiled copies.
 // Known, intended difference (checked here, not just written down): the gate lists only tools the supervisor offers

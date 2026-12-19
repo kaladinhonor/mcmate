@@ -301,9 +301,9 @@ test('G21 EK5: danışman (ClaudeAgentProvider) aynı kuralı izler; çeviri ge�
   }
   const req = { system: 'S', prompt: 'P', model: 'm', signal: new AbortController().signal }
   await new ClaudeAgentProvider({ auth: 'claude-login', extraEnv: { ANTHROPIC_API_KEY: 'test-anahtar-x' }, env: { ANTHROPIC_API_KEY: 'test-anahtar-y' }, queryImpl }).complete(req)
-  assert.equal(envler[0].ANTHROPIC_API_KEY, undefined)
+  assert.equal(envler[0]!.ANTHROPIC_API_KEY, undefined)
   await new ClaudeAgentProvider({ auth: 'api-key', apiKeyEnv: 'K', env: { K: 'test-anahtar-z', MCMATE_CLAUDE_CONFIG_DIR: CLAUDE_TMP }, queryImpl }).complete(req)
-  assert.equal(envler[1].ANTHROPIC_API_KEY, 'test-anahtar-z')
+  assert.equal(envler[1]!.ANTHROPIC_API_KEY, 'test-anahtar-z')
   const gecit = claudeChildExtraEnv(undefined, { ANTHROPIC_BASE_URL: 'http://127.0.0.1:1', ANTHROPIC_AUTH_TOKEN: 'gw', ANTHROPIC_API_KEY: 'sk' }, {})
   assert.deepEqual(gecit, { ANTHROPIC_BASE_URL: 'http://127.0.0.1:1', ANTHROPIC_AUTH_TOKEN: 'gw' })
   assert.deepEqual(claudeAgentAuthFor(ayarli(APIKEY)), { kind: 'anthropic', auth: 'api-key', apiKeyEnv: 'G21_TEST_KEY' })
@@ -335,7 +335,7 @@ test('G21 EK6: session.promptCache1h yalnız api-key modunda 1 sa önbellek orta
   const kaynak = { roles: { player: { provider: 'p', model: 'h' }, advisor: { provider: 'p', model: 's' } }, providers: { p: APIKEY }, session: { promptCache1h: true } } as any
   const sec = selectAdvisorCaller(kaynak, { env: { G21_TEST_KEY: 'test-anahtar-g21-1111111111', MCMATE_CLAUDE_CONFIG_DIR: CLAUDE_TMP }, queryImpl })
   await sec.caller({ sistem: 'S', istem: 'I', model: 's', effort: 'low', signal: new AbortController().signal })
-  assert.equal(envler[0].CLAUDE_CODE_PROMPT_CACHE_TTL, '1h')
-  assert.equal(envler[0].ENABLE_PROMPT_CACHING_1H, '1')
-  assert.equal(envler[0].ANTHROPIC_API_KEY, 'test-anahtar-g21-1111111111')
+  assert.equal(envler[0]!.CLAUDE_CODE_PROMPT_CACHE_TTL, '1h')
+  assert.equal(envler[0]!.ENABLE_PROMPT_CACHING_1H, '1')
+  assert.equal(envler[0]!.ANTHROPIC_API_KEY, 'test-anahtar-g21-1111111111')
 })

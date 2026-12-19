@@ -1,6 +1,7 @@
 // Pathfinder goto, direct walking, movement profiles and door handling.
 // Split out of mineflayer-body.ts (Gorev 16 B); MineflayerBody keeps thin forwarding methods.
 import type { Bot } from 'mineflayer'
+import type { JavaRegistry } from './mf-types.js'
 import { Vec3 as McVec3 } from 'vec3'
 import { installBlockTemplateCache } from '../movement-block-cache.js'
 import { installLavaAvoidance } from '../lava-avoid.js'
@@ -297,7 +298,7 @@ export function applyStrictMovement(body: MineflayerBody, bot: Bot, movements: I
   m.strictProtection = true
   // Ownership-aware (the bot may remove its own blocks), so no blanket
   // blocksCantBreak list; only evaluated by profiles that may dig.
-  const dimension = (): string => String((bot.game as any)?.dimension ?? 'overworld')
+  const dimension = (): string => String(bot.game?.dimension ?? 'overworld')
   ;(movements.exclusionAreasBreak as Array<(block: any) => number>).push((block: any) => {
     if (!block?.position) return 0
     return protection.canBreak(dimension(), block.position, String(block.name)).allowed ? 0 : 100
@@ -312,7 +313,7 @@ export function enableDoorPassing(body: MineflayerBody, bot: Bot, movements: Ins
   const m = movements as any
   if (m.doorPassing) return
   m.doorPassing = true
-  const blocks = (bot.registry as any).blocksArray as Array<{ id: number; name: string }>
+  const blocks = (bot.registry as JavaRegistry).blocksArray as Array<{ id: number; name: string }>
   const doors = new Set(blocks.filter((b) => b.name.endsWith('_door') && b.name !== 'iron_door').map((b) => b.id))
   const gates = new Set(blocks.filter((b) => b.name.endsWith('_fence_gate')).map((b) => b.id))
   for (const id of doors) m.openable.add(id)

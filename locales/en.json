@@ -460,7 +460,7 @@
   "start.resetDone": "Connection stop cleared: {file} deleted; the bot may log in again on this start.",
   "start.resetDry": "Would delete the connection state {file} (--reset-connection).",
   "start.resetNone": "No connection state to clear ({file} does not exist).",
-  "start.resetNoPath": "Cannot find the connection state file: the profile in {file} has no AGENT_DB or MCAI_STATE_FILE.",
+  "start.resetNoPath": "Cannot find the connection state file: the profile in {file} has no AGENT_DB or MCMATE_STATE_FILE.",
   "plugin.service.bridgeStarting": "Channel bridge is still starting: {reason}. Check it with `mcmate plugin service status`.",
   "start.exitCode": "The supervisor exited with code {code}.",
   "start.bridgeStopped": "The supervisor exited; the channel bridge this run started (pid {pid}) was stopped.",

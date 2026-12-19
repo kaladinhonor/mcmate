@@ -127,10 +127,10 @@ export function createShutdown(ctx: McpContext) {
   let shutdownPromise: Promise<void> | undefined
   const shutdown = (): Promise<void> => {
     shutdownPromise ??= (async () => {
-      // Gorev 7 E1: the same gate, shorter (MCAI_GUVENLI_CIKIS_KAPANIS_SN, default 20; 0 = off), before
+      // Gorev 7 E1: the same gate, shorter (MCMATE_SAFE_QUIT_CLOSE_SEC, default 20; 0 = off), before
       // anything stops. A client that kills the process sooner (SDK: ~2 s after stdin) still cuts it.
       const gateSec = shutdownWaitSec(process.env)
-      if (gateSec > 0 && process.env.MCAI_GUVENLI_CIKIS !== '0') {
+      if (gateSec > 0 && (process.env.MCMATE_SAFE_QUIT ?? process.env.MCAI_GUVENLI_CIKIS) !== '0') {
         try { await ctx.safeQuit(gateSec, 'shutdown') } catch { /* the plain shutdown below still runs */ }
       }
       ctx.stopping = true

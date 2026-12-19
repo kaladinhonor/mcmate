@@ -138,13 +138,13 @@ export function modelKeyBlanks(childExtra: Record<string, string> = {}, env: Nod
  *  - B1 layer 1: host markers inherited from whatever started the supervisor (desktop app, editor extension, remote
  *    session: CLAUDE_CODE_ENTRYPOINT, CLAUDE_CODE_REMOTE, CLAUDECODE, session / messaging names) are removed and
  *    CLAUDE_CODE_ENTRYPOINT is always written as 'sdk-ts'. With such a marker the child switches to the host's
- *    managed login and ignores the configured key. Rollback: MCMATE_CHILD_HOST_ENV=inherit.
+ *    managed login and ignores the configured key. No switch brings them back.
  *  - B4d: the base is child-env.ts role `sdk-child` (secret name shape + configured key names) instead of a deny
  *    list. Rollback: MCMATE_CHILD_ENV_LEGACY=1 (pre-fix deny list; the host markers are still removed).
  *  - B1 class (N0): inherited provider / login switches (CLAUDE_CODE_USE_BEDROCK | _VERTEX | _FOUNDRY, their auth
  *    skips, endpoints and projects, ANTHROPIC_UNIX_SOCKET, ANTHROPIC_CUSTOM_HEADERS, host-managed login names; the
  *    list is child-env.ts LOGIN_SWITCHES) are removed too. With one of them the child ignores the configured key and
- *    uses the machine's cloud credentials. Same rollback as layer 1: MCMATE_CHILD_HOST_ENV=inherit.
+ *    uses the machine's cloud credentials.
  * `extra` is applied last, unfiltered: the login (claudeChildExtraEnv) and CLAUDE_CONFIG_DIR arrive only that way.
  */
 export function buildChildEnv(
@@ -155,11 +155,9 @@ export function buildChildEnv(
   let out: Record<string, string>
   if (base.MCMATE_CHILD_ENV_LEGACY === '1') {
     out = legacyFiltered(base)
-    if (base.MCMATE_CHILD_HOST_ENV !== 'inherit') {
-      out = stripHostMarkers(out)
-      for (const k of Object.keys(out)) if (isLoginSwitch(k)) delete out[k]
-      out.CLAUDE_CODE_ENTRYPOINT = 'sdk-ts'
-    }
+    out = stripHostMarkers(out)
+    for (const k of Object.keys(out)) if (isLoginSwitch(k)) delete out[k]
+    out.CLAUDE_CODE_ENTRYPOINT = 'sdk-ts'
   } else {
     out = childEnv('sdk-child', base, { legacy: false, secretNames: opts.secretNames ?? configuredSecretNames() })
   }

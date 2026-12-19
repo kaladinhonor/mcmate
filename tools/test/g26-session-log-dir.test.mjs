@@ -37,7 +37,7 @@ test('oturumLog: the default is unchanged; a moved supervisor log takes the summ
 function runTool(kok, env, extra = []) {
   return spawnSync(process.execPath, [TOOL, '--profil', 'yerel', '--bas', '2026-12-18T10:00:00.000Z', '--bit', '2026-12-18T10:05:00.000Z', '--yaz', ...extra], {
     encoding: 'utf8', timeout: 60_000, windowsHide: true,
-    env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, MCAI_KOK: kok, MCAI_LOG_DIR: path.join(kok, 'data', 'logs', 'mcp'), ...env },
+    env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, MCAI_KOK: kok, MCMATE_LOG_DIR: path.join(kok, 'data', 'logs', 'mcp'), ...env },
   })
 }
 function ossRoot() {

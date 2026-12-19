@@ -9,6 +9,7 @@ import { ayniOlay, parseEvent, resolveChatIdentity, type BotEvent } from '../eve
 import { cikisIstegiMi, durAdlari, durCevabi, durIstegiMi, sesDurumOzeti } from '../status.js'
 import { noteHumanRequest, setTurnBinding, turnAddEvent, turnBegin } from '../permissions.js'
 import { sayViaBridge, type Channel } from '../bot-tools.js'
+import { iptalBasliklari } from '../safe-exit.js'
 import { planaBagliEki } from '../advisor.js'
 import { danismaBeklemeEki, durumEkiTazelikMs, type SupervisorConfig } from './setup.js'
 import { SupervisorBase } from './base.js'
@@ -79,10 +80,8 @@ export abstract class SupervisorEvents extends SupervisorBase {
       return { accepted: true, dropped: 'guest_ignored' }
     }
     const yetki = (p: 'command' | 'stop' | 'quit') => dogrulanmis && permissionsOf(e.rol as AccessRole, e.user).has(p)
-    const pencereEski = process.env.MCMATE_PERMISSION_WINDOW_LEGACY === '1'
-    // İzin kilidi (A06-3/A03-10): pencereyi yalnız kimliği doğrulanmış ve 'command' yetkili kişi açar.
-    // Eski yol (MCMATE_PERMISSION_WINDOW_LEGACY=1): her yetkili mesaj (dur/selam dahil) 5 dk küresel pencereyi yeniler.
-    if (pencereEski && yetki('command')) noteHumanRequest(e.user)
+    // İzin kilidi (A06-3/A03-10): pencereyi yalnız kimliği doğrulanmış ve 'command' yetkili kişi açar. Görev 31: eski
+    // 5 dk küresel pencere yolu (MCMATE_PERMISSION_WINDOW_LEGACY=1, dur/selam dahil her mesaj yeniler) kaldırıldı.
     // Görev 20 C02: oyun içi fısıltı/anmada tanıyıcı MCP'nin etiketli metnine değil oyuncunun ham mesajına bakar.
     const komut = this.komutMetni(e)
     // Görev 13: doğrulanmış arkadaşın "oyundan çık"ı modelsiz acil çıkıştır (güvenli çıkış + süreç kapanışı).
@@ -93,15 +92,15 @@ export abstract class SupervisorEvents extends SupervisorBase {
     if (yetki('stop') && durIstegiMi(komut, [this.botAdi, ...durAdlari()]))
       return this.modelsizDur(e)
     // Görev 20 C22b/C22c: pencereyi yalnız eylem isteği açar ("dur", "oyundan çık", sıradan selam açmaz) ve yalnız
-    // Discord ses/yazı ya da sohbet kanalı (oyun içi açmaz; MCMATE_GAME_GRANT_WINDOW=1 eski).
-    if (!pencereEski && yetki('command') && this.pencereAcarMi(e, komut)) {
+    // Discord ses/yazı ya da sohbet kanalı. Görev 31: oyun içi hiçbir zaman açmaz (MCMATE_GAME_GRANT_WINDOW kaldırıldı).
+    if (yetki('command') && this.pencereAcarMi(e, komut)) {
       noteHumanRequest(e.user, e.receivedAt, { olayId: e.id, source: e.source })
       this.pencereOlaylari.set(e.id, e.receivedAt)
       if (this.pencereOlaylari.size > 200) this.pencereOlaylari.delete(this.pencereOlaylari.keys().next().value!)
     }
     // Görev 7 B': danışman gözlemi (yalnız doğrulanmış arkadaş sayılır; misafir/etiketsiz oyun sohbeti tetiklemez).
-    // Görev 20 A2(1)/C20: rolün 'advisor' / 'research' izinleri uygulanır (MCMATE_ROLE_GATE_ADVISOR=0 eski).
-    const izinler = dogrulanmis && process.env.MCMATE_ROLE_GATE_ADVISOR !== '0' ? permissionsOf(e.rol as AccessRole, e.user) : undefined
+    // Görev 20 A2(1)/C20: rolün 'advisor' / 'research' izinleri uygulanır (Görev 31: MCMATE_ROLE_GATE_ADVISOR kaldırıldı).
+    const izinler = dogrulanmis ? permissionsOf(e.rol as AccessRole, e.user) : undefined
     const danisma = this.danisman.insanIstegi({ text: e.text, user: e.user, dogrulandi: e.dogrulandi === true || oyunIciArkadas, source: e.source, izinler })
     // E6: doğrulanmış insan isteği deftere; başka arkadaşın işi sürüyorsa kısa ek (koordinatsız).
     const cakismaEki = e.dogrulandi || oyunIciArkadas ? this.istekDefteri.istek(e.user, e.text) : undefined
@@ -124,7 +123,7 @@ export abstract class SupervisorEvents extends SupervisorBase {
         : undefined
     if (danismaEki) e.ek = e.ek ? `${e.ek} ${danismaEki}` : danismaEki
     // Görev 11 md. 1: onay/takip mesajı bekleyen plana bağlandı (yeni danışma yok): Haiku o planı uygulasın.
-    // Kapatma: MCMATE_APPROVAL_PLAN_BIND=0 (danışman bu kararı hiç vermez).
+    // Görev 31: kapatma bayrağı (MCMATE_APPROVAL_PLAN_BIND=0) kaldırıldı; tanımlı olsa da yok sayılır.
     if (danisma?.karar === 'plana_bagli') {
       const bagliEk = planaBagliEki(danisma)
       e.ek = e.ek ? `${e.ek} ${bagliEk}` : bagliEk
@@ -167,12 +166,9 @@ export abstract class SupervisorEvents extends SupervisorBase {
     return e.text
   }
 
-  /** C22b/C22c: bu doğrulanmış mesaj izin/eşya penceresi açar mı. */
+  /** C22b/C22c: bu doğrulanmış mesaj izin/eşya penceresi açar mı (kural: izinPenceresiAcar). */
   protected pencereAcarMi(e: BotEvent, komut: string): boolean {
-    const kanal = e.source === 'discord_voice' || e.source === 'discord_text' || e.source === 'chat'
-    const oyun = e.source === 'game' && process.env.MCMATE_GAME_GRANT_WINDOW === '1'
-    if (!kanal && !oyun) return false
-    return !selamMi(komut, [this.botAdi, ...durAdlari()])
+    return izinPenceresiAcar(e.source, komut, [this.botAdi, ...durAdlari()])
   }
 
   /**
@@ -459,7 +455,7 @@ export abstract class SupervisorEvents extends SupervisorBase {
       try {
         const res = await fetch(`http://127.0.0.1:${port}/cancel`, {
           method: 'POST',
-          headers: { 'content-type': 'application/json', 'x-mcai-iptal': this.iptalAnahtari },
+          headers: { 'content-type': 'application/json', ...iptalBasliklari(this.iptalAnahtari) },
           body: JSON.stringify({ neden: 'discord_dur' }),
           signal: AbortSignal.timeout(1500),
         })
@@ -597,7 +593,7 @@ export abstract class SupervisorEvents extends SupervisorBase {
 /**
  * Release fix 26 (second review, stop gate only): a message that asks for nothing new. Only the bot's name, a short
  * acknowledgement ("tamam", "ok", "yes", "haha"), or a short phrase around a stop word that durIstegiMi does not
- * know ("stop right there", "just stop now"). Such a message does not open the stop gate. A question
+ * know ("stop right there", "just stop right there"). Such a message does not open the stop gate. A question
  * ("what are you doing") is not in this list: it is a new message the model answers.
  */
 const ONAY_SOZ = new Set([
@@ -613,6 +609,16 @@ export function istekDegilMi(metin: string, adlar: readonly string[] = []): bool
   if (tok.length === 0) return true // only the bot's name, or nothing
   if (tok.length <= 3 && tok.every((x) => ONAY_SOZ.has(x))) return true
   return tok.length <= 5 && tok.some((x) => DUR_SOZ.has(x)) && tok.every((x) => DUR_SOZ.has(x) || DOLGU_SOZ.has(x) || ONAY_SOZ.has(x))
+}
+
+/**
+ * Görev 31 (2a): does a verified message from a person who may command open the permission/item window? Only on
+ * Discord (voice/text) or a chat channel; never in-game chat (whatever is set), a greeting, "stop" or "leave the
+ * game". The plugin-mode MCP applies the same rule (plugin-mode-guard.ts opensGrantWindow; tools/test g31-yetki contract).
+ */
+export function izinPenceresiAcar(source: string, komut: string, adlar: readonly string[] = []): boolean {
+  if (source !== 'discord_voice' && source !== 'discord_text' && source !== 'chat') return false
+  return !selamMi(komut, adlar) && !durIstegiMi(komut, adlar) && !cikisIstegiMi(komut, adlar)
 }
 
 /** Görev 20 C22b: yalnız selam/teşekkür (eylem isteği değil). "evet"/"tamam" gibi onaylar selam SAYILMAZ. */

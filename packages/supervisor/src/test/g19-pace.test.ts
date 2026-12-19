@@ -194,7 +194,7 @@ test('advisor: timeout/failure on a waited-for request → short note to the pla
   assert.equal(s.ok, false)
   assert.equal(s.hata, 'zaman_asimi')
   assert.equal(notlar.length, 1)
-  assert.match(notlar[0], /90 sn içinde plan gelmedi \(zaman aşımı\)\. Planı bekleme/)
+  assert.match(notlar[0]!, /90 sn içinde plan gelmedi \(zaman aşımı\)\. Planı bekleme/)
   assert.ok(yaz.some((o) => o.t === 'danisma_bildirim'))
   // invalid plan text → "plan alınamadı"
   const n2: string[] = []

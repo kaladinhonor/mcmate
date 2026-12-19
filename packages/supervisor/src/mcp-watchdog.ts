@@ -78,7 +78,7 @@ export function bekciBekleme(n: number): number {
 
 /** MCP profil ortamından baglanti.json yolu (MCP connection-state.ts resolveStateFile ile aynı). */
 export function baglantiDosyasi(profilEnv: Record<string, string | undefined>, cwd = process.cwd()): string {
-  const acik = profilEnv.MCAI_STATE_FILE?.trim()
+  const acik = (profilEnv.MCMATE_STATE_FILE ?? profilEnv.MCAI_STATE_FILE)?.trim()
   if (acik) return path.resolve(cwd, acik)
   return path.resolve(cwd, `${profilEnv.AGENT_DB ?? './data/agent.sqlite'}.baglanti.json`)
 }

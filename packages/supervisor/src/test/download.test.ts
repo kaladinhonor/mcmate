@@ -56,7 +56,7 @@ function akis(parcalar: Uint8Array[], sonsuz = false): Uretici {
     let i = 0
     const s = new ReadableStream<Uint8Array>({
       pull(c) {
-        if (i < parcalar.length) c.enqueue(parcalar[i++])
+        if (i < parcalar.length) c.enqueue(parcalar[i++]!)
         else if (!sonsuz) c.close()
         else return new Promise<void>(() => {})
       },
@@ -350,7 +350,7 @@ test('indir: başarılı indirme, sha256 doğru, .part kalmaz, log satırı alan
   assert.equal(r.zip, undefined)
 
   assert.equal(loglar.length, 1)
-  const l = loglar[0]
+  const l = loglar[0]!
   assert.equal(l.t, 'indirme')
   assert.equal(l.ok, true)
   assert.equal(l.url, 'https://ornek.com/yapilar/ev.schem?[kırpıldı]')
@@ -363,11 +363,11 @@ test('indir: başarılı indirme, sha256 doğru, .part kalmaz, log satırı alan
 
   const satirlar = fs.readFileSync(path.join(kok, '_indirmeler.jsonl'), 'utf8').trim().split('\n')
   assert.equal(satirlar.length, 1)
-  const d = JSON.parse(satirlar[0])
+  const d = JSON.parse(satirlar[0]!)
   assert.equal(d.zaman, '2026-12-15T12:00:00.000Z')
   assert.equal(d.url, l.url)
   assert.equal(d.sha256, l.sha256)
-  assert.doesNotMatch(satirlar[0], /GIZLIIMZA123/)
+  assert.doesNotMatch(satirlar[0]!, /GIZLIIMZA123/)
 })
 
 test('indir: dosyaAdi verilirse temizlenir; istek başlıkları ve redirect:manual', async (t) => {
@@ -376,8 +376,8 @@ test('indir: dosyaAdi verilirse temizlenir; istek başlıkları ve redirect:manu
   const r = basarili(await ind.indir({ url, dosyaAdi: 'Küçük Ev Önizleme.png', isteyen: 'danisman' }))
   assert.equal(r.dosya, 'Kucuk_Ev_Onizleme.png')
   assert.ok(fs.existsSync(path.join(kok, 'Kucuk_Ev_Onizleme.png')))
-  assert.equal(ag.cagrilar[0].init?.redirect, 'manual')
-  assert.ok(ag.cagrilar[0].init?.signal instanceof AbortSignal)
+  assert.equal(ag.cagrilar[0]!.init?.redirect, 'manual')
+  assert.ok(ag.cagrilar[0]!.init?.signal instanceof AbortSignal)
 })
 
 test("indir: URL yolunda ad yoksa ad_gecersiz; kök yoksa oluşturulur", async (t) => {
@@ -619,8 +619,8 @@ test('zip: izinli dosyalar açılır; exe, ../, \\, mutlak yol, iç içe zip, sa
   assert.equal(r.zip.klasor, 'ev')
   const cik = Object.fromEntries(r.zip.cikarilan.map((c) => [c.ad, c]))
   assert.deepEqual(Object.keys(cik).sort(), ['ev/alt/plan.json', 'ev/ev.schem', 'ev/notlar/Agac_Ev.md'])
-  assert.equal(cik['ev/ev.schem'].sha256, sha(NBT_GZ))
-  assert.equal(cik['ev/ev.schem'].boyut, NBT_GZ.length)
+  assert.equal(cik['ev/ev.schem']!.sha256, sha(NBT_GZ))
+  assert.equal(cik['ev/ev.schem']!.boyut, NBT_GZ.length)
   assert.equal(sha(fs.readFileSync(path.join(kok, 'ev', 'notlar', 'Agac_Ev.md'))), sha(strToU8('# ağaç ev')))
   const atl = Object.fromEntries(r.zip.atlanan.map((a) => [a.ad, a.neden]))
   assert.deepEqual(atl, {
@@ -641,7 +641,7 @@ test('zip: izinli dosyalar açılır; exe, ../, \\, mutlak yol, iç içe zip, sa
   assert.equal(fs.existsSync(path.join(ust, 'kacis.txt')), false)
   assert.equal(fs.existsSync(path.join(path.dirname(ust), 'kacis2.txt')), false)
   assert.equal(partVar(kok), false)
-  assert.deepEqual(loglar[0].zip, { klasor: 'ev', cikarilan: 3, atlanan: 11 })
+  assert.deepEqual(loglar[0]!.zip, { klasor: 'ev', cikarilan: 3, atlanan: 11 })
   // ikinci kez: zip ev-1.zip, klasör ev-1 (var olan klasör kullanılmaz)
   const r2 = basarili(await ind.indir({ url, isteyen: 'd' }))
   assert.equal(r2.dosya, 'ev-1.zip')
@@ -669,7 +669,7 @@ test('zip bombası: açılan toplam sınırı aşarsa iptal; zip ve klasör sili
   const r = await ind.indir({ url, isteyen: 'd' })
   assert.equal(hata(r), 'zip_bombasi')
   assert.deepEqual(tumDosyalar(kok), ['_indirmeler.jsonl'])
-  assert.equal(loglar[0].hata, 'zip_bombasi')
+  assert.equal(loglar[0]!.hata, 'zip_bombasi')
 })
 
 test('zip: tek girdi enCokBayt sınırını aşarsa yalnız o atlanır; girdi sayısı sınırı', async (t) => {

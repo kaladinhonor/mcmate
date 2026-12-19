@@ -72,7 +72,7 @@ test('session-summary: an open-source tree without the measurement tool gives a 
   fs.writeFileSync(path.join(root, 'packages', 'loglar', 'mcp', `mcp-${day}.jsonl`), `${JSON.stringify({ t: at, ev: 'login_attempt' })}\n${JSON.stringify({ t: at, ev: 'conn_lost', category: 'network', reason: 'x' })}\n`)
   fs.writeFileSync(path.join(root, 'packages', 'supervisor', 'loglar', `supervisor-${day}.jsonl`), `${JSON.stringify({ ts: at, t: 'modelsiz_dur' })}\n`)
   const env = { ...process.env, MCAI_KOK: root }
-  for (const k of ['MCMATE_ROOT', 'MCAI_LOG_DIR', 'MCMATE_SUPERVISOR_LOG', 'MCAI_SUP_LOG', 'BOT_ADI']) delete env[k]
+  for (const k of ['MCMATE_ROOT', 'MCMATE_LOG_DIR', 'MCAI_LOG_DIR', 'MCMATE_SUPERVISOR_LOG', 'MCAI_SUP_LOG', 'BOT_ADI']) delete env[k]
   const run = (...args) => spawnSync(process.execPath, [path.join(root, 'tools', 'session-summary.cjs'), '--profil', 'yerel', '--bas', new Date(now - 1_800_000).toISOString(), '--bit', new Date(now + 60_000).toISOString(), ...args], { encoding: 'utf8', env, timeout: 60_000 })
   const j = run('--json')
   assert.equal(j.status, 0, j.stderr)
@@ -108,12 +108,15 @@ test('mcmate logs --delete also cleans the MCP server log; the default tail does
   assert.deepEqual(deleteOldLogs(root, { days: 14 }).sort(), [mcpOld, supOld].sort())
   assert.equal(fs.existsSync(mcpOld), false)
   assert.equal(fs.existsSync(mcpNew), true)
-  // MCAI_LOG_DIR is honoured only when the caller passes its environment.
+  // MCMATE_LOG_DIR is honoured only when the caller passes its environment.
   const moved = mk()
   const movedOld = path.join(moved, 'mcp-2026-10-01.jsonl')
   fs.writeFileSync(movedOld, 'x\n')
   fs.utimesSync(movedOld, old / 1000, old / 1000)
   assert.deepEqual(deleteOldLogs(root, { days: 14, dryRun: true }), [])
+  assert.deepEqual(deleteOldLogs(root, { days: 14, dryRun: true, env: { MCMATE_LOG_DIR: moved } }), [movedOld])
+  assert.deepEqual(mcpLogDirs(root, { MCMATE_LOG_DIR: 'off' }), [path.join(root, 'packages', 'loglar', 'mcp')])
+  // Görev 31: the older name MCAI_LOG_DIR still works for one release; the new name wins.
   assert.deepEqual(deleteOldLogs(root, { days: 14, dryRun: true, env: { MCAI_LOG_DIR: moved } }), [movedOld])
-  assert.deepEqual(mcpLogDirs(root, { MCAI_LOG_DIR: 'off' }), [path.join(root, 'packages', 'loglar', 'mcp')])
+  assert.deepEqual(deleteOldLogs(root, { days: 14, dryRun: true, env: { MCMATE_LOG_DIR: 'off', MCAI_LOG_DIR: moved } }), [])
 })

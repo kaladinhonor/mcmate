@@ -1,6 +1,7 @@
 // Observation, block/entity queries and container inspection.
 // Split out of mineflayer-body.ts (Gorev 16 B); MineflayerBody keeps thin forwarding methods.
 import type { Bot } from 'mineflayer'
+import type { MfBot, MfEntity, JavaRegistry } from './mf-types.js'
 import { Vec3 as McVec3 } from 'vec3'
 import { fastFindBlocks, nonAirStateSet, stateIdSet } from '../block-scan.js'
 import type { BlockObservation, BlockQuery, ContainerObservation, EntityObservation, EntityQuery, Observation, Vec3 } from '../contracts.js'
@@ -13,12 +14,12 @@ export async function observeWithBlockLimit(body: MineflayerBody, blockLimit: nu
   const pos = v(bot.entity.position)
   const { inventory, equipment } = body.inventorySnapshot()
 
-  const effects = Object.values((bot.entity as any).effects ?? {}).map((effect: any) => {
+  const effects = Object.values((bot.entity as MfEntity).effects ?? {}).map((effect: any) => {
     const rawName = effect?.name
     const rawId = effect?.id ?? effect?.type ?? (typeof rawName === 'string' && /^\d+$/.test(rawName) ? Number(rawName) : undefined)
     const effectId = Number(rawId)
     const registryEffect = Number.isInteger(effectId)
-      ? ((bot.registry as any).effects?.[effectId] ?? (bot.registry as any).effectsArray?.[effectId])
+      ? ((bot.registry as JavaRegistry).effects?.[effectId] ?? (bot.registry as JavaRegistry).effectsArray?.[effectId])
       : undefined
     return {
       name: String(registryEffect?.name ?? rawName ?? rawId ?? 'unknown'),
@@ -30,18 +31,18 @@ export async function observeWithBlockLimit(body: MineflayerBody, blockLimit: nu
   const nearbyBlocks = body.extractBlocks(bot, pos, observedAt, body.observationRadius, blockLimit)
   const feetLightBlock = bot.blockAt(bot.entity.position.floored())
   const openWindow = bot.currentWindow ? body.windowObservation(bot.currentWindow as any) : null
-  const selfMetadata = body.entityMetadata(bot, bot.entity as any, 'player')
+  const selfMetadata = body.entityMetadata(bot, bot.entity, 'player')
   const sharedFlags = Number(selfMetadata.shared_flags ?? 0)
   const absorption = Number(selfMetadata.player_absorption ?? 0)
   const hasFireResistance = effects.some((effect) => effect.name.replace(/[^a-z0-9]/gi, '').toLowerCase() === 'fireresistance')
   const feetBlockName = bot.blockAt(bot.entity.position.floored())?.name
-  const localFireContact = !hasFireResistance && (Boolean((bot.entity as any).isInLava) || feetBlockName === 'fire' || feetBlockName === 'soul_fire')
+  const localFireContact = !hasFireResistance && (Boolean((bot.entity as MfEntity).isInLava) || feetBlockName === 'fire' || feetBlockName === 'soul_fire')
 
   return {
     observedAt,
     sessionInstanceId: body.connectionSessionId,
     stateRevision: body.stateRevision,
-    dimension: String((bot.game as any).dimension ?? 'unknown'),
+    dimension: String(bot.game.dimension ?? 'unknown'),
     position: pos,
     velocity: v(bot.entity.velocity),
     yaw: bot.entity.yaw,
@@ -55,28 +56,28 @@ export async function observeWithBlockLimit(body: MineflayerBody, blockLimit: nu
     // silently miss fire/lava under human-equivalent perception.
     onFire: Boolean(sharedFlags & 0x01) || localFireContact,
     food: bot.food,
-    saturation: Number((bot as any).foodSaturation ?? 0),
-    air: typeof (bot as any).oxygenLevel === 'number' ? (bot as any).oxygenLevel : undefined,
-    inWater: Boolean((bot.entity as any).isInWater),
-    inLava: Boolean((bot.entity as any).isInLava),
-    inWeb: Boolean((bot.entity as any).isInWeb),
-    experience: (bot as any).experience ? {
-      level: Number((bot as any).experience.level ?? 0),
-      points: Number((bot as any).experience.points ?? 0),
-      progress: Math.max(0, Math.min(1, Number((bot as any).experience.progress ?? 0)))
+    saturation: Number(bot.foodSaturation ?? 0),
+    air: typeof bot.oxygenLevel === 'number' ? bot.oxygenLevel : undefined,
+    inWater: Boolean((bot.entity as MfEntity).isInWater),
+    inLava: Boolean((bot.entity as MfEntity).isInLava),
+    inWeb: Boolean((bot.entity as MfEntity).isInWeb),
+    experience: bot.experience ? {
+      level: Number(bot.experience.level ?? 0),
+      points: Number(bot.experience.points ?? 0),
+      progress: Math.max(0, Math.min(1, Number(bot.experience.progress ?? 0)))
     } : undefined,
-    gameMode: String((bot.game as any).gameMode ?? ''),
-    sleeping: Boolean((bot as any).isSleeping),
-    vehicle: (bot as any).vehicle ? {
-      id: Number((bot as any).vehicle.id),
-      name: String((bot as any).vehicle.name ?? (bot as any).vehicle.type ?? 'vehicle'),
-      position: v((bot as any).vehicle.position)
+    gameMode: String(bot.game.gameMode ?? ''),
+    sleeping: Boolean(bot.isSleeping),
+    vehicle: (bot as MfBot).vehicle ? {
+      id: Number((bot as MfBot).vehicle!.id),
+      name: String((bot as MfBot).vehicle!.name ?? (bot as MfBot).vehicle!.type ?? 'vehicle'),
+      position: v((bot as MfBot).vehicle!.position)
     } : null,
-    bossBars: Object.values((bot as any).bossBars ?? {}).map((bar: any) => ({
+    bossBars: Object.values((bot as MfBot).bossBars ?? {}).map((bar: any) => ({
       title: String(bar?.title?.toString?.() ?? bar?.title ?? 'boss'),
       health: Math.max(0, Math.min(1, Number(bar?.health ?? 0)))
     })),
-    scoreboards: Object.values((bot as any).scoreboards ?? {}).slice(0, 16).map((board: any) => ({
+    scoreboards: Object.values(bot.scoreboards ?? {}).slice(0, 16).map((board: any) => ({
       name: String(board?.name ?? ''),
       title: String(board?.title?.toString?.() ?? board?.title ?? board?.name ?? ''),
       items: Object.values(board?.itemsMap ?? board?.items ?? {}).slice(0, 128).map((entry: any) => ({
@@ -84,26 +85,26 @@ export async function observeWithBlockLimit(body: MineflayerBody, blockLimit: nu
         score: Number(entry?.value ?? entry?.score ?? 0)
       }))
     })),
-    onlinePlayers: Object.values(bot.players ?? {}).slice(0, 512).map((player: any) => ({
+    onlinePlayers: Object.values(bot.players ?? {}).slice(0, 512).map((player) => ({
       username: String(player.username ?? ''),
       uuid: String(player.uuid ?? ''),
       gamemode: Number(player.gamemode ?? -1),
       ping: Number(player.ping ?? -1)
     })),
     tablist: {
-      header: String((bot.tablist as any)?.header?.toString?.() ?? ''),
-      footer: String((bot.tablist as any)?.footer?.toString?.() ?? '')
+      header: String(bot.tablist?.header?.toString?.() ?? ''),
+      footer: String(bot.tablist?.footer?.toString?.() ?? '')
     },
     openWindow,
     biome: body.biomeName(bot),
-    weather: (bot as any).isRaining ? 'rain' : 'clear',
-    timeOfDay: Number((bot.time as any).timeOfDay ?? 0),
-    blockLight: Math.max(0, Math.min(15, Number((feetLightBlock as any)?.light ?? 0))),
-    skyLight: Math.max(0, Math.min(15, Number((feetLightBlock as any)?.skyLight ?? 0))),
+    weather: bot.isRaining ? 'rain' : 'clear',
+    timeOfDay: Number(bot.time.timeOfDay ?? 0),
+    blockLight: Math.max(0, Math.min(15, Number(feetLightBlock?.light ?? 0))),
+    skyLight: Math.max(0, Math.min(15, Number(feetLightBlock?.skyLight ?? 0))),
     ...dayTiming(
-      Number((bot.time as any).timeOfDay ?? 0),
-      Boolean((bot as any).isRaining),
-      Number((bot as any).thunderState ?? 0)
+      Number(bot.time.timeOfDay ?? 0),
+      Boolean(bot.isRaining),
+      Number(bot.thunderState ?? 0)
     ),
     inventory,
     equipment,
@@ -126,7 +127,7 @@ export async function queryBlocks(body: MineflayerBody, query: BlockQuery): Prom
   const center = query.center ?? v(bot.entity.position)
   const radius = Math.min(Math.max(query.radius ?? 32, 1), 128)
   const nameSet = query.names ? new Set(query.names) : undefined
-  const registry = bot.registry as any
+  const registry = bot.registry as JavaRegistry
   const matching = nameSet
     ? [...nameSet].map((name) => registry.blocksByName?.[name]?.id).filter((x): x is number => typeof x === 'number')
     : undefined
@@ -148,7 +149,7 @@ export async function queryBlocks(body: MineflayerBody, query: BlockQuery): Prom
       // results although exposed faces exist. Scan wider, trim below.
       : matching && (query.visibleOnly || body.perceptionMode === 'human_equivalent') ? Math.min(4096, Math.max(count * 16, 512)) : count,
     matcherKey,
-    matching ?? ((block: any) => !isAirName(block.name)),
+    matching ?? ((block) => !isAirName(block.name)),
     matching ? stateIdSet(registry, matching) : nonAirStateSet(registry)
   )
 
@@ -156,9 +157,9 @@ export async function queryBlocks(body: MineflayerBody, query: BlockQuery): Prom
   for (const position of positions) {
     const block = bot.blockAt(position)
     if (!block || isAirName(block.name)) continue
-    const visible = body.blockVisible(bot, block as any, center)
+    const visible = body.blockVisible(bot, block, center)
     if (body.perceptionMode === 'human_equivalent' && !visible) continue
-    const observation = body.blockObservation(bot, block as any, center, observedAt, visible)
+    const observation = body.blockObservation(bot, block, center, observedAt, visible)
     if (query.visibleOnly && !observation.visible) continue
     if (query.discoveredOnly && !observation.discovered) continue
     out.push(observation)
@@ -189,13 +190,13 @@ export async function inspectContainer(body: MineflayerBody, position: Vec3): Pr
   const block = bot.blockAt(new McVec3(position.x, position.y, position.z))
   if (!block) throw new Error('Container block is not loaded')
   if (body.perceptionMode === 'human_equivalent') {
-    const canSeeBlock = (bot as any).canSeeBlock?.bind(bot)
+    const canSeeBlock = bot.canSeeBlock?.bind(bot)
     if (typeof canSeeBlock === 'function' && !canSeeBlock(block)) throw new Error('Container is not visible in human-equivalent mode')
     if (bot.entity.position.distanceTo(block.position) > 6) throw new Error('Container is out of interaction range')
   }
   const container = await bot.openContainer(block)
   try {
-    const items = container.containerItems().map((item: any) => ({
+    const items = container.containerItems().map((item) => ({
       name: item.name,
       count: item.count,
       slot: item.slot,
@@ -205,7 +206,7 @@ export async function inspectContainer(body: MineflayerBody, position: Vec3): Pr
     }))
     return {
       position,
-      dimension: String((bot.game as any).dimension ?? 'unknown'),
+      dimension: String(bot.game.dimension ?? 'unknown'),
       kind: block.name,
       title: body.containerTitleText(bot, (container as any).title),
       items,
@@ -224,7 +225,7 @@ export function biomeName(body: MineflayerBody, bot: Bot): string | undefined {
     if (typeof biome?.name === 'string' && biome.name.length > 0) return biome.name
     const biomeId = typeof biome === 'number' ? biome : typeof biome?.id === 'number' ? biome.id : undefined
     if (biomeId != null) {
-      const registry = bot.registry as any
+      const registry = bot.registry as JavaRegistry
       const resolved = registry.biomes?.[biomeId] ?? registry.biomesArray?.[biomeId]
       if (typeof resolved?.name === 'string' && resolved.name.length > 0) return resolved.name
     }
@@ -233,7 +234,7 @@ export function biomeName(body: MineflayerBody, bot: Bot): string | undefined {
 }
 
 export function extractEntities(body: MineflayerBody, bot: Bot, center: Vec3, observedAt: number, radius: number, heardRadius = 0): EntityObservation[] {
-  const canSeeEntity = (bot as any).canSeeEntity?.bind(bot)
+  const canSeeEntity = (bot as MfBot).canSeeEntity?.bind(bot)
   return Object.values(bot.entities)
     .filter((entity) => entity !== bot.entity)
     .map((entity: any): EntityObservation => {
@@ -270,7 +271,7 @@ export function extractEntities(body: MineflayerBody, bot: Bot, center: Vec3, ob
 }
 
 export function entityMetadata(body: MineflayerBody, bot: Bot, entity: any, observedName: string): Record<string, unknown> {
-  const registry = bot.registry as any
+  const registry = bot.registry as JavaRegistry
   const entityTypeName = typeof entity.name === 'string' ? entity.name : observedName
   const keys = registry.entitiesByName?.[entityTypeName]?.metadataKeys as string[] | undefined
   const raw = entity.metadata
@@ -307,14 +308,14 @@ export function jsonSafeMetadata(body: MineflayerBody, value: unknown, depth: nu
 }
 
 export function extractBlocks(body: MineflayerBody, bot: Bot, center: Vec3, observedAt: number, radius: number, limit: number): BlockObservation[] {
-  const positions = body.cachedBlockCandidates(bot, center, radius, limit * 2, 'nonair', (block: any) => !isAirName(block.name), nonAirStateSet(bot.registry as any))
+  const positions = body.cachedBlockCandidates(bot, center, radius, limit * 2, 'nonair', (block) => !isAirName(block.name), nonAirStateSet(bot.registry as JavaRegistry))
   const result: BlockObservation[] = []
   for (const position of positions) {
     const block = bot.blockAt(position)
     if (!block || isAirName(block.name)) continue
-    const visible = body.blockVisible(bot, block as any, center)
+    const visible = body.blockVisible(bot, block, center)
     if (body.perceptionMode === 'human_equivalent' && !visible) continue
-    const observation = body.blockObservation(bot, block as any, center, observedAt, visible)
+    const observation = body.blockObservation(bot, block, center, observedAt, visible)
     result.push(observation)
     if (result.length >= limit) break
   }
@@ -335,7 +336,7 @@ export function cachedBlockCandidates(
   // remains in the same block coordinate, the non-air candidate set is
   // therefore stable until a block or loaded chunk changes. Visibility is
   // deliberately recomputed every observation from the current eye position.
-  const dimension = String((bot.game as any).dimension ?? 'unknown')
+  const dimension = String(bot.game.dimension ?? 'unknown')
   const key = `${dimension}:${Math.floor(center.x)},${Math.floor(center.y)},${Math.floor(center.z)}:${radius}:${count}:${matcherKey}`
   const cached = body.blockCandidateCache.get(key)
   if (cached) {

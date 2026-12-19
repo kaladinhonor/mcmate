@@ -1,6 +1,7 @@
 // quick_status, inventory snapshot, registry and item metadata helpers.
 // Split out of mineflayer-body.ts (Gorev 16 B); MineflayerBody keeps thin forwarding methods.
 import type { Bot } from 'mineflayer'
+import type { MfBot, MfEntity, JavaRegistry } from './mf-types.js'
 import { inventoryKeptAfterDeath } from '../mcp-guards.js'
 import type { Observation } from '../contracts.js'
 import type { MineflayerBody } from '../mineflayer-body.js'
@@ -10,13 +11,13 @@ import { hostileNames, livingEntityTypes, autoEatAvoided, now, v, dayTiming } fr
 export function registrySnapshot(body: MineflayerBody): { version: string; blocks: string[]; items: string[]; entities: string[] } {
   if (body.cachedRegistrySnapshot) return body.cachedRegistrySnapshot
   const bot = body.requireBot()
-  const registry = bot.registry as any
+  const registry = bot.registry as JavaRegistry
   const names = (arrayValue: unknown, objectValue: unknown): string[] => {
     const values = Array.isArray(arrayValue) ? arrayValue : objectValue && typeof objectValue === 'object' ? Object.values(objectValue as Record<string, unknown>) : []
     return [...new Set(values.map((entry: any) => String(entry?.name ?? '')).filter(Boolean))].sort()
   }
   body.cachedRegistrySnapshot = {
-    version: String((bot as any).version ?? registry.version?.minecraftVersion ?? ''),
+    version: String(bot.version ?? registry.version?.minecraftVersion ?? ''),
     blocks: names(registry.blocksArray, registry.blocks),
     items: names(registry.itemsArray, registry.items),
     entities: names(registry.entitiesArray, registry.entities)
@@ -39,15 +40,15 @@ export function quickStatus(body: MineflayerBody): QuickStatus {
   const above2 = bot.blockAt(floor.offset(0, 2, 0))?.name
   const above3 = bot.blockAt(floor.offset(0, 3, 0))?.name
   const above4 = bot.blockAt(floor.offset(0, 4, 0))?.name
-  const selfMetadata = body.entityMetadata(bot, bot.entity as any, 'player')
+  const selfMetadata = body.entityMetadata(bot, bot.entity, 'player')
   const sharedFlags = Number(selfMetadata.shared_flags ?? 0)
-  const effects = Object.values((bot.entity as any).effects ?? {}) as any[]
+  const effects = Object.values((bot.entity as MfEntity).effects ?? {}) as any[]
   const hasFireResistance = effects.some((effect) => String(effect?.name ?? '').replace(/[^a-z0-9]/gi, '').toLowerCase() === 'fireresistance')
-  const inLava = Boolean((bot.entity as any).isInLava)
-  const inWater = Boolean((bot.entity as any).isInWater)
+  const inLava = Boolean((bot.entity as MfEntity).isInLava)
+  const inWater = Boolean((bot.entity as MfEntity).isInWater)
   const onFire = Boolean(sharedFlags & 0x01) || (!hasFireResistance && (inLava || feet === 'fire' || feet === 'soul_fire'))
 
-  const canSeeEntity = (bot as any).canSeeEntity
+  const canSeeEntity = (bot as MfBot).canSeeEntity
   const tracked = Object.values(bot.entities)
     .filter((entity: any) => entity !== bot.entity && entity?.position && !body.dyingEntityIds.has(Number(entity.id)))
     .map((entity: any) => {
@@ -110,7 +111,7 @@ export function quickStatus(body: MineflayerBody): QuickStatus {
   const visiblePlayers = visible.filter((entry) => entry.kind === 'player').slice(0, 4).map(({ hostile: _hostile, ...entry }) => entry)
   const visibleHostiles = visible.filter((entry) => entry.hostile).slice(0, 6).map(({ hostile: _hostile, ...entry }) => entry)
   const visibleItems = visible.filter((entry) => entry.kind === 'item').slice(0, 4).map(({ hostile: _hostile, ...entry }) => entry)
-  const air = typeof (bot as any).oxygenLevel === 'number' ? Number((bot as any).oxygenLevel) : undefined
+  const air = typeof bot.oxygenLevel === 'number' ? Number(bot.oxygenLevel) : undefined
   const inventorySnapshot = body.inventorySnapshot()
   const compactItem = (item: Observation['inventory'][number]): QuickStatusItem => {
     const remaining = item.durabilityMax != null && item.durabilityUsed != null
@@ -159,14 +160,14 @@ export function quickStatus(body: MineflayerBody): QuickStatus {
   if (visibleHostiles[0]?.distance != null && visibleHostiles[0].distance <= 8) alerts.push('hostile_nearby')
   else if (trackedHostiles[0]?.distance != null && trackedHostiles[0].distance <= 4.5) alerts.push('hostile_tracked_nearby')
 
-  const timeOfDay = Number((bot.time as any).timeOfDay ?? 0)
-  const timing = dayTiming(timeOfDay, Boolean((bot as any).isRaining), Number((bot as any).thunderState ?? 0))
+  const timeOfDay = Number(bot.time.timeOfDay ?? 0)
+  const timing = dayTiming(timeOfDay, Boolean(bot.isRaining), Number(bot.thunderState ?? 0))
 
   return {
     sampledAt,
     sessionInstanceId: body.connectionSessionId,
     stateRevision: body.stateRevision,
-    dimension: String((bot.game as any).dimension ?? 'unknown'),
+    dimension: String(bot.game.dimension ?? 'unknown'),
     position,
     velocity: v(bot.entity.velocity),
     health: bot.health,
@@ -177,12 +178,12 @@ export function quickStatus(body: MineflayerBody): QuickStatus {
     inWater,
     eyeInWater,
     inLava,
-    inWeb: Boolean((bot.entity as any).isInWeb),
+    inWeb: Boolean((bot.entity as MfEntity).isInWeb),
     biome: body.biomeName(bot),
-    weather: (bot as any).isRaining ? 'rain' : 'clear',
+    weather: bot.isRaining ? 'rain' : 'clear',
     timeOfDay,
-    blockLight: Math.max(0, Math.min(15, Number((feetBlock as any)?.light ?? 0))),
-    skyLight: Math.max(0, Math.min(15, Number((feetBlock as any)?.skyLight ?? 0))),
+    blockLight: Math.max(0, Math.min(15, Number(feetBlock?.light ?? 0))),
+    skyLight: Math.max(0, Math.min(15, Number(feetBlock?.skyLight ?? 0))),
     ...timing,
     lifeState: body.lifeState,
     justRespawned: sampledAt <= body.justRespawnedUntil,
@@ -217,7 +218,7 @@ export function quickStatus(body: MineflayerBody): QuickStatus {
 }
 
 export function hasEffect(body: MineflayerBody, bot: Bot, effects: any[], name: string): boolean {
-  const registry = bot.registry as any
+  const registry = bot.registry as JavaRegistry
   return effects.some((effect) => {
     const id = Number(effect?.id ?? effect?.type)
     const known = Number.isInteger(id) ? (registry.effects?.[id] ?? registry.effectsArray?.[id]) : undefined
@@ -227,7 +228,7 @@ export function hasEffect(body: MineflayerBody, bot: Bot, effects: any[], name: 
 }
 
 export function safeFoodCount(body: MineflayerBody, bot: Bot, inventory: Array<{ name: string; count: number }>): number {
-  const registry = bot.registry as any
+  const registry = bot.registry as JavaRegistry
   return inventory
     .filter((item) => Number(registry.foodsByName?.[item.name]?.foodPoints ?? 0) > 0 && !autoEatAvoided.test(item.name))
     .reduce((sum, item) => sum + item.count, 0)
@@ -247,7 +248,7 @@ export function deathInventoryKept(body: MineflayerBody, inventory: Array<{ name
 export function inventorySnapshot(body: MineflayerBody): InventorySnapshot {
   const bot = body.requireBot()
   const snapshotItem = (item: any, slotOverride?: number): Observation['inventory'][number] => {
-    const rawMax = item?.maxDurability ?? (bot.registry as any).items?.[item?.type]?.maxDurability
+    const rawMax = item?.maxDurability ?? (bot.registry as JavaRegistry).items?.[item?.type]?.maxDurability
     const durabilityMax = Number(rawMax)
     return {
       name: String(item.name),
@@ -265,7 +266,7 @@ export function inventorySnapshot(body: MineflayerBody): InventorySnapshot {
   // its window-local slots back to canonical player inventory slot numbers.
   const currentWindow = bot.currentWindow
   const inventory = currentWindow && currentWindow !== bot.inventory
-    ? currentWindow.itemsRange(currentWindow.inventoryStart, currentWindow.inventoryEnd).map((item: any) => {
+    ? currentWindow.itemsRange(currentWindow.inventoryStart, currentWindow.inventoryEnd).map((item) => {
         const canonicalSlot = bot.inventory.inventoryStart + (Number(item.slot) - currentWindow.inventoryStart)
         return snapshotItem(item, canonicalSlot)
       })
@@ -285,7 +286,7 @@ export function inventorySnapshot(body: MineflayerBody): InventorySnapshot {
 }
 
 export function potionAlias(body: MineflayerBody, bot: Bot, potionId: number): string | undefined {
-  const version = String((bot as any).version ?? body.options.version ?? '')
+  const version = String(bot.version ?? body.options.version ?? '')
   const potionAliases: Record<string, Record<number, string>> = {
     '26.1': {
       37: 'weakness',

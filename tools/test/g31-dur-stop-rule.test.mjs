@@ -1,6 +1,6 @@
 // Görev 31 M1/M7: one model-free "stop" rule in four places, one corpus.
 // The rule lives in four packages that do not import each other: the voice bridge (ses/src/stop.js, the reference),
-// the supervisor (supervisor/src/status.ts durIstegiMi), the MCP plugin mode (minecraft-agent-mcp/src/plugin-mode.ts
+// the supervisor (supervisor/src/status.ts durIstegiMi), the MCP plugin mode (minecraft-agent-mcp/src/plugin-mode-events.ts
 // isStopRequest) and the harness waker core (plugin/shared/waker-core.js isStop). Each keeps its own copy (twin);
 // this test is the contract: the word lists are the same text and every copy decides the shared corpus
 // (ses/test/stop-corpus.json) the same way. Before Görev 31 the plugin copy took "ağacı kes" as a lasting stop and
@@ -20,7 +20,7 @@ const WAKER = path.join(ROOT, 'plugin', 'shared', 'waker-core.js')
 const SOURCES = {
   voice: path.join(VOICE_SRC, 'stop.js'),
   supervisor: path.join(path.dirname(SUP_DIST), 'src', 'status.ts'),
-  mcp: path.join(path.dirname(MCP_DIST), 'src', 'plugin-mode.ts'),
+  mcp: path.join(path.dirname(MCP_DIST), 'src', 'plugin-mode-events.ts'),
   waker: WAKER
 }
 // Wake names as the bridge passes them (bot name variants, secondary words) plus a game name.
@@ -72,6 +72,23 @@ test('G31 stop rule: every copy decides the corpus and the extra sentences like 
     if (wrong.length) report[name] = { missed: wrong.filter((w) => w.startsWith('missed')).length, falseStops: wrong.filter((w) => w.startsWith('false')).length, differs: wrong.filter((w) => w.startsWith('differs')).length, first: wrong.slice(0, 6) }
   }
   assert.deepEqual(report, {}, `copies that decide differently: ${JSON.stringify(report)}`)
+})
+
+// V-FIX-UYUM: before Görev 31 plugin mode and the waker took any short message holding "stop" as a stop. The shared
+// rule keeps the short English forms of 0.1.0 ("stop now", "ok stop", a repeated "STOP STOP STOP STOP") without
+// taking a stop with an object ("stop following me") or a longer sentence.
+test('G31 stop rule: every copy keeps the short English stops of plugin mode with the bot name (Steve)', async (t) => {
+  const c = await classifiers()
+  const names = ['Steve']
+  const stops = ['Steve, stop it now', 'steve stop', 'stop now steve', 'Steve, just stop', 'STOP STOP STOP STOP', 'Steve stop stop stop stop stop stop stop']
+  const notStops = ['Steve', 'Steve, stop following me', 'steve stop by later', 'okay steve now build a house', "steve don't stop"]
+  const wrong = []
+  for (const [name, decide] of Object.entries(c)) {
+    if (!decide) { t.diagnostic(`${name}: build missing, skipped`); continue }
+    for (const s of stops) if (decide(s, names) !== true) wrong.push(`${name} missed stop "${s}"`)
+    for (const s of notStops) if (decide(s, names) !== false) wrong.push(`${name} false stop "${s}"`)
+  }
+  assert.deepEqual(wrong, [])
 })
 
 test('G31 stop rule: the four source copies carry the same word lists', () => {

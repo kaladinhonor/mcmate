@@ -100,7 +100,7 @@ test('EK2-1 stop: önce sahibe bildirim, sonra güvenli kapanış; bildirim tak�
 
 // ---- 2. yardımcı süreçlere anahtar sızmaz ----
 test('EK2-2 secretFreeEnv: model anahtarları ve tokenlar süzülür, PATH kalır; HOME değişmez', () => {
-  const e = secretFreeEnv({ PATH: 'p', HOME: 'h', ANTHROPIC_API_KEY: 'x', ANTHROPIC_AUTH_TOKEN: 'x', CLAUDE_CODE_OAUTH_TOKEN: 'x', OPENAI_API_KEY: 'x', DISCORD_TOKEN: 'x', MCAI_OLAY_ANAHTARI: 'x' })
+  const e = secretFreeEnv({ PATH: 'p', HOME: 'h', ANTHROPIC_API_KEY: 'x', ANTHROPIC_AUTH_TOKEN: 'x', CLAUDE_CODE_OAUTH_TOKEN: 'x', OPENAI_API_KEY: 'x', DISCORD_TOKEN: 'x', MCMATE_EVENT_KEY: 'x', MCAI_OLAY_ANAHTARI: 'x' })
   assert.deepEqual(e, { PATH: 'p', HOME: 'h' })
 })
 
@@ -165,6 +165,9 @@ test('EK2-3 buildMcpServers: minecraft MCP env model anahtarlarını boş dizeyl
   assert.equal(env.ANTHROPIC_AUTH_TOKEN, '')
   assert.equal(env.CLAUDE_CODE_OAUTH_TOKEN, '')
   assert.equal(env.OPENROUTER_API_KEY, '')
+  assert.equal(env.MCMATE_CANCEL_KEY, 'iptal-k')
+  assert.equal(env.MCMATE_EVENT_KEY, 'olay-k')
+  // G31: the old names are written too for one release (an older MCP reads only those).
   assert.equal(env.MCAI_IPTAL_ANAHTARI, 'iptal-k')
   assert.equal(env.MCAI_OLAY_ANAHTARI, 'olay-k')
   assert.equal(env.STATUS_PORT, '9')

@@ -1,0 +1,76 @@
+{
+  "version": 1,
+  "language": "en",
+  "providers": {
+    "anthropic": {
+      "kind": "anthropic",
+      "adapter": "claude-agent",
+      "auth": "api-key",
+      "apiKeyEnv": "ANTHROPIC_API_KEY"
+    }
+  },
+  "roles": {
+    "player": {
+      "provider": "anthropic",
+      "model": "auto"
+    },
+    "advisor": {
+      "provider": "anthropic",
+      "model": "auto"
+    }
+  },
+  "server": {
+    "host": "127.0.0.1",
+    "port": 25565,
+    "version": "1.21.4",
+    "auth": "offline",
+    "username": "Steve",
+    "loginPlugin": {
+      "kind": "authme",
+      "passwordEnv": "MCMATE_LOGIN_PASSWORD"
+    }
+  },
+  "budgets": {
+    "player": {
+      "maxCallsPerHour": 400,
+      "maxUsdPerHour": 2
+    },
+    "dailyUsd": 5
+  },
+  "botName": "Steve",
+  "owner": {
+    "minecraftName": "OwnerPlayer",
+    "displayName": "Owner"
+  },
+  "people": [
+    {
+      "minecraftName": "OwnerPlayer",
+      "role": "owner",
+      "displayName": "Owner",
+      "discordId": "111111111111111111"
+    },
+    {
+      "minecraftName": "FriendOne",
+      "role": "friend",
+      "discordId": "222222222222222222"
+    },
+    {
+      "minecraftName": "GuestOne",
+      "role": "guest"
+    }
+  ],
+  "channels": {
+    "discord": {
+      "tokenEnv": "DISCORD_TOKEN",
+      "guildId": "333333333333333333",
+      "voiceChannelId": "444444444444444444",
+      "textChannelId": "555555555555555555"
+    }
+  },
+  "voice": {
+    "language": "en",
+    "wakeWords": [
+      "Steve"
+    ]
+  }
+}

@@ -11,8 +11,9 @@ const longEyToken = /\bey[A-Za-z0-9_-]{24,}/g
 const msaToken = /\bM\.[A-Z0-9]{2,}_[A-Z0-9]+\.[A-Za-z0-9!*$._-]{10,}/g
 const ewToken = /\bEw[A-Za-z0-9+/=_-]{40,}/g
 const bearer = /\b(Bearer|XBL3\.0 x=[^;\s]*;)\s*[A-Za-z0-9._~+/=-]{8,}/gi
-// Gorev 20 A46(1): api keys and the mcmate hub/cancel keys (x-mcai-olay, x-mcai-iptal) too.
-const keyValue = /(["']?(?:access_?token|refresh_?token|id_?token|accessToken|clientToken|session(?:_?id)?|password|passwd|pass|şifre|sifre|token|authorization|x-xbl-contract-version|userhash|uhs|secret|api_?key|x-api-key|x-mcai-(?:olay|iptal))["']?\s*[:=]\s*)("[^"]*"|'[^']*'|(?:Bearer|Basic)\s+[^\s,;}&]+|[^\s,;}&]+)/gi
+// Gorev 20 A46(1): api keys and the mcmate hub/cancel keys (x-mcmate-event-key, x-mcmate-cancel-key; Gorev 31: the
+// older header names x-mcai-olay, x-mcai-iptal) too.
+const keyValue = /(["']?(?:access_?token|refresh_?token|id_?token|accessToken|clientToken|session(?:_?id)?|password|passwd|pass|şifre|sifre|token|authorization|x-xbl-contract-version|userhash|uhs|secret|api_?key|x-api-key|x-mcmate-(?:event|cancel)-key|x-mcai-(?:olay|iptal))["']?\s*[:=]\s*)("[^"]*"|'[^']*'|(?:Bearer|Basic)\s+[^\s,;}&]+|[^\s,;}&]+)/gi
 // Same command list as the chat guard (auth-commands.ts), with an optional `/plugin:` namespace.
 const loginCommand = new RegExp(String.raw`(\/${COMMAND_NAMESPACE}(?:${authCommandAlternation(AUTH_SECRET_COMMAND_NAMES)})\s+)(\S+)(\s+\S+)?`, 'gi')
 

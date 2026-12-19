@@ -7,8 +7,8 @@ import { rootDir } from './settings.js';
 
 /** Kurulum kökü (A1: MCMATE_ROOT > MCAI_KOK > depo kökü arama; settings.js rootDir). */
 const KOK = rootDir();
-/** Ö10: /event anahtar başlığı (süpervizör http-api.ts OLAY_BASLIK). */
-export const OLAY_BASLIK = 'x-mcai-olay';
+/** Ö10: /event anahtar başlığı (süpervizör http-api.ts OLAY_BASLIK). Görev 31: bir sürüm eski adı ESKI_OLAY_BASLIK da gönderilir. */
+export const OLAY_BASLIK = 'x-mcmate-event-key'; export const ESKI_OLAY_BASLIK = 'x-mcai-olay';
 const ANAHTAR_KALIP = /^[A-Za-z0-9_-]{24,128}$/;
 
 /**
@@ -22,7 +22,7 @@ export function anahtarAdaylari(kok = KOK) {
 
 /**
  * Ö10: süpervizörün (ya da eklenti hub'ının) olay anahtarı. Aday dosyalardan geçerli olanların EN YENİSİ (süpervizör
- * her açılışta yazar; bayat bir eski dosya seçilmez), yoksa MCAI_OLAY_ANAHTARI. `dosya` verilirse yalnız o dosya.
+ * her açılışta yazar; bayat bir eski dosya seçilmez), yoksa MCMATE_EVENT_KEY (eski adı MCAI_OLAY_ANAHTARI). `dosya` verilirse yalnız o dosya.
  * Anahtar loglanmaz.
  */
 export function olayAnahtari({ env = process.env, kok = KOK, dosya } = {}) {
@@ -36,7 +36,7 @@ export function olayAnahtari({ env = process.env, kok = KOK, dosya } = {}) {
     } catch { /* dosya yok */ }
   }
   if (en) return en.a;
-  const e = env.MCAI_OLAY_ANAHTARI?.trim();
+  const e = (env.MCMATE_EVENT_KEY ?? env.MCAI_OLAY_ANAHTARI)?.trim();
   return e && ANAHTAR_KALIP.test(e) ? e : null;
 }
 
@@ -177,7 +177,7 @@ export async function olayGonder(url, govde, { zamanAsimiMs = 3000, fetchFn = fe
   try {
     const r = await fetchFn(url.replace(/\/$/, '') + '/event', {
       method: 'POST',
-      headers: { 'content-type': 'application/json', ...(anahtar ? { [OLAY_BASLIK]: anahtar } : {}) },
+      headers: { 'content-type': 'application/json', ...(anahtar ? { [OLAY_BASLIK]: anahtar, [ESKI_OLAY_BASLIK]: anahtar } : {}) },
       body: JSON.stringify(govde),
       signal: AbortSignal.timeout(zamanAsimiMs),
     });

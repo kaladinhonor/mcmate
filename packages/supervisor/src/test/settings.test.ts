@@ -59,7 +59,7 @@ test('settings: schema rejects unknown keys, secrets-by-value and undefined prov
     providers: { anthropic: { kind: 'anthropic', adapter: 'claude-agent', auth: 'claude-login', subscriptionLogin: { acceptedRisk: true, acceptedAt: '2026-12-16' } } },
     roles: { player: { provider: 'anthropic', model: 'model-a' } },
   })
-  assert.equal(ok.people[0].role, 'friend')
+  assert.equal(ok.people[0]!.role, 'friend')
   // No implicit claude-login provider: 'anthropic' must be defined (the old default lives only in the private converter).
   assert.throws(() => parseSettings({ version: 1, roles: { player: { provider: 'anthropic', model: 'm' } } }), /'anthropic' is not defined in providers/)
   assert.doesNotThrow(() => parseSettings({ version: 1, roles: { player: { provider: 'fake:openai', model: 'm' } } }))
@@ -76,7 +76,7 @@ test('settings: schema rejects unknown keys, secrets-by-value and undefined prov
   assert.deepEqual(Object.keys(p.providers), ['codex', 'gpt', 'copilot', 'gem'])
   assert.throws(() => parseSettings({ version: 1, providers: { x: { kind: 'openai', adapter: 'nope' } } }), SettingsError)
   assert.throws(() => parseSettings({ version: 1, providers: { x: { kind: 'openai', adapter: 'cli-subprocess', cli: { shell: true } } } }), SettingsError)
-  assert.deepEqual(ok.people[0].permissions, [])
+  assert.deepEqual(ok.people[0]!.permissions, [])
 })
 
 test('settings: SettingsError lists every issue', () => {
@@ -120,9 +120,9 @@ test('migrations: runner walks the ordered steps, refuses gaps and future versio
   const cur = runMigrations({ version: 2, x: 1 }, steps, 2)
   assert.deepEqual(cur.changes, [])
   assert.throws(() => runMigrations({ version: 3 }, steps, 2), /newer than this build supports/)
-  assert.throws(() => runMigrations({ version: 1 }, [steps[0]], 2), /no migration from version 1/)
+  assert.throws(() => runMigrations({ version: 1 }, [steps[0]!], 2), /no migration from version 1/)
   assert.throws(() => runMigrations({}, [{ from: 0, to: 0, migrate: (i) => i }], 1), /does not move forward/)
-  assert.equal(MIGRATIONS[MIGRATIONS.length - 1].to, SETTINGS_VERSION)
+  assert.equal(MIGRATIONS[MIGRATIONS.length - 1]!.to, SETTINGS_VERSION)
 })
 
 test('migrations: loadSettings keeps a .bak of the original, rewrites once, then is idempotent', () => {

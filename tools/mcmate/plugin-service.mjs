@@ -12,7 +12,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { forgetProcess, getHealth, makeRecord, readProcesses, recordProcess, runtimeDir, runtimeLogDir, verifyOwned, DEFAULT_EVENT_PORT } from './runtime.mjs'
 import { HUB_KEY_FILE, mcpLayout } from './mcp-launch.mjs'
-import { KEY_HEADER, SERVICE_NAME } from './event-hub.mjs'
+import { keyHeaders, SERVICE_NAME } from './event-hub.mjs'
 import { ENV_FILE_NAME, PACKAGED, codeRootFor, readEnvFile } from './config-store.mjs'
 import { BRIDGE_STATE_FILE } from './plugin-companion.mjs'
 import { findPreset } from './providers.mjs'
@@ -143,7 +143,7 @@ export function servicePlan({ root, configFile, config, execPath = process.execP
     keyFile,
     bridgeStateFile,
     bridgeOwnerFile,
-    bridgeEnvNames: env.MCMATE_BRIDGE_FULL_ENV === '1' ? null : bridgeEnvNames(config, { voice }),
+    bridgeEnvNames: bridgeEnvNames(config, { voice }),
     // Release fix 26 (class 3): every configured secret NAME (never a value), so a key stored under a name that does
     // not look like a secret is still kept out of the processes that do not use it.
     secretNames: configuredSecretNames(config),
@@ -231,7 +231,7 @@ async function withStartLock(root, io, fn) {
 /**
  * Görev 20 A35(1): which secret names the bridge may receive: the channel token variables (channels.*.tokenEnv plus the
  * defaults the bridge falls back to) and the keys of the SELECTED cloud voice provider. Provider API keys and every
- * other secret stay out of the bridge process. MCMATE_BRIDGE_FULL_ENV=1 restores the old behaviour.
+ * other secret stay out of the bridge process.
  * Release fix 26: the cloud-free keys pass only with voice.cloud.acceptFreeTierDataUse === true (the bridge refuses the
  * free tier without that consent, so the keys are not needed before it).
  */
@@ -327,12 +327,11 @@ function mergedEnv(root, baseEnv) {
 /**
  * Child env of the bridge. Release fix 26 (B4a/Y03/A35): the install's .env and the caller's environment are merged
  * FIRST and the role selection runs on the result, so a secret exported in the shell (or inherited from a harness) is
- * filtered exactly like one in .env. `names` = bridgeEnvNames(config); null (MCMATE_BRIDGE_FULL_ENV=1) keeps the old
- * full inheritance. MCMATE_ROOT/MCMATE_CONFIG (`planEnv`) are written last.
+ * filtered exactly like one in .env. `names` = bridgeEnvNames(config) (none given: no secret passes).
+ * MCMATE_ROOT/MCMATE_CONFIG (`planEnv`) are written last.
  */
-export function bridgeChildEnv({ root, baseEnv = process.env, planEnv, names, secretNames = [], platform }) {
+export function bridgeChildEnv({ root, baseEnv = process.env, planEnv, names = [], secretNames = [], platform }) {
   const merged = mergedEnv(root, baseEnv)
-  if (!names || merged.MCMATE_BRIDGE_FULL_ENV === '1') return { ...merged, ...(planEnv ?? {}) }
   const out = childEnv('voice-bridge', merged, { allow: names, secretNames, extra: planEnv ?? {}, ...(platform ? { platform } : {}) })
   // Release fix 29 (Y03): the role table always lets the two default chat token names through; they stay only when an
   // enabled channel names them (bridgeEnvNames), so web-only / Discord-only runs do not carry the other channel's token.
@@ -349,21 +348,19 @@ export function bridgeChildEnv({ root, baseEnv = process.env, planEnv, names, se
 /**
  * Child env of the event hub (Y03 + B1): it hosts the plugin-mode advisor, so it gets the advisor provider's key and
  * no other secret, and no host markers (a hub started from an editor or desktop session would otherwise make the
- * advisor's Claude child use the host's login). MCMATE_HUB_FULL_ENV=1 restores the old full inheritance.
+ * advisor's Claude child use the host's login).
  */
 export function hubChildEnv({ root, baseEnv = process.env, names = [], secretNames = [], platform }) {
   const merged = mergedEnv(root, baseEnv)
-  if (merged.MCMATE_HUB_FULL_ENV === '1') return merged
   return childEnv('event-hub', merged, { allow: names, secretNames, ...(platform ? { platform } : {}) })
 }
 
 /**
  * Child env of the standalone supervisor (`mcmate start`, Y03 + B1): provider keys of the configured roles only; chat
- * and voice secrets stay with the bridge. MCMATE_START_FULL_ENV=1 restores the old full inheritance (.env + shell).
+ * and voice secrets stay with the bridge.
  */
 export function supervisorChildEnv({ root, baseEnv = process.env, config, extra = {}, platform }) {
   const merged = mergedEnv(root, baseEnv)
-  if (merged.MCMATE_START_FULL_ENV === '1') return { ...merged, ...extra }
   return childEnv('supervisor', merged, { allow: supervisorKeyNames(config), secretNames: configuredSecretNames(config), extra, ...(platform ? { platform } : {}) })
 }
 
@@ -514,7 +511,7 @@ export async function serviceStop({ root, config, io }) {
       const keyFile = path.join(mcpLayout(root).installRoot, HUB_KEY_FILE)
       let key = ''
       try { key = fs.readFileSync(keyFile, 'utf8').trim() } catch {}
-      try { await io.fetch(`http://127.0.0.1:${rec.port ?? config?.eventApi?.port ?? DEFAULT_EVENT_PORT}/shutdown`, { method: 'POST', headers: { [KEY_HEADER]: key }, signal: AbortSignal.timeout(2000) }) } catch {}
+      try { await io.fetch(`http://127.0.0.1:${rec.port ?? config?.eventApi?.port ?? DEFAULT_EVENT_PORT}/shutdown`, { method: 'POST', headers: keyHeaders(key), signal: AbortSignal.timeout(2000) }) } catch {}
       const t0 = Date.now()
       while (io.procs.isAlive(rec.pid) && Date.now() - t0 < (io.graceMs ?? 3_000)) await sleep(io.pollMs ?? 100)
     }

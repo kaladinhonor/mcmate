@@ -24,17 +24,17 @@ test('kendi cikis: VL butcesi 300 sn icinde 100 geri cekme, firtinasiz da', () =
 })
 
 test('kendi cikis: kapali ve yalniz-butce bayraklari', () => {
-  const kapali = selfQuitOptionsFromEnv({ MCAI_KENDI_CIKIS: '0' })
+  const kapali = selfQuitOptionsFromEnv({ MCMATE_SELF_QUIT: '0' })
   assert.deepEqual(selfQuitDecision({ storm: storm({ budget: 'critical' }), recentCorrections: 500 }, kapali), { quit: false })
-  const butce = selfQuitOptionsFromEnv({ MCAI_KENDI_CIKIS_KRITIK: '0' })
+  const butce = selfQuitOptionsFromEnv({ MCMATE_SELF_QUIT_CRITICAL: '0' })
   assert.deepEqual(selfQuitDecision({ storm: storm({ budget: 'critical' }), recentCorrections: 10 }, butce), { quit: false })
 })
 
 test('kendi cikis: ortam esikleri sinirli (150 ve ustu kabul edilmez)', () => {
-  assert.equal(selfQuitOptionsFromEnv({ MCAI_KENDI_CIKIS_BUTCE: '60' }).budgetCorrections, 60)
-  assert.equal(selfQuitOptionsFromEnv({ MCAI_KENDI_CIKIS_BUTCE: '150' }).budgetCorrections, 100)
-  assert.equal(selfQuitOptionsFromEnv({ MCAI_KENDI_CIKIS_BUTCE: 'x' }).budgetCorrections, 100)
-  assert.equal(selfQuitOptionsFromEnv({ MCAI_KENDI_CIKIS_PENCERE_SN: '120' }).budgetWindowMs, 120_000)
+  assert.equal(selfQuitOptionsFromEnv({ MCMATE_SELF_QUIT_BUDGET: '60' }).budgetCorrections, 60)
+  assert.equal(selfQuitOptionsFromEnv({ MCMATE_SELF_QUIT_BUDGET: '150' }).budgetCorrections, 100)
+  assert.equal(selfQuitOptionsFromEnv({ MCMATE_SELF_QUIT_BUDGET: 'x' }).budgetCorrections, 100)
+  assert.equal(selfQuitOptionsFromEnv({ MCMATE_SELF_QUIT_WINDOW_SEC: '120' }).budgetWindowMs, 120_000)
   assert.equal(selfQuitOptionsFromEnv({}).maxWaitSec, 15)
 })
 

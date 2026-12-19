@@ -26,7 +26,7 @@ async function fakeHub (): Promise<FakeHub> {
   const answers: Record<string, (body: any) => any> = {}
   const server = http.createServer((req, res) => {
     const send = (code: number, body: unknown) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)) }
-    if (req.headers['x-mcai-olay'] !== KEY) return send(401, { ok: false })
+    if (req.headers['x-mcmate-event-key'] !== KEY) return send(401, { ok: false })
     const url = new URL(req.url ?? '/', 'http://127.0.0.1')
     if (req.method === 'GET' && url.pathname === '/events') {
       const after = Number(url.searchParams.get('after') ?? 0)
@@ -68,11 +68,11 @@ async function fakeHub (): Promise<FakeHub> {
 
 async function start (env: Record<string, string>) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mcmate-g18-'))
-  for (const key of [...PLUGIN_KEYS, 'MCAI_STATE_FILE', 'MCAI_GERCEK_IZIN', 'FORBIDDEN_ACCOUNTS']) delete process.env[key]
+  for (const key of [...PLUGIN_KEYS, 'MCMATE_STATE_FILE', 'MCAI_STATE_FILE', 'MCMATE_REAL_SERVER_PERMIT', 'MCAI_GERCEK_IZIN', 'FORBIDDEN_ACCOUNTS']) delete process.env[key]
   Object.assign(process.env, {
     MINECRAFT_HOST: '127.0.0.1', MINECRAFT_PORT: '1', MINECRAFT_AUTH: 'offline', MINECRAFT_USERNAME: 'PluginProbe', MINECRAFT_VERSION: '26.3',
-    SERVER_PROFILE: 'local', AGENT_DB: path.join(dir, 'agent.sqlite'), STATUS_PORT: '0', MCAI_LOG_DIR: 'off',
-    MCP_TOOL_CONNECT_WAIT_MS: '0', MCP_REFLEX_SUPERVISOR: '0', EVENT_PUSH_URL: '', MCAI_GUVENLI_CIKIS: '0',
+    SERVER_PROFILE: 'local', AGENT_DB: path.join(dir, 'agent.sqlite'), STATUS_PORT: '0', MCMATE_LOG_DIR: 'off',
+    MCP_TOOL_CONNECT_WAIT_MS: '0', MCP_REFLEX_SUPERVISOR: '0', EVENT_PUSH_URL: '', MCMATE_SAFE_QUIT: '0',
     MCMATE_MCP_NO_CONNECT: '1', MCMATE_PLUGIN_MODE: '1'
   }, env)
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair()

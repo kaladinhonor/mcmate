@@ -20,6 +20,7 @@ const ENV: NodeJS.ProcessEnv = {
   CLAUDE_CODE_OAUTH_TOKEN: SECRET,
   GEMINI_API_KEY: SECRET,
   MY_SERVICE_TOKEN: SECRET,
+  MCMATE_EVENT_KEY: SECRET,
   MCAI_OLAY_ANAHTARI: SECRET,
   MCMATE_TEST_HARMLESS: 'x',
   KEEP_ME: 'yes',
@@ -39,7 +40,7 @@ test('cli-subprocess claude-json: stdin prompt, model/effort args, provider cost
   assert.equal(echo.stdin, buildStdin({ system: 'Be brief.', prompt: 'What now?', jsonSchema: { type: 'object' } }))
   assert.match(echo.stdin, /^<system>\nBe brief\.\n<\/system>\n\nWhat now\?/)
   assert.match(echo.stdin, /Respond with JSON only/)
-  for (const k of ['OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN', 'GEMINI_API_KEY', 'MY_SERVICE_TOKEN', 'MCAI_OLAY_ANAHTARI', 'MCMATE_TEST_HARMLESS']) assert.ok(!echo.envKeys.includes(k), `${k} not passed`)
+  for (const k of ['OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN', 'GEMINI_API_KEY', 'MY_SERVICE_TOKEN', 'MCMATE_EVENT_KEY', 'MCAI_OLAY_ANAHTARI', 'MCMATE_TEST_HARMLESS']) assert.ok(!echo.envKeys.includes(k), `${k} not passed`)
   assert.ok(echo.envKeys.includes('KEEP_ME'))
   assert.ok(!r.text.includes(SECRET))
   assert.deepEqual(r.end.usage, { input: 11, output: 7, cacheRead: 3, cacheWrite: 2 })

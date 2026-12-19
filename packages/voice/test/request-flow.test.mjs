@@ -89,23 +89,28 @@ test('Ö11: zaman satırı biçimi (metin yok; kimlik, adım, epoch ms)', () => 
   assert.equal(s, 'ZAMAN {"id":"abc","adim":"onay_basla","t":1000}');
 });
 
-test('Ö10: olayGonder anahtar başlığını koyar (dosya önce, sonra MCAI_OLAY_ANAHTARI); anahtarsızsa başlık yok', async () => {
-  const { olayGonder, olayAnahtari, OLAY_BASLIK } = await import('../src/event.js');
+test('Ö10: olayGonder anahtar başlığını koyar (dosya önce, sonra MCMATE_EVENT_KEY); anahtarsızsa başlık yok', async () => {
+  const { olayGonder, olayAnahtari, OLAY_BASLIK, ESKI_OLAY_BASLIK } = await import('../src/event.js');
   const { mkdtempSync, writeFileSync } = await import('node:fs');
   const { tmpdir } = await import('node:os');
   const path = (await import('node:path')).default;
   const d = mkdtempSync(path.join(tmpdir(), 'ses-anahtar-'));
   const dosya = path.join(d, 'olay-anahtari');
   assert.equal(olayAnahtari({ env: {}, dosya }), null);
-  assert.equal(olayAnahtari({ env: { MCAI_OLAY_ANAHTARI: 'e'.repeat(30) }, dosya }), 'e'.repeat(30));
+  assert.equal(olayAnahtari({ env: { MCMATE_EVENT_KEY: 'e'.repeat(30) }, dosya }), 'e'.repeat(30));
+  assert.equal(olayAnahtari({ env: { MCAI_OLAY_ANAHTARI: 'e'.repeat(30) }, dosya }), 'e'.repeat(30), 'G31: eski ad hâlâ okunur');
+  assert.equal(olayAnahtari({ env: { MCAI_OLAY_ANAHTARI: 'h'.repeat(30), MCMATE_EVENT_KEY: 'e'.repeat(30) }, dosya }), 'e'.repeat(30), 'G31: yeni ad kazanır');
   writeFileSync(dosya, 'f'.repeat(48) + '\n');
-  assert.equal(olayAnahtari({ env: { MCAI_OLAY_ANAHTARI: 'e'.repeat(30) }, dosya }), 'f'.repeat(48), 'dosya (güncel süpervizör) önce');
+  assert.equal(olayAnahtari({ env: { MCMATE_EVENT_KEY: 'e'.repeat(30) }, dosya }), 'f'.repeat(48), 'dosya (güncel süpervizör) önce');
   let basliklar;
   const fetchFn = async (_u, o) => { basliklar = o.headers; return { status: 202, ok: true, json: async () => ({ ok: true }) }; };
   await olayGonder('http://x', { a: 1 }, { fetchFn, anahtar: 'g'.repeat(40) });
+  assert.equal(OLAY_BASLIK, 'x-mcmate-event-key');
   assert.equal(basliklar[OLAY_BASLIK], 'g'.repeat(40));
+  assert.equal(basliklar[ESKI_OLAY_BASLIK], 'g'.repeat(40), 'G31: eski başlık da gider (bir sürüm)');
   await olayGonder('http://x', { a: 1 }, { fetchFn, anahtar: null });
   assert.equal(basliklar[OLAY_BASLIK], undefined);
+  assert.equal(basliklar[ESKI_OLAY_BASLIK], undefined);
 });
 
 test('§10-5: /say sonucu (caliyor/yaziya_dustu/hata), kuyruk taşması raporlanır; /say?bekle=1 HTTP; Ö11 say_alindi/cal_basla', async () => {

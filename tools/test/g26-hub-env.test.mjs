@@ -30,15 +30,15 @@ const HARNESS_ENV = {
   MY_PROVIDER_TOKEN: MARK,
   GITHUB_PAT: MARK,
   DISCORD_TOKEN: MARK,
+  MCMATE_EVENT_KEY: MARK,
   MCAI_OLAY_ANAHTARI: MARK,
   MCMATE_LANG: 'tr',
-  MCMATE_SAY_REQUIRE_KEY: '0',
   MCMATE_EVENT_HUB_KEY_FILE: '/x/key',
   MAX_THINKING_TOKENS: '2000',
   HTTPS_PROXY: 'http://127.0.0.1:9',
 }
-const SECRETS = ['OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'DEEPSEEK_API_KEY', 'MY_PROVIDER_TOKEN', 'GITHUB_PAT', 'DISCORD_TOKEN', 'MCAI_OLAY_ANAHTARI']
-const PLAIN = ['PATH', 'HOME', 'MCMATE_LANG', 'MCMATE_SAY_REQUIRE_KEY', 'MCMATE_EVENT_HUB_KEY_FILE', 'MAX_THINKING_TOKENS', 'HTTPS_PROXY']
+const SECRETS = ['OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'DEEPSEEK_API_KEY', 'MY_PROVIDER_TOKEN', 'GITHUB_PAT', 'DISCORD_TOKEN', 'MCMATE_EVENT_KEY', 'MCAI_OLAY_ANAHTARI']
+const PLAIN = ['PATH', 'HOME', 'MCMATE_LANG', 'MCMATE_EVENT_HUB_KEY_FILE', 'MAX_THINKING_TOKENS', 'HTTPS_PROXY']
 
 test('service hook: the harness\'s secrets do not reach the mcmate CLI; settings, switches and system names do', () => {
   const s = core.serviceSpawn({ command: 'node', args: ['cli.mjs', 'plugin', 'service', 'start'], env: { MCMATE_ROOT: '/install' } }, 'linux', HARNESS_ENV)
@@ -50,11 +50,12 @@ test('service hook: the harness\'s secrets do not reach the mcmate CLI; settings
   assert.equal(core.serviceSpawn({ command: 'node', args: [], env: { SOME_TOKEN: 'given' } }, 'linux', HARNESS_ENV).options.env.SOME_TOKEN, 'given')
 })
 
-test('service hook: lower-case names are filtered too; MCMATE_SERVICE_HOOK_FULL_ENV=1 is the old full inheritance', () => {
-  const out = core.serviceHookEnv({ openai_api_key: MARK, Path: 'C:\\Windows', mcmate_say_require_key: '1' })
-  assert.deepEqual(out, { Path: 'C:\\Windows', mcmate_say_require_key: '1' })
+test('service hook: lower-case names are filtered too; the removed MCMATE_SERVICE_HOOK_FULL_ENV=1 changes nothing', () => {
+  const out = core.serviceHookEnv({ openai_api_key: MARK, Path: 'C:\\Windows', mcmate_event_hub_key_file: '/x/key' })
+  assert.deepEqual(out, { Path: 'C:\\Windows', mcmate_event_hub_key_file: '/x/key' })
+  // Görev 31: the switch was removed; defined or not, the secrets stay out of the service hook's child.
   const full = core.serviceHookEnv({ ...HARNESS_ENV, MCMATE_SERVICE_HOOK_FULL_ENV: '1' })
-  for (const n of SECRETS) assert.equal(full[n], MARK, `${n} is inherited with the switch (this is what the fix stops)`)
+  for (const n of SECRETS) assert.equal(full[n], undefined, `${n} must not be inherited, switch or not`)
   assert.deepEqual(core.serviceHookEnv({ A: undefined, B: 'x' }), { B: 'x' })
 })
 
@@ -88,9 +89,9 @@ test('hub env file: only the advisor provider\'s key and plain settings are sele
   assert.deepEqual(out, { OPENROUTER_API_KEY: MARK, MCMATE_PLUGIN_IDLE_NUDGE: '0', MCMATE_TIMEZONE: 'Europe/Istanbul' })
   // No advisor provider configured: no secret at all.
   assert.deepEqual(Object.keys(selectEnvFile(FILE_ENV, { env: {}, platform: 'linux' })).sort(), ['MCMATE_PLUGIN_IDLE_NUDGE', 'MCMATE_TIMEZONE', 'MY_OPENROUTER'].sort(), 'without the configured names an unusual name cannot be recognised (the service passes them)')
-  // Rollback: the whole file, from the hub's environment or from the file itself.
-  assert.deepEqual(selectEnvFile(FILE_ENV, { env: { MCMATE_HUB_FULL_ENV: '1' } }), FILE_ENV)
-  assert.deepEqual(selectEnvFile({ ...FILE_ENV, MCMATE_HUB_FULL_ENV: '1' }, { env: {} }), { ...FILE_ENV, MCMATE_HUB_FULL_ENV: '1' })
+  // Görev 31: MCMATE_HUB_FULL_ENV was removed; in the hub's environment or in the file, the selection is the same.
+  assert.deepEqual(selectEnvFile(FILE_ENV, { allow: ['OPENROUTER_API_KEY'], secretNames: ['OPENROUTER_API_KEY', 'ANTHROPIC_API_KEY', 'MY_OPENROUTER'], env: { MCMATE_HUB_FULL_ENV: '1' }, platform: 'linux' }), out)
+  assert.deepEqual(selectEnvFile({ ...FILE_ENV, MCMATE_HUB_FULL_ENV: '1' }, { allow: ['OPENROUTER_API_KEY'], secretNames: ['OPENROUTER_API_KEY', 'ANTHROPIC_API_KEY', 'MY_OPENROUTER'], platform: 'linux' }), { ...out, MCMATE_HUB_FULL_ENV: '1' })
   assert.deepEqual(selectEnvFile({ A: 1, B: 'x' }, { env: {} }), { B: 'x' }, 'non-string values are ignored')
 })
 

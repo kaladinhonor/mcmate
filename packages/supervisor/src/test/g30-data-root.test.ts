@@ -78,13 +78,16 @@ test('g30: shipped bot files come from the code folder when packaged and missing
   assert.equal(botDosyasi('CLAUDE.md', '/elsewhere', exists, code, true), path.join('/elsewhere', 'CLAUDE.md'))
 })
 
-test('g30: packaged profile: script arguments from the code, data paths (AGENT_DB, MCAI_LOG_DIR) under the data root', () => {
+test('g30: packaged profile: script arguments from the code, data paths (AGENT_DB, MCMATE_LOG_DIR) under the data root', () => {
   const data = path.resolve('/home/user/.local/share/mcmate')
   const codePkg = path.resolve('/usr/lib/node_modules/mcmate/packages')
   const exists = fakeFs([path.join(codePkg, 'mcp', 'dist', 'mcp-server.js')])
-  const r = profilYollariniCoz(['mcp/dist/mcp-server.js', '--fast'], { AGENT_DB: 'bot/data/agent-local.sqlite', MCAI_LOG_DIR: 'data/logs/mcp', MINECRAFT_HOST: '127.0.0.1' }, data, codePkg, exists)
+  const r = profilYollariniCoz(['mcp/dist/mcp-server.js', '--fast'], { AGENT_DB: 'bot/data/agent-local.sqlite', MCMATE_LOG_DIR: 'data/logs/mcp', MINECRAFT_HOST: '127.0.0.1' }, data, codePkg, exists)
   assert.deepEqual(r.argumanlar, [path.join(codePkg, 'mcp', 'dist', 'mcp-server.js'), '--fast'])
-  for (const k of ['AGENT_DB', 'MCAI_LOG_DIR']) assert.ok(under(r.env[k]!, data) && !under(r.env[k]!, codePkg), k)
+  for (const k of ['AGENT_DB', 'MCMATE_LOG_DIR']) assert.ok(under(r.env[k]!, data) && !under(r.env[k]!, codePkg), k)
+  // G31: a profile file that still uses the old name gets the same path treatment.
+  const eski = profilYollariniCoz(['mcp/dist/mcp-server.js'], { MCAI_LOG_DIR: 'data/logs/mcp' }, data, codePkg, exists)
+  assert.ok(under(eski.env.MCAI_LOG_DIR!, data), 'MCAI_LOG_DIR')
   assert.equal(r.env.MINECRAFT_HOST, '127.0.0.1')
   // A user copy of the script below the data root still wins; a checkout (kodKok null) is the old rule.
   const own = fakeFs([path.join(data, 'mcp', 'dist', 'mcp-server.js')])

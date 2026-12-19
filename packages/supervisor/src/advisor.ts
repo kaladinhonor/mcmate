@@ -1,5 +1,5 @@
 // Sonnet danışman (Görev 7, mimari B'): olayları HER ZAMAN Haiku karşılar ve oynar. Sonnet yalnız
-// süpervizör kodundaki deterministik tetiklerde (ya da Haiku'nun danisman_iste isteğiyle) ayrı, tek atışlık,
+// süpervizör kodundaki deterministik tetiklerde (ya da Haiku'nun ask_advisor isteğiyle) ayrı, tek atışlık,
 // araçsız bir query() ile çağrılır ve kısa yapılandırılmış bir plan döner; plan Haiku'ya iç olay olarak gider.
 //
 // Bu modül süpervizörden bağımsızdır (saf tetik izleyici + bütçe + çağrı + plan durumu). Süpervizöre
@@ -8,7 +8,7 @@
 // Log sözleşmesi (notlar/gorev7/KURALLAR-AJAN.md): danisma, danisma_atla, danisma_plan.
 //
 // Görev 8: ARAŞTIRMALI danışma ayrı bir moddur (aynı sınıf, aynı saatlik bütçe, aynı tek-danışma kilidi):
-// yalnız `karmasik_istek` (arkadaş metni arastirmaGerekliMi) ve `haiku_istegi` (danisman_iste {arastir:true})
+// yalnız `karmasik_istek` (arkadaş metni arastirmaGerekliMi) ve `haiku_istegi` (ask_advisor {research:true})
 // araştırmalı olabilir; diğer tetikler eski hızlı (araçsız, tek tur) yoldan gider. Araştırma query() seçenekleri,
 // izin kararı ve ölçüm advisor-research.ts'te. Her iki yolda planAyristir sonrası planTemizle (kod düzeyinde
 // enjeksiyon savunması) uygulanır. Araştırmalı `danisma` satırına ek alanlar: arastirma, araclar, webArama,
@@ -23,7 +23,7 @@ import { type Plan, PLAN_JSON_SCHEMA, PLAN_METNI_EN_COK, planAyristir, planTemiz
 import { DANISMAN_SISTEM_ISTEMI, ARASTIRMA_SISTEM_ISTEMI, type IsKaydi, type IstemGirdisi, danismaIstemi, danismaDegiskenIstemi, danismanSistemi, eskiBaglamDuzeni, type Kullanim, type CagriSonucu, type Cagirici, sdkCagirici, advisorDisabledReason, type DanismaBaglami, type DanismanSecenek, type DanismaSonucu, type TetikSonucu, onayEki, ARASTIRMA_TETIKLERI, varsayilanZamanla, type AktifPlan, ONAY_TETIKLERI, SAAT_MS } from './advisor/prompt.js'
 
 export { arastirmaGerekliMi, type ArastirmaAraclari } from './advisor-research.js'
-export { OyuncuTurlari, turSatiri, turTetigi, type TurOzeti, type TurAraci } from './advisor/turlar.js'
+export { OyuncuTurlari, turSatiri, turTetigi, type TurOzeti, type TurAraci } from './advisor/player-turns.js'
 export { danismanSecenekleri, sonucKullanimi } from './provider/claude-agent.js'
 export { TETIKLER, type Tetik, ARALIK_ISTISNASI, type AtlaNedeni, type DanismanAyar, DANISMAN_VARSAYILAN, danismanAyari, SAYILMAYAN_KOD, BUYUK_HEDEF_BECERILERI, KILOMETRE_TASLARI, VARSAYILAN_BECERILER, karmasikIstekMi, onayMesajiMi, kirp, koordinatSil } from './advisor/rules.js'
 export { type PlanAdimi, type Plan, PLAN_JSON_SCHEMA, PLAN_EN_COK_ADIM, PLAN_METNI_EN_COK, PLAN_EN_COK_KAYNAK, PLAN_EN_COK_DOSYA, planAyristir, SEMA_BECERILERI, BECERI_ALANLARI, planBecerisiGecerli, kaynakGecerli, type PlanTemizligi, planTemizleAyrintili, planTemizle, kaynakKisa, planMetni } from './advisor/plan.js'
@@ -69,7 +69,7 @@ export class Danisman {
   private readonly zamanla: (f: () => void, ms: number) => () => void
   /**
    * Release fix 26 (class 5): set when the caller is the refusing one from advisor/caller-select.ts (the advisor role
-   * could not be resolved). The advisor is then closed: no call, no danisman_iste tool, one `yapilandirma` error line.
+   * could not be resolved). The advisor is then closed: no call, no ask_advisor tool, one `yapilandirma` error line.
    */
   readonly yapilandirmaHatasi: string | undefined
 
@@ -215,7 +215,18 @@ export class Danisman {
     const neden2 = neden === 'sira_dolu' ? 'danışman sırası doldu' : neden === 'bayat' ? 'istek 10 dakikadan uzun sırada bekledi' : `danışma yapılamadı (${neden})`
     try {
       this.o.bildir(`[danışman] ${kim} isteği${ne} için plan gelmeyecek: ${neden2}. Planı bekleme; isteği kendin kısa adımlarla ele al.`, s.tetik)
-    } catch {}
+    } catch (e) {
+      this.geriCagriHatasi('bildir', e)
+    }
+  }
+
+  /** A caller callback threw: the advisor carries on, but the failure is logged (the log sink itself may throw too). */
+  private geriCagriHatasi(yer: string, e: unknown): void {
+    try {
+      this.o.yaz({ t: 'danisma_geri_cagri_hata', yer, hata: kirp(String(e), 120) })
+    } catch {
+      /* the log sink is the caller's; a failing sink must not take the advisor down */
+    }
   }
 
   private async danis(tetik: Tetik, gerekce: string, istek: IstemGirdisi['istek'] | undefined, arastirma: boolean): Promise<DanismaSonucu> {
@@ -224,7 +235,9 @@ export class Danisman {
     let b: DanismaBaglami = { durum: null }
     try {
       b = this.o.baglam?.() ?? b
-    } catch {}
+    } catch (e) {
+      this.geriCagriHatasi('baglam', e)
+    }
     const a = this.aktifPlanGecerli(now)
     const araclar = arastirma ? this.o.arastirmaAraclari : undefined
     const girdi: IstemGirdisi = {
@@ -361,7 +374,9 @@ export class Danisman {
         plan = { ...plan }
         if (d.length) plan.dosyalar = d
         else delete plan.dosyalar
-      } catch {}
+      } catch (e) {
+        this.geriCagriHatasi('dosyalar', e)
+      }
     }
     if (temizlik.silinen.length)
       this.o.yaz({ t: 'danisma_temizlik', tetik, sayi: temizlik.silinen.length, silinen: temizlik.silinen.slice(0, 24), planKaldi: !!plan })
@@ -393,7 +408,9 @@ export class Danisman {
       metin += ` ${onayEki(plan, onay.kisi, onay.metin)}`
       try {
         this.o.planOnayi?.({ plan, kisi: onay.kisi })
-      } catch {}
+      } catch (e) {
+        this.geriCagriHatasi('planOnayi', e)
+      }
     }
     this.sayac.plan++
     this.o.ilet(metin, tetik)
@@ -416,7 +433,9 @@ export class Danisman {
     this.o.yaz({ t: 'danisma_bildirim', tetik, hata: hata.slice(0, 40) })
     try {
       this.o.bildir(`[danışman] Bu istek için ${neden}. Planı bekleme: isteği kendin kısa adımlarla planla; gerekirse arkadaşa tek cümleyle söyle.`, tetik)
-    } catch {}
+    } catch (e) {
+      this.geriCagriHatasi('bildir', e)
+    }
   }
 
   // ---- gözlemler (süpervizör çağırır) ----
@@ -487,7 +506,8 @@ export class Danisman {
     // Görev 20 A2(1)/C20: rol tablosu verildiyse 'advisor' izni olmayan istek danışma açmaz (verilmezse eski yol).
     if (e.izinler && !e.izinler.has('advisor')) return null
     // Görev 11 md. 1: onay/takip mesajı bekleyen plana bağlanır; yeni danışma açılmaz, aktif plan ezilmez.
-    if (this.ayar.onayPlanaBagla && !this.kapandi && onayMesajiMi(e.text)) {
+    // Görev 31: kapatma bayrağı (MCMATE_APPROVAL_PLAN_BIND=0, her karmaşık metin yeni danışma) kaldırıldı; yok sayılır.
+    if (!this.kapandi && onayMesajiMi(e.text)) {
       const bag = this.onayaBagla(e, now)
       if (bag) return bag
     }
@@ -511,7 +531,9 @@ export class Danisman {
       a.onayli = true
       try {
         this.o.planOnayi?.({ plan: a.plan, kisi: e.user })
-      } catch {}
+      } catch (err) {
+        this.geriCagriHatasi('planOnayi', err)
+      }
       this.o.yaz({
         t: 'danisma_plana_bagli',
         tetik: 'karmasik_istek',
@@ -588,7 +610,7 @@ export class Danisman {
     return null
   }
 
-  /** Haiku'nun danisman_iste isteği: bütçeden geçer. `arastir`: web araştırması/plan dosyası (Görev 8). Dönen metin araç sonucudur. */
+  /** Haiku'nun ask_advisor isteği: bütçeden geçer. `research` aracı alanı: web araştırması/plan dosyası (Görev 8). Dönen metin araç sonucudur. */
   haikuIstegi(neden: string, arastir = false): { kabul: boolean; mesaj: string } {
     const r = this.tetikle('haiku_istegi', kirp(String(neden ?? ''), 200), undefined, { arastirma: arastir === true })
     if (r.karar === 'cagrildi')
@@ -610,20 +632,20 @@ export class Danisman {
   }
 
   /**
-   * SDK aracı: mcp__bot__danisman_iste (bot MCP sunucusuna Aşama 2'de eklenir). Görev 8: isteğe bağlı `arastir`.
-   * Dönüş `<any>`: SDK InferShape isteğe bağlı alanı zorunlu (`arastir: boolean | undefined`) yapıyor; `{neden}` ile
+   * SDK aracı: mcp__bot__ask_advisor (bot MCP sunucusuna Aşama 2'de eklenir). Görev 8: isteğe bağlı `research`.
+   * Dönüş `<any>`: SDK InferShape isteğe bağlı alanı zorunlu (`research: boolean | undefined`) yapıyor; `{reason}` ile
    * çağıran mevcut kod/testler bozulmasın (bot-tools ekAraclar zaten SdkMcpToolDefinition<any>[]).
    */
   danismanAraciTanimi(): SdkMcpToolDefinition<any> {
     return tool(
-      'danisman_iste',
+      'ask_advisor',
       process.env.MCMATE_ADVISOR_CONTEXT_LEGACY === '1'
-        ? 'Sonnet danışmandan kısa plan iste. Yalnız karmaşık/çok adımlı istekte, aynı hatayı 2 kez görünce ya da ne yapacağını bilemeyince; basit işte çağırma. Plan sonra "[danışman planı]" olayı olarak gelir. arastir:true yalnız web araştırması ya da yapı planı dosyası (indirme) gerekiyorsa (ör. arkadaş "şunun planını bul", "en iyi X nasıl yapılır" dedi); araştırmalı plan 1-3 dk sürer.'
+        ? 'Ask the Sonnet advisor for a short plan. Only for a complex/multi-step request, after seeing the same error twice, or when you do not know what to do; do not call it for simple work. The plan arrives later as a "[danışman planı]" event. research:true only if web research or a plan file (download) is needed (e.g. a friend said "find the plan for this" or "how do I do X best"); a research plan takes 1-3 min.'
         : DANISMAN_ARACI_ACIKLAMASI,
-      { neden: z.string().min(1).max(200), arastir: z.boolean().optional() },
-      // Görev 20 A2(1)/C20: araç otomatik onaylı (canUseTool çağrılmaz); arastir yalnız turda 'research' izinli
-      // doğrulanmış gönderici varken geçer (permissions.ts turArastirmaIzni; MCMATE_ROLE_GATE_ADVISOR=0 eski).
-      async ({ neden, arastir }) => ({ content: [{ type: 'text' as const, text: this.haikuIstegi(neden, arastir === true && turArastirmaIzni()).mesaj }] }),
+      { reason: z.string().min(1).max(200), research: z.boolean().optional() },
+      // Görev 20 A2(1)/C20: araç otomatik onaylı (canUseTool çağrılmaz); research yalnız turda 'research' izinli
+      // doğrulanmış gönderici varken geçer (permissions.ts turArastirmaIzni; Görev 31: eski bayrak kaldırıldı). Görev 31: parametreler reason/research.
+      async ({ reason, research }) => ({ content: [{ type: 'text' as const, text: this.haikuIstegi(reason, research === true && turArastirmaIzni()).mesaj }] }),
     )
   }
 
@@ -684,11 +706,11 @@ export class Danisman {
 }
 
 /**
- * Görev 22 D: danisman_iste açıklaması, ne zaman çağrılır / çağrılmaz (bot/CLAUDE.md Plan sözleşmesiyle aynı koşullar;
+ * Görev 22 D: ask_advisor açıklaması, ne zaman çağrılır / çağrılmaz (bot/CLAUDE.md Plan sözleşmesiyle aynı koşullar;
  * kısa tutulur, araç tanımı her oyuncu turunda gider). Danışmanın bağlamında oyuncunun son turları zaten var.
  */
 export const DANISMAN_ARACI_ACIKLAMASI =
-  'Danışmandan kısa plan iste (son turların ona özetlenir; neden kısa olsun). ÇAĞIR: doğrulanmış arkadaşın 3+ adımlı/inşa/araştırma isteği; aynı beceri/yöntem aynı hata koduyla 2 kez başarısız; aktif plan bitti/bırakıldı ve sıradaki hedef belirsiz; ölümden sonra eşya kurtarma ya da uzun süreli sıkışma. ÇAĞIRMA: tek beceriyle biten iş; tehlike anı (önce refleks/kaç); aktif danışman planı varken (onu uygula); danışman az önce meşgul/bütçe dolu dediyse. Plan "[danışman planı]" olayı olarak gelir. arastir:true yalnız web araştırması ya da yapı planı dosyası gerekiyorsa (1-3 dk).'
+  'Ask the advisor for a short plan (it sees a summary of your recent turns; keep the reason short). CALL: a verified friend\'s multi-step/build/research request; the same skill/method failed twice with the same error code; the active plan finished or was dropped and the next goal is unclear; recovering items after death or being stuck for long. DO NOT CALL: work one skill finishes; a moment of danger (reflex/flee first); while an advisor plan is active (follow it); right after the advisor said busy/budget used up. The plan arrives as a "[danışman planı]" event. research:true only if web research or a plan file is needed (1-3 min).'
 
 /** C27: danışman sırasındaki istek. */
 interface SiraKaydi {

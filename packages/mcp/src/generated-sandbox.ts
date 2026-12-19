@@ -290,8 +290,8 @@ export class GeneratedSkillManager {
     // Release fix 26 (second review): the plan a generated skill returns hides its steps behind the `generated.*` id,
     // like a composite skill does. Under the supervisor the GUI lock and the friend-request lock are decided on the
     // run_skill call that names the skill, so a plan step that is a locked skill would run with no lock at all. The
-    // same policy as for composite skills applies (plugin mode keeps its skill-level lock; rollback:
-    // MCMATE_COMPOSITE_LOCKED_STEPS=1).
+    // same policy as for composite skills applies (plugin mode keeps its skill-level lock; Görev 31: no rollback
+    // switch any more).
     const locked = lockedCompositeStep({ steps: plan }, this.lockPolicy)
     if (locked) throw new Error(`Generated skill ${selfId} returned the locked step ${locked}: a generated skill cannot wrap a GUI or give/force-discard skill; call ${locked} directly with run_skill`)
   }

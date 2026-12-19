@@ -29,7 +29,7 @@ test('roleAuth: claude-agent api-key / claude-login / no auth (= subscription, a
 })
 
 test('plugin MCP: model keys from the harness environment are removed; other values pass', () => {
-  assert.deepEqual(withoutModelKeys({ ANTHROPIC_API_KEY: DUMMY, anthropic_auth_token: DUMMY, CLAUDE_CODE_OAUTH_TOKEN: DUMMY, OPENAI_API_KEY: DUMMY, GEMINI_APIKEY: DUMMY, PATH: 'p', MCMATE_EVENT_HUB_KEY_FILE: 'f', MCAI_OLAY_ANAHTARI: 'k' }), { PATH: 'p', MCMATE_EVENT_HUB_KEY_FILE: 'f', MCAI_OLAY_ANAHTARI: 'k' })
+  assert.deepEqual(withoutModelKeys({ ANTHROPIC_API_KEY: DUMMY, anthropic_auth_token: DUMMY, CLAUDE_CODE_OAUTH_TOKEN: DUMMY, OPENAI_API_KEY: DUMMY, GEMINI_APIKEY: DUMMY, PATH: 'p', MCMATE_EVENT_HUB_KEY_FILE: 'f', MCMATE_EVENT_KEY: 'k' }), { PATH: 'p', MCMATE_EVENT_HUB_KEY_FILE: 'f', MCMATE_EVENT_KEY: 'k' })
   const root = tmp()
   const server = path.join(root, 'minecraft-agent-mcp', 'dist', 'mcp-server.js')
   fs.mkdirSync(path.dirname(server), { recursive: true })

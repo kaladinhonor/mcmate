@@ -2,13 +2,15 @@
 // unshare probe passes (CI: ubuntu job with kernel.apparmor_restrict_unprivileged_userns=0); elsewhere it is
 // skipped with the same reason as the other generated-skill tests (generatedSkip).
 // Every check reads its result from the plan the generated function returns: [{ skillId: 'x', params: {...} }].
+// MCMATE_TEST_REQUIRE_SANDBOX=1 (test setup only; the Linux CI legs set it, like MCMATE_TEST_REQUIRE_BUILD) turns a
+// sandbox that does not work on Linux into a failing test, so the checks below cannot skip there unnoticed.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { readdirSync, readFileSync } from 'node:fs'
 import { createServer, type AddressInfo } from 'node:net'
-import { GeneratedSkillSandbox, SANDBOX_UNSHARE_ARGS } from './generated-sandbox.js'
-import { generatedSkip } from './core-fixtures.js'
+import { GeneratedSkillSandbox, SANDBOX_UNSHARE_ARGS, generatedSkillsSupport } from './generated-sandbox.js'
+import { generatedSkip, sandboxRequiredProblem } from './core-fixtures.js'
 
 const runInSandbox = async (source: string, input: unknown, timeoutMs = 10_000): Promise<Record<string, unknown>> => {
   const plan = await new GeneratedSkillSandbox({ timeoutMs }).run(source, input)
@@ -125,4 +127,20 @@ test('G31 sandbox: other files, network and child processes are refused', { skip
   } finally {
     server.close()
   }
+})
+
+test('G31 sandbox: with MCMATE_TEST_REQUIRE_SANDBOX=1 on Linux (CI) a sandbox that does not work fails instead of skipping', () => {
+  const problem = sandboxRequiredProblem(process.platform, process.env, generatedSkillsSupport)
+  assert.equal(problem, undefined, problem)
+})
+
+test('G31 sandbox: the CI requirement reads only Linux and the value 1; it names the reason', () => {
+  const down = () => ({ supported: false, reason: 'GENERATED_SKILLS_UNSUPPORTED: probe failed' })
+  const up = () => ({ supported: true })
+  const problem = sandboxRequiredProblem('linux', { MCMATE_TEST_REQUIRE_SANDBOX: '1' }, down)
+  assert.match(problem ?? '', /MCMATE_TEST_REQUIRE_SANDBOX=1/)
+  assert.match(problem ?? '', /probe failed/)
+  assert.equal(sandboxRequiredProblem('linux', { MCMATE_TEST_REQUIRE_SANDBOX: '1' }, up), undefined)
+  for (const env of [{}, { MCMATE_TEST_REQUIRE_SANDBOX: '0' }, { MCMATE_TEST_REQUIRE_SANDBOX: 'true' }]) assert.equal(sandboxRequiredProblem('linux', env, down), undefined, JSON.stringify(env))
+  for (const platform of ['win32', 'darwin'] as const) assert.equal(sandboxRequiredProblem(platform, { MCMATE_TEST_REQUIRE_SANDBOX: '1' }, down), undefined, platform)
 })

@@ -28,7 +28,7 @@ Microsoft hesabı için önce `mcmate login` çalıştır. Bot için kendi ana h
 
 ## `mcmate mcp` ile başlat
 
-`mcp-server.js` dosyasını kendin çağırmak yerine istemci `mcmate mcp` komutunu çalıştırabilir. Komut mcmate ayarlarını (bot adı, arkadaşlar, not klasörü, dil) okur ve aynı MCP sunucusunu stdio üzerinden **eklenti modunda** başlatır: hızlı araç profili, eklenti araçları (örneğin `wait_for_events` ve `stop_playing`) ve eklenti sınırları (güvenli bölgeler, oyun saatleri, saatlik araç çağrısı sınırı). Yalnız yerel (loopback) sunucuyu kabul eder; gerçek sunucu profili reddedilir. Eklenti modunun ne eklediği için bkz. [Harness eklentileri](plugins/README.tr.md).
+`mcp-server.js` dosyasını kendin çağırmak yerine istemci `mcmate mcp` komutunu çalıştırabilir. Komut mcmate ayarlarını (bot adı, arkadaşlar, not klasörü, dil) okur ve aynı MCP sunucusunu stdio üzerinden **eklenti modunda** başlatır: hızlı araç profili, eklenti araçları (örneğin `wait_for_events` ve `stop_playing`) ve eklenti sınırları (güvenli bölgeler, oyun saatleri, saatlik araç çağrısı sınırı). Yalnız yerel (loopback) sunucuyu kabul eder; gerçek sunucu profili reddedilir. `mcmate mcp` olmadan doğrudan başlatılan sunucunun kişi listesi yoktur; bu yüzden `grant_permission` bir kişinin isteğine bağlanmaz. Eklenti modunun ne eklediği için bkz. [Harness eklentileri](plugins/README.tr.md).
 
 ```sh
 mcmate mcp --dry-run          # başlatma planını yazdırır, hiçbir şey başlatmaz

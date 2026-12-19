@@ -11,7 +11,7 @@ import { BildirimYonlendirici, loadTablo } from '../notifications.js'
 import { EventQueue, parseEvent, type BotEvent } from '../event-queue.js'
 import { Gate, HourlyStats, MaliyetFarki, ModelKullanimFarki } from '../gate.js'
 import { type McpDurum } from '../status.js'
-import { MINECRAFT_SERVER, lockShapesLegacy, preToolUseGuard, setPermissionLogger, setRoleCheck, setSikiProfil } from '../permissions.js'
+import { MINECRAFT_SERVER, preToolUseGuard, setPermissionLogger, setRoleCheck, setSikiProfil } from '../permissions.js'
 import { callsForLocks, flattenRunSkillCalls, matchesSkill } from '../run-skill-calls.js'
 import { StopGate } from '../stop-gate.js'
 import { Danisman, danismanAyari, OyuncuTurlari, type Tetik } from '../advisor.js'
@@ -106,7 +106,7 @@ export abstract class SupervisorBase {
   readonly oyuncuTurlari = new OyuncuTurlari()
   /** Görev 8: danışmanın güvenli indiricisi (indirilenler/ altına, https, uzantı/boyut/saatlik sınır, log). */
   readonly indirici: Indirici
-  /** Görev 8: Haiku'nun sema_bilgi / sema_insa araçları ve run_skill yerleşim genişletmesi. */
+  /** Görev 8: Haiku'nun schematic_info / schematic_build araçları ve run_skill yerleşim genişletmesi. */
   readonly semaInsa: SemaInsa
   /** Danışma sayacı (yerel saat): /health ve `danisma_saatlik` satırı. Haiku `saatlikUsdSiniri`'na eklenmez. */
   protected danismaSaat = { saat: '', cagri: 0, ok: 0, usd: 0, ms: 0, bilinmeyen: 0 }
@@ -208,9 +208,7 @@ export abstract class SupervisorBase {
       const karar =
         input.tool_name !== `mcp__${MINECRAFT_SERVER}__run_skill`
           ? await preToolUseGuard(input, toolUseID, ctx)
-          : lockShapesLegacy(process.env)
-            ? await this.runSkillHookLegacy(input, toolUseID, ctx, red)
-            : await this.runSkillHook(input, toolUseID, ctx, red)
+          : await this.runSkillHook(input, toolUseID, ctx, red)
       // An action call that passed: a stop arriving right after re-sends the cancel once (see events.ts stopGateClose).
       if ((karar as { hookSpecificOutput?: { permissionDecision?: string } })?.hookSpecificOutput?.permissionDecision !== 'deny' && SupervisorBase.eylemAraci(input.tool_name))
         this.stopGate.noteActionAllowed()
@@ -262,32 +260,8 @@ export abstract class SupervisorBase {
     return { hookSpecificOutput: { hookEventName: 'PreToolUse' as const, permissionDecision: 'allow' as const, updatedInput } }
   }
 
-  /** MCMATE_LOCKS_LEGACY_SHAPES=1 (diagnosis only): the run_skill hook as it was before Task 26 (top-level call and steps, exact ids). */
-  private async runSkillHookLegacy(input: PreToolUseInput, toolUseID: string | undefined, ctx: HookCtx, red: (m: string) => HookJSONOutput): Promise<HookJSONOutput> {
-    const g = (input.tool_input ?? {}) as Record<string, unknown>
-    const r = this.semaInsa.genislet(g.skillId, g.params)
-    if (r === null) {
-      const alan = this.semaInsa.alanDenetimi(g.skillId, g.params, g.steps)
-      if (alan) {
-        this.write({ t: 'izin_red', tool: input.tool_name, msg: alan.slice(0, 200) })
-        return red(alan)
-      }
-      const adimlar = [g.skillId, ...(Array.isArray(g.steps) ? g.steps.map((s: any) => s?.skillId) : [])]
-      if (process.env.MCMATE_PLAN_WAIT_REQUIRED !== '0' && adimlar.includes('building.build_house') && this.danisman.arkadasPlaniHazirlaniyor()) {
-        this.write({ t: 'izin_red', tool: input.tool_name, msg: PLAN_BEKLEME_REDDI.slice(0, 200), neden: 'plan_bekleniyor' })
-        return red(PLAN_BEKLEME_REDDI)
-      }
-      return preToolUseGuard(input, toolUseID, ctx)
-    }
-    if (!r.ok) {
-      this.write({ t: 'izin_red', tool: input.tool_name, msg: r.mesaj.slice(0, 200) })
-      return red(r.mesaj)
-    }
-    const updatedInput = { ...g, params: r.params }
-    const k = await preToolUseGuard({ ...input, tool_input: updatedInput }, toolUseID, ctx)
-    if ((k as any)?.hookSpecificOutput?.permissionDecision === 'deny') return k
-    return { hookSpecificOutput: { hookEventName: 'PreToolUse' as const, permissionDecision: 'allow' as const, updatedInput } }
-  }
+  // Görev 31: the pre-Task 26 hook (MCMATE_LOCKS_LEGACY_SHAPES=1, top-level call and steps, exact ids) was removed;
+  // the variable is ignored and every run_skill input goes through runSkillHook.
 
   /**
    * Dürtü turunda oyunu değiştiren araç mı (Ö4, Z4). İzin listesi: okuma araçları (query_*, knowledge_*,

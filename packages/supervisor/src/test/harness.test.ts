@@ -160,7 +160,7 @@ test('harness: OpenCode event mapper (tool names, usage, retry, idle)', () => {
   assert.deepEqual(m.map({ type: 'message.part.updated', properties: { sessionID: 'ses_2', part: {} } }), [])
   assert.deepEqual(m.map({ type: 'session.status', properties: { sessionID: 'ses_1', status: { type: 'busy' } } }), [])
   const t = m.map({ type: 'message.part.updated', properties: { sessionID: 'ses_1', part: { type: 'tool', callID: 'c1', messageID: 'm1', tool: 'minecraft_run_skill', state: { status: 'running', input: { skillId: 'x' } } } } })
-  assert.equal(t[0].type, 'assistant')
+  assert.equal(t[0]!.type, 'assistant')
   assert.equal((t[0] as any).toolCalls[0].name, 'mcp__minecraft__run_skill')
   // same call again (completed): no duplicate tool_use
   assert.deepEqual(m.map({ type: 'message.part.updated', properties: { sessionID: 'ses_1', part: { type: 'tool', callID: 'c1', messageID: 'm1', tool: 'minecraft_run_skill', state: { status: 'completed', input: {} } } } }), [])
@@ -169,7 +169,7 @@ test('harness: OpenCode event mapper (tool names, usage, retry, idle)', () => {
   assert.deepEqual(done[0], { type: 'assistant', messageId: 'm1', model: 'opencode/x', text: ['hello'], toolCalls: [] })
   assert.deepEqual(done[1], { type: 'usage', messageId: 'm1', model: 'opencode/x', usage: { input: 10, output: 5, cacheRead: 4, cacheWrite: 1 }, costUsd: 0.25 })
   const r = m.map({ type: 'session.status', properties: { sessionID: 'ses_1', status: { type: 'retry', attempt: 1, message: 'Free usage exceeded', action: { reason: 'free_tier_limit' }, next: Date.now() + 60_000 } } })
-  assert.equal(r[0].type, 'retry')
+  assert.equal(r[0]!.type, 'retry')
   assert.equal((r[0] as any).kind, 'rate_limit')
   assert.deepEqual(m.map({ type: 'session.status', properties: { sessionID: 'ses_1', status: { type: 'idle' } } }), [{ type: 'idle' }])
   // session.idle right after: no second idle
@@ -373,7 +373,7 @@ test('harness: OpenCode advisor complete() (tool-less, usage + cost)', { timeout
     assert.equal(r.end.costUsd, 0.0005)
     assert.equal(r.end.costSource, 'provider')
     const models = await p.listModels()
-    assert.equal(models[0].id, 'opencode/fake')
+    assert.equal(models[0]!.id, 'opencode/fake')
     await assert.rejects(p.complete({ system: 's', prompt: 'p', model: 'opencode/fake', signal: new AbortController().signal, tools: { web: true, maxTurns: 2 } }))
   } finally {
     await p.close()

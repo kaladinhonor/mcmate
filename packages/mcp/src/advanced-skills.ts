@@ -50,7 +50,7 @@ export function createAdvancedSkillPack(): SkillDefinition[] {
               .map((b) => pointKey(b.position)))
             const { taban, zeminsiz } = zeminsizTaban(cells, (x, y, z) => solidAt ? solidAt({ x, y, z }) !== false : solid!.has(pointKey({ x, y, z })))
             if (zeminYok(taban.length, zeminsiz.length)) {
-              return failed(startedAt, 'BLUEPRINT_NO_GROUND', `${zeminsiz.length}/${taban.length} floor cells of this part have no solid ground within ${ZEMIN_DERINLIK} blocks below (the build would hang over a drop). Do not retry here: cancel this plan origin (sema_iptal), stand in the middle of flat open ground and fix the origin again (sema_insa parca 1).`, false, { placed: 0, total: p.placements.length, floorCells: taban.length, noGround: zeminsiz.length, sample: zeminsiz.slice(0, 4) })
+              return failed(startedAt, 'BLUEPRINT_NO_GROUND', `${zeminsiz.length}/${taban.length} floor cells of this part have no solid ground within ${ZEMIN_DERINLIK} blocks below (the build would hang over a drop). Do not retry here: cancel this plan origin (schematic_cancel), stand in the middle of flat open ground and fix the origin again (schematic_build part 1).`, false, { placed: 0, total: p.placements.length, floorCells: taban.length, noGround: zeminsiz.length, sample: zeminsiz.slice(0, 4) })
             }
           }
         }
