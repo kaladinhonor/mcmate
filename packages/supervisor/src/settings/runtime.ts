@@ -259,6 +259,14 @@ export function settingsMcpEnv(cfg: unknown, mode: SettingsMode, env: NodeJS.Pro
   // Görev 31 (M3): game event text of the MCP follows `language` in both modes (schema default `en`).
   const lang = valueAt(cfg, 'language')
   out.MCMATE_LANGUAGE = typeof lang === 'string' && lang.trim() ? lang.trim() : 'en'
+  // Görev 36: the names the bot answers to (botName + voice wake words) are a mention in game chat ("Mate dur"); the
+  // MCP knew only the account name. A name with a comma cannot travel in the comma list and is left out.
+  const wake = valueAt(cfg, 'voice.wakeWords')
+  const names = [valueAt(cfg, 'botName'), ...(Array.isArray(wake) ? wake : [])]
+    .filter((n): n is string => typeof n === 'string')
+    .map((n) => n.trim())
+    .filter((n) => n && !n.includes(','))
+  if (names.length) out.MCMATE_BOT_NAMES = [...new Map(names.map((n) => [n.toLowerCase(), n])).values()].join(',')
   if (mode === 'plugin') {
     const calls = num(valueAt(cfg, 'budgets.player.maxCallsPerHour'))
     if (calls !== undefined && Number.isInteger(calls) && calls > 0) out.MCMATE_PLUGIN_MAX_TOOL_CALLS_PER_HOUR = String(calls)

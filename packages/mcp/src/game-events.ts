@@ -7,6 +7,7 @@
 import type { WorldEvent } from './contracts.js'
 import { classifyKick } from './kick-policy.js'
 import type { PushEvent } from './event-push.js'
+import { isStopRequest } from './plugin-mode-events.js'
 
 export interface NotifierStatus {
   health: number
@@ -41,6 +42,23 @@ export interface GameEventNotifierOptions {
    * settings or build) the text stays Turkish, as before 0.1.1. An empty value counts as absent.
    */
   language?: string
+  /**
+   * Görev 36: the names the bot answers to besides its account name (settings `botName` and voice wake words). They
+   * count as a mention in game chat, as whole words only. Default: the MCMATE_BOT_NAMES variable (comma list) that
+   * both launchers write from the settings (supervisor/src/settings/runtime.ts settingsMcpEnv).
+   */
+  callNames?: () => string[]
+}
+
+/** Görev 36: MCMATE_BOT_NAMES ("Mate, Arkadaş") as a name list; empty or unset = none. */
+export function botNamesFromEnv(raw = process.env.MCMATE_BOT_NAMES): string[] {
+  return (raw ?? '').split(',').map((s) => s.trim()).filter(Boolean)
+}
+
+/** Görev 36: `name` occurs in `message` as a whole word (Unicode letters/digits around it end the match). */
+function namedIn(message: string, name: string): boolean {
+  const esc = name.toLocaleLowerCase('tr').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return new RegExp(`(?:^|[^\\p{L}\\p{N}_])${esc}(?![\\p{L}\\p{N}_])`, 'u').test(message.toLocaleLowerCase('tr'))
 }
 
 /** Event/status text per language. Same placeholders and wording as before for 'tr'. */
@@ -259,8 +277,13 @@ export class GameEventNotifier {
         if (!subject || this.isSelf(subject)) return
         const message = String(payload.message ?? '')
         const self = this.options.botName()
-        const mentioned = (self && message.toLowerCase().includes(self.toLowerCase())) || MENTION_BOT.test(message)
-        if (!mentioned) return
+        const callNames = this.options.callNames?.() ?? botNamesFromEnv()
+        const mentioned = (self && message.toLowerCase().includes(self.toLowerCase())) || MENTION_BOT.test(message) || callNames.some((n) => namedIn(message, n))
+        // Görev 36 (live smoke test): a verified friend's in-game "stop" counts without the bot's name (KARARLAR: a
+        // verified friend's in-game "dur" is model-free). Before, an unnamed "dur" never left the MCP. The supervisor
+        // still decides (identity, role, its own stop recogniser); a line that is not a stop stays out as before.
+        const stop = !mentioned && payload.identityVerified === true && this.isFriend(subject) && isStopRequest(message, [self ?? '', ...callNames])
+        if (!mentioned && !stop) return
         const verified = payload.identityVerified !== false
         const friend = verified && this.isFriend(subject)
         this.options.push({
