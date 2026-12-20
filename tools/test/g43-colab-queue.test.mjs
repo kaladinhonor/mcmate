@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { GAME_WATCH, queueText, queueEtaMin, queueWaitMs } from '../mcmate/colab-remote.mjs'
+import { queueFields } from '../mcmate/colab-remote-agent.mjs'
 
 test('Görev 43 C: colab remote start waits up to 30 min (MCMATE_QUEUE_WAIT_MIN) while the bot is in a server queue', () => {
   assert.equal(GAME_WATCH.queueWaitMs, 30 * 60_000)
@@ -22,4 +23,11 @@ test('Görev 43 C: gameQueued text exists in both languages with the same placeh
     assert.ok(s, lang)
     for (const p of ['{queue}', '{eta}', '{minutes}']) assert.ok(s.includes(p), `${lang} ${p}`)
   }
+})
+
+test('Görev 43 C: the VM agent passes the queue numbers of /health back to the device (real-Colab bug: they were dropped)', () => {
+  assert.deepEqual(queueFields({ position: 576, total: 701, etaSec: 576, text: 'Sıran: 576/701' }), { position: 576, total: 701, etaSec: 576 })
+  assert.deepEqual(queueFields({ position: 3 }), { position: 3 })
+  assert.equal(queueFields(null), null)
+  assert.equal(queueFields({ text: 'x' }), null)
 })

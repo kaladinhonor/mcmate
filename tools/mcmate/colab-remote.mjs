@@ -898,7 +898,8 @@ async function watchGame(ctx, remote, queueLimitMs = GAME_WATCH.queueWaitMs) {
         const stopped = (b.sorunlar ?? []).filter((x) => /^mcp_durdu:/.test(x))
         if ((typeof cs === 'string' && cs.startsWith('stopped')) || stopped.length) return { result: 'stopped', state: typeof cs === 'string' && cs.startsWith('stopped') ? cs : stopped[0].slice('mcp_durdu:'.length), problems: b.sorunlar ?? [] }
         if (b.mcp?.connected === true) return { result: 'connected', state: cs ?? null }
-        const qt = cs === 'queued' ? queueText(b.mcp?.queue) : null
+        // A `queued` state alone extends the wait (an older agent sends no queue numbers).
+        const qt = cs === 'queued' ? (queueText(b.mcp?.queue) ?? '?') : null
         if (qt) {
           queued = true
           if (qt + queueEtaMin(b.mcp?.queue) !== shownQueue) { shownQueue = qt + queueEtaMin(b.mcp?.queue); ctx.out(ctx.t('colabRemote.gameQueued', { queue: qt, eta: queueEtaMin(b.mcp?.queue), minutes: Math.round(queueLimitMs / 60_000) })) }

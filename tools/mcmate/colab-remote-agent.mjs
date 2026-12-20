@@ -96,6 +96,12 @@ function writeJson(f, v) {
 }
 const alive = (pid) => { if (!Number.isInteger(pid) || pid <= 0) return false; try { process.kill(pid, 0); return true } catch (e) { return e.code === 'EPERM' } }
 
+/** Görev 43: only the numbers of a server join queue go back to the device (no server text). */
+export function queueFields(q) {
+  if (!q || typeof q !== 'object' || !Number.isFinite(q.position)) return null
+  return { position: q.position, ...(Number.isFinite(q.total) ? { total: q.total } : {}), ...(Number.isFinite(q.etaSec) ? { etaSec: q.etaSec } : {}) }
+}
+
 /** Supervisor health round trip (ms) — the bot's responsiveness at this moment; null when it does not answer. */
 export async function healthProbe(root, timeoutMs = 3000) {
   const rec = readProcesses(root).supervisor
@@ -107,7 +113,7 @@ export async function healthProbe(root, timeoutMs = 3000) {
     // Codex 11 E09: the supervisor answers 200 also when it has problems (ok:false, sorunlar, a stopped MCP): the body
     // decides. Only the fields the device reads go back (no model names, spend or identities).
     let body = null
-    try { const j = JSON.parse(text); if (j && typeof j === 'object') body = { ok: j.ok === true, sorunlar: Array.isArray(j.sorunlar) ? j.sorunlar.map(String).slice(0, 20) : [], mcp: j.mcp && typeof j.mcp === 'object' ? { connected: j.mcp.connected ?? null, connectionState: j.mcp.connectionState ?? null } : null } } catch { /* not JSON */ }
+    try { const j = JSON.parse(text); if (j && typeof j === 'object') body = { ok: j.ok === true, sorunlar: Array.isArray(j.sorunlar) ? j.sorunlar.map(String).slice(0, 20) : [], mcp: j.mcp && typeof j.mcp === 'object' ? { connected: j.mcp.connected ?? null, connectionState: j.mcp.connectionState ?? null, ...(queueFields(j.mcp.queue) ? { queue: queueFields(j.mcp.queue) } : {}) } : null } } catch { /* not JSON */ }
     return { ok: r.ok && body?.ok === true, httpOk: r.ok, ms: Math.round(performance.now() - t0), body }
   } catch (e) {
     return { ok: false, ms: null, error: e?.name === 'TimeoutError' ? 'timeout' : String(e?.message ?? e) }
