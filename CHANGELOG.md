@@ -5,6 +5,8 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-20
+
 ### Added
 
 - **New setup wizard.** `mcmate setup` now has 6 steps (language, AI provider, models, Minecraft server, you and the bot, extras), each with a header and one sentence. Choices are lists picked with the arrow keys and Enter; yes/no answers take one key (`y`/`n`, `e`/`h` in Turkish); Enter keeps the marked default; Ctrl+C quits with "Setup cancelled. Nothing was saved." and writes nothing. It uses the `@clack/prompts` library (MIT) and falls back to plain line prompts if that cannot be loaded.
