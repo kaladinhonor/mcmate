@@ -39,6 +39,8 @@ export interface StatusBody {
   nearbyPlayers: Array<{ name: string; distance: number }>
   time: { epochMs: number; timeOfDay: number | null; dayPhase: string | null }
   connectionState?: string
+  /** Görev 43: proxy join queue while waiting to enter the server (connectionState 'queued', connected false). */
+  queue?: { position: number; total?: number; etaSec?: number; text: string } | null
   /** Optional (supervisor uses when present): sky light at the head, 0 = under rock. */
   skyLight?: number | null
   /** Optional: first progressionAdvice lines (status-compact.ts). */
@@ -138,7 +140,7 @@ export function statusKeysFromEnv(env: NodeJS.ProcessEnv = process.env): string[
 }
 
 /** Fields any local caller may read; the rest of the body needs the event key. */
-export const PUBLIC_STATUS_FIELDS: readonly string[] = Object.freeze(['connected', 'activity', 'settling', 'job', 'lastJob', 'connectionState', 'time', 'error'])
+export const PUBLIC_STATUS_FIELDS: readonly string[] = Object.freeze(['connected', 'activity', 'settling', 'job', 'lastJob', 'connectionState', 'queue', 'time', 'error'])
 
 /** The body without the sensitive fields, marked `limited: true`. */
 export function publicStatusBody(body: unknown): Record<string, unknown> {

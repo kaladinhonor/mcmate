@@ -687,6 +687,7 @@
   "colabRemote.stackMismatch": "Colab makinesindeki Minecraft 26.3 kitaplıkları mcmate paketindekilerle aynı değil ({checked} paket denetlendi; {problems}). Bot başlatılmadı, makine kapatılıyor. Bunu bildir: makinede düzeltilecek bir şey değil, paketleme hatası.",
   "colabRemote.gameConnected": "Bot oyunda (MCP sunucusu bağlı diyor).",
   "colabRemote.gameStopped": "Bot oyuna girmedi: Minecraft bağlantısı durdu ({state}; sorunlar: {problems}). Kendiliğinden düzelmez; başlatma başarısız, makine kapatılıyor.",
+  "colabRemote.gameQueued": "Bot sunucunun giriş sırasında: {queue} (sunucunun tahmini ~{eta} dk, genelde daha uzun sürer). En çok {minutes} dk bekleniyor.",
   "colabRemote.gameUnverified": "Botun oyunda olduğu {minutes} dk içinde doğrulanamadı (son durum: {state}). Makine çalışmaya devam ediyor; `mcmate colab remote status` ile bak.",
   "colabRemote.seedFailed": "Bu bilgisayarın durumu Colab makinesi için paketlenemedi ({error}). Onsuz başlatılıyor; bot Microsoft girişi isteyebilir.",
   "colabRemote.seedKind.settings": "ayarlar",

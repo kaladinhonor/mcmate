@@ -4,6 +4,8 @@ import type { Bot } from 'mineflayer'
 import { Vec3 as McVec3 } from 'vec3'
 import { randomUUID } from 'node:crypto'
 import { installOwnVelocityFix } from '../own-velocity-fix.js'
+import { applyVanillaProtocolFixes, installVanillaSignEditor, QueueTracker, queueSummary } from './vanilla-client.js'
+import { createRequire } from 'node:module'
 import { MeleeController } from '../melee-controller.js'
 import { countsForDensity, manMadeBlockIds } from '../block-protection.js'
 import { installStrictGuardsWhenReady, type StrictGuardHandle } from '../strict-guards.js'
@@ -44,6 +46,11 @@ export async function connect(body: MineflayerBody): Promise<void> {
   let authFailure: Error | undefined
   // Gorev 13: same Microsoft title as tools/ms-login.cjs (Java, no title auth); see ms-title.ts.
   const msTitle = (body.options.auth ?? 'offline') === 'microsoft' ? msTitleOptions() : undefined
+  // Görev 43 A: the 26.3 SpawnInfo fields as vanilla writes them (varint), on the minecraft-data copy minecraft-protocol compiles.
+  try {
+    const protocolRequire = createRequire(nodeRequire.resolve('minecraft-protocol'))
+    applyVanillaProtocolFixes(body.options.version, (v) => protocolRequire('minecraft-data')(v)?.protocol)
+  } catch (error) { console.error(`[mcp-conn] protocol fix not applied: ${maskSecrets(error)}`) }
   const bot = mineflayer.createBot({
     ...(msTitle ? { authTitle: msTitle.authTitle, deviceType: msTitle.deviceType, flow: msTitle.flow } : {}),
     host: body.options.host,
@@ -76,6 +83,18 @@ export async function connect(body: MineflayerBody): Promise<void> {
   if (msTitle && !applyMsTitleToClient((bot as any)._client, msTitle)) console.error('[auth] uyari: Microsoft authflow bulunamadi; title ayari uygulanamadi')
   // P12: own velocity from 26.x lpVec3 motion packets (mineflayer divides it by 8000 again).
   installOwnVelocityFix(bot)
+  // Görev 43 B: answer the sign editor like a vanilla client (text unchanged).
+  let signsAnswered = 0
+  installVanillaSignEditor((bot as any)._client, { onSent: () => { if (++signsAnswered === 1) console.error('[mcp-conn] sign editor closed unchanged (vanilla behaviour)') } })
+  // Görev 43 C: a proxy join queue in a waiting world is not the game yet.
+  const queue = new QueueTracker()
+  body.serverQueue = queue
+  bot.on('messagestr', ((message: string, position?: string) => {
+    if (position === 'chat') return
+    const q = queue.onText(message)
+    if (q) console.error(`[mcp-conn] server queue ${queueSummary(q)}`)
+  }) as any)
+  ;(bot as any)._client.on('respawn', () => { if (queue.onRespawn()) console.error('[mcp-conn] server queue over: moved to the server') })
   // Gorev 7 D devri: hooks that must see the very first packets (setback storm guard) attach here.
   try { body.options.onBotCreated?.(bot) } catch { /* a guard must not break the login */ }
   // Dialogs (show_dialog) arrive during configuration, before spawn: hook the raw client now.

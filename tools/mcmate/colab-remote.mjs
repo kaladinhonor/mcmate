@@ -857,7 +857,17 @@ async function watchLogin(ctx, remote) {
 }
 
 /** How long `start` waits for the bot to be in the game (first poll of the MCP server, Microsoft sign-in done). */
-export const GAME_WATCH = Object.freeze({ waitMs: 3 * 60_000, pollMs: 5000 })
+export const GAME_WATCH = Object.freeze({ waitMs: 3 * 60_000, pollMs: 5000, queueWaitMs: 60 * 60_000 })
+
+/** Görev 43: "647/711, ~11 dk" from the MCP's queue field. */
+export function queueText(q) {
+  if (!q || typeof q.position !== 'number') return null
+  const pos = typeof q.total === 'number' ? `${q.position}/${q.total}` : String(q.position)
+  return pos
+}
+
+/** Görev 43: the server's own estimate in minutes, '?' when it gave none. */
+export function queueEtaMin(q) { return typeof q?.etaSec === 'number' ? String(Math.max(1, Math.round(q.etaSec / 60))) : '?' }
 
 /**
  * Codex 11 E09: reads the supervisor's /health through the agent (`status`): mcp.connected, mcp.connectionState and
@@ -867,6 +877,10 @@ export const GAME_WATCH = Object.freeze({ waitMs: 3 * 60_000, pollMs: 5000 })
 async function watchGame(ctx, remote) {
   const t0 = nowMs(ctx)
   let last = {}
+  // Görev 43: a server join queue (proxy waiting world) extends the wait to GAME_WATCH.queueWaitMs; the
+  // server's own time estimate is not trusted (12 min shown, ~34 min measured).
+  let queued = false
+  let shownQueue = null
   for (;;) {
     const r = await remote.agent(['status', '--work', VM.work], { timeoutSec: 60, retries: 1 })
     if (r?.ok) {
@@ -878,11 +892,16 @@ async function watchGame(ctx, remote) {
         const stopped = (b.sorunlar ?? []).filter((x) => /^mcp_durdu:/.test(x))
         if ((typeof cs === 'string' && cs.startsWith('stopped')) || stopped.length) return { result: 'stopped', state: typeof cs === 'string' && cs.startsWith('stopped') ? cs : stopped[0].slice('mcp_durdu:'.length), problems: b.sorunlar ?? [] }
         if (b.mcp?.connected === true) return { result: 'connected', state: cs ?? null }
+        const qt = cs === 'queued' ? queueText(b.mcp?.queue) : null
+        if (qt) {
+          queued = true
+          if (qt + queueEtaMin(b.mcp?.queue) !== shownQueue) { shownQueue = qt + queueEtaMin(b.mcp?.queue); ctx.out(ctx.t('colabRemote.gameQueued', { queue: qt, eta: queueEtaMin(b.mcp?.queue), minutes: Math.round(GAME_WATCH.queueWaitMs / 60_000) })) }
+        }
         if (b.mcp === null) return { result: 'unverified', state: 'no-mcp' }
         last = { state: cs ?? null, problems: b.sorunlar ?? [] }
       } else last = { state: r.health?.error ?? 'no-answer' }
     }
-    if (nowMs(ctx) - t0 >= GAME_WATCH.waitMs) return { result: 'unverified', ...last }
+    if (nowMs(ctx) - t0 >= (queued ? GAME_WATCH.queueWaitMs : GAME_WATCH.waitMs)) return { result: 'unverified', ...last, ...(queued ? { queued: true } : {}) }
     await (ctx.sleep ?? sleep)(GAME_WATCH.pollMs)
   }
 }
@@ -1156,7 +1175,7 @@ async function startMachine(ctx, o, secretValues) {
     if (gw.result === 'bot-exited') { ctx.err(t('colabRemote.botExited', { session: o.session })); return 1 }
     if (gw.result === 'stopped') { ctx.err(t('colabRemote.gameStopped', { state: gw.state ?? '-', problems: (gw.problems ?? []).join(', ') || '-' })); return 1 }
     if (gw.result === 'connected') ctx.out(t('colabRemote.gameConnected'))
-    else ctx.err(t('colabRemote.gameUnverified', { state: gw.state ?? '-', minutes: Math.round(GAME_WATCH.waitMs / 60_000) }))
+    else ctx.err(t('colabRemote.gameUnverified', { state: gw.state ?? '-', minutes: Math.round((gw.queued ? GAME_WATCH.queueWaitMs : GAME_WATCH.waitMs) / 60_000) }))
     info.game = gw.result
     lap('botStartSec', s0)
     timings.totalSec = Math.round((performance.now() - T0) / 100) / 10

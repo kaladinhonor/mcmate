@@ -7,6 +7,8 @@ export interface McpDurum {
   connected: boolean
   activity: string | null
   connectionState?: string
+  /** Görev 43: proxy join queue (connectionState 'queued'). */
+  queue?: { position: number; total?: number; etaSec?: number; text?: string } | null
   username?: string | null
   health?: number | null
   food?: number | null
@@ -101,6 +103,7 @@ const IPUCU_EN: typeof IPUCU_TR = {
 export function sesDurumOzeti(d: McpDurum | null, yasMs: number): string {
   if (!d) return ''
   const sn = Math.max(0, Math.round(yasMs / 1000))
+  if (!d.connected && d.queue) return `[durum ${sn} sn önce: oyunda değil, sunucu sırasında ${d.queue.total !== undefined ? `${d.queue.position}/${d.queue.total}` : d.queue.position}]`
   if (!d.connected) return `[durum ${sn} sn önce: oyunda değil${d.connectionState ? ` (${d.connectionState})` : ''}]`
   const parca: string[] = []
   if (typeof d.health === 'number') parca.push(`can ${d.health}/20`)
