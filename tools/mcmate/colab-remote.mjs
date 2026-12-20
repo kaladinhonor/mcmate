@@ -894,7 +894,9 @@ async function watchLogin(ctx, remote) {
 }
 
 /** How long `start` waits for the bot to be in the game (first poll of the MCP server, Microsoft sign-in done). */
-export const GAME_WATCH = Object.freeze({ waitMs: 3 * 60_000, pollMs: 5000, queueWaitMs: 120 * 60_000, queueShowEveryMs: 60_000 })
+// queueGraceMs: the CLI watches a little past the bot's own queue limit, so it sees the bot's stopped_queue_timeout
+// (and closes the machine) instead of giving up at the same moment and leaving an idle machine open (real-Colab run).
+export const GAME_WATCH = Object.freeze({ waitMs: 3 * 60_000, pollMs: 5000, queueWaitMs: 120 * 60_000, queueShowEveryMs: 60_000, queueGraceMs: 3 * 60_000 })
 
 /**
  * Görev 43 / 44 D1: MCMATE_QUEUE_WAIT_MIN as ONE whole number of minutes (from the environment or the install .env), the
@@ -969,7 +971,7 @@ async function watchGame(ctx, remote, queueLimitMs = GAME_WATCH.queueWaitMs, sta
         last = { state: cs ?? null, problems: b.sorunlar ?? [] }
       } else last = { state: r.health?.error ?? 'no-answer' }
     }
-    if (nowMs(ctx) - t0 >= (queued ? queueLimitMs : GAME_WATCH.waitMs)) return { result: 'unverified', ...last, ...(queued ? { queued: true } : {}) }
+    if (nowMs(ctx) - t0 >= (queued ? queueLimitMs + GAME_WATCH.queueGraceMs : GAME_WATCH.waitMs)) return { result: 'unverified', ...last, ...(queued ? { queued: true } : {}) }
     await (ctx.sleep ?? sleep)(GAME_WATCH.pollMs)
   }
 }

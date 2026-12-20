@@ -236,3 +236,17 @@ test('D2: a readable list that still names the session is not a confirmed close,
   const b = await closeMachine({ sleep: async () => {} }, failing)
   assert.deepEqual([b.gone, b.sessionsState], [false, 'failed'])
 })
+
+test('G44 (real Colab): the CLI watches past the bot queue limit, so it sees stopped_queue_timeout and closes the machine', () => {
+  assert.ok(GAME_WATCH.queueGraceMs >= 60_000, 'grace covers the bot 20 s timer plus polling')
+  const src = fs.readFileSync(new URL('../mcmate/colab-remote.mjs', import.meta.url), 'utf8')
+  assert.match(src, /queued \? queueLimitMs \+ GAME_WATCH\.queueGraceMs/)
+})
+
+test('G44 (real Colab): the stopped_queue_timeout game message says what to do, not "a human is needed"', () => {
+  // private layout (minecraft-agent-mcp) or open-source layout (packages/mcp)
+  const file = ['../../minecraft-agent-mcp/src/game-events.ts', '../../packages/mcp/src/game-events.ts'].map((r) => new URL(r, import.meta.url)).find((u) => fs.existsSync(u))
+  const src = fs.readFileSync(file, 'utf8')
+  assert.match(src, /'Sunucunun giriş sırası bekleme sınırını aştı[\s\S]{0,300}MCMATE_QUEUE_WAIT_MIN/)
+  assert.match(src, /'The server join queue took longer[\s\S]{0,300}MCMATE_QUEUE_WAIT_MIN/)
+})
