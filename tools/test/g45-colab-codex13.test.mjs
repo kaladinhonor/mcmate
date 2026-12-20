@@ -178,11 +178,10 @@ test('#1: a queue that never ends is watched for the limit + grace counted from 
 
 test('#2 acceptance: a note changes on the VM during the queue, the bot ends with stopped_queue_timeout -> the start fails, the last record is taken and verified, then the machine closes', async () => {
   let d
-  let begin = null
   let polls = 0
   let deltaBuilt = null
   const vm = fakeVm({
-    startBot: () => { begin = d.clock.ms; return ok({ ok: true, pid: 77, secretNames: [] }) },
+    startBot: () => ok({ ok: true, pid: 77, secretNames: [] }),
     status: () => {
       polls++
       if (polls === 3) put(d.vmRoot, 'data/notes/a.md', '# a\nwritten on the VM while the bot queued\n')
