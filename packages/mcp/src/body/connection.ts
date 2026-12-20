@@ -26,6 +26,12 @@ export function serverLoginText(bot: Pick<Bot, 'on' | 'removeListener'>, listene
   return () => bot.removeListener('messagestr', h as any)
 }
 
+/** Görev 43 C: how long a login may wait in a server join queue (MCMATE_QUEUE_WAIT_MIN, default 60). */
+export function queueWaitMs(env: NodeJS.ProcessEnv = process.env): number {
+  const min = Number(env.MCMATE_QUEUE_WAIT_MIN)
+  return (Number.isFinite(min) && min > 0 ? Math.min(min, 24 * 60) : 60) * 60_000
+}
+
 export async function connect(body: MineflayerBody): Promise<void> {
   if (body.bot) return
   // Defense in depth (A05-2): once the MCP stopped reconnecting (shared
@@ -173,7 +179,18 @@ export async function connect(body: MineflayerBody): Promise<void> {
       const onError = (error: Error): void => { cleanup(); reject(new Error(maskSecrets(error?.message ?? error))) }
       const onEnd = (reason: string): void => { cleanup(); reject(new Error(maskSecrets(`Connection ended before spawn: ${reason || 'unknown reason'}`))) }
       const onKicked = (reason: unknown): void => { cleanup(); reject(new Error(maskSecrets(`Kicked before spawn: ${typeof reason === 'string' ? reason : JSON.stringify(reason)}`))) }
-      const timer = setTimeout(() => { cleanup(); reject(new Error('Timed out waiting for initial spawn')) }, 20_000)
+      // Görev 43 C: a proxy waiting world sends no spawn; while its queue lines keep coming the login is not stuck.
+      // Re-arming instead of failing keeps the place in the queue (a reconnect starts again at the back).
+      const queueDeadline = Date.now() + queueWaitMs()
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const arm = (): void => {
+        timer = setTimeout(() => {
+          if (queue.current() && Date.now() < queueDeadline) { arm(); return }
+          cleanup()
+          reject(new Error(queue.current() ? 'Timed out in the server queue' : 'Timed out waiting for initial spawn'))
+        }, 20_000)
+      }
+      arm()
       const cleanup = (): void => {
         clearTimeout(timer)
         bot.removeListener('spawn', onSpawn)

@@ -68,14 +68,14 @@ export function createSafeQuitAndStatus(ctx: McpContext) {
   // Görev 18: the same body feeds the plugin-mode state report to the event hub (idle nudge).
   const statusBody = (): StatusBody => {
     const at = Date.now()
+    // Görev 43 C: in a proxy queue (also before the first spawn) the bot has a world but is not in the game yet.
+    const q = (ctx.rawBody as any).serverQueue?.current?.()
+    if (q) return { connected: false, username: ctx.rawBody.username() ?? null, health: null, food: null, position: null, dimension: null, activity: null, inventorySummary: [], nearbyPlayers: [], time: { epochMs: at, timeOfDay: null, dayPhase: null }, connectionState: 'queued', queue: { position: q.position, total: q.total, etaSec: q.etaSec, text: String(q.text).slice(0, 160) } }
     let status: ReturnType<typeof ctx.rawBody.quickStatus> | undefined
     try { status = ctx.rawBody.quickStatus() } catch { status = undefined }
     if (!status) {
       return { connected: false, username: ctx.rawBody.username() ?? null, health: null, food: null, position: null, dimension: null, activity: null, inventorySummary: [], nearbyPlayers: [], time: { epochMs: at, timeOfDay: null, dayPhase: null }, connectionState: ctx.connectionState }
     }
-    // Görev 43 C: in a proxy queue the bot has a world but is not in the game yet.
-    const q = (ctx.rawBody as any).serverQueue?.current?.()
-    if (q) return { connected: false, username: ctx.rawBody.username() ?? null, health: null, food: null, position: null, dimension: null, activity: null, inventorySummary: [], nearbyPlayers: [], time: { epochMs: at, timeOfDay: null, dayPhase: null }, connectionState: 'queued', queue: { position: q.position, total: q.total, etaSec: q.etaSec, text: String(q.text).slice(0, 160) } }
     const counts = new Map<string, number>()
     for (const item of status.inventory) counts.set(item.name, (counts.get(item.name) ?? 0) + item.count)
     const job = ctx.backgroundJob?.state === 'running' ? ctx.backgroundJob : undefined
