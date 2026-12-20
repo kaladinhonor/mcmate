@@ -176,6 +176,7 @@ When `MAX_HOURS` is reached, the bot stops the same way, last save included. Run
 ### Requirements
 
 - Python and the Colab CLI: `pip install google-colab-cli`.
+- On Windows, install it in Windows (PowerShell or cmd), not in WSL: a `colab` inside WSL cannot see Windows paths. mcmate looks for `colab.exe` (or `.com`) in every `PATH` folder first and uses a `colab.cmd` or `colab.bat` only when there is none, so a wrapper `colab.cmd` earlier on `PATH` (for example one that runs colab inside WSL) does not hide the `colab.exe` that pip installed. To choose a file yourself, set `MCMATE_COLAB_CLI` to its full path or to a name with its extension; that is used as given.
 - Sign in once: `colab sessions` opens the browser sign-in.
 - Node.js on the device (the same as for mcmate itself).
 - A set-up mcmate install: settings made with `mcmate setup`, or `--answers FILE` on the first start.
@@ -196,7 +197,7 @@ mcmate colab remote stop --force
 
 `start` opens one standard CPU machine; a high-RAM machine only with `--high-mem` (needs Colab Pro). It then:
 
-1. uploads the code of this install (default, `--source package`) or clones the git repository (`--source git`). The upload is an explicit list of code files, taken from the folder of the running mcmate, not from the data folder. A source checkout sends its sources, and the machine builds them. An npm install (`npm i -g mcmate`) sends its installed, already built package (bundled modules included); the machine installs the other dependencies and does not build. Settings, answers files, notes, `.env` files and user data are never in it. When the code is incomplete, `start` stops before a machine is opened (exit code 2);
+1. uploads the code of this install (default, `--source package`) or clones the git repository (`--source git`). The upload is an explicit list of code files, taken from the folder of the running mcmate, not from the data folder. A source checkout sends its sources, and the machine builds them. An npm install (`npm i -g mcmate`) sends its installed, already built package (bundled modules included); the machine installs the other dependencies and does not build. Settings, answers files, notes, `.env` files and user data are never in it. When the code is incomplete, `start` stops before a machine is opened (exit code 2). A file bigger than 4 MiB (the code, a snapshot) is uploaded in 4 MiB parts, each retried on its own, with a progress line for the code; the machine joins the parts, checks the SHA-256 computed on your device and deletes the parts;
 2. installs Node.js (the checksum is verified) and, for a source checkout, builds, which takes a few minutes;
 3. uploads the newest valid snapshot from the state folder;
 4. starts the bot on the machine in the background. Before that, the machine must accept exactly the uploaded snapshot: its number and its file list. A snapshot that is there but cannot be read stops the start, and the bot does not start. This is different from a first start, where there is no snapshot at all.
@@ -235,6 +236,7 @@ Numbers from one test run, as examples only: a copy with a few changed files was
 - No copy is taken while the machine is still restoring the uploaded snapshot. A copy that would drop the spend ledger (without a `.hold` file) is refused. So is a copy that removes more than half of the files of the newest snapshot on the device without replacing them (the new list is less than half as long). This holds also for a full copy and at any size: for example, 6 of 8 files removed is refused, 4 of 8 is a normal copy, and a folder that was renamed is a normal copy too. The newest valid snapshot stays. Both protect against a half-restored machine.
 - The machine disappears: the loop stops and the last valid snapshot is kept.
 - A start that fails half way closes the machine it opened.
+- An upload that does not arrive intact (a part or the joined file has another SHA-256) stops the start with a message that names the file; the parts are deleted on the machine and the machine is closed. Run `start` again.
 
 ### Limits of this mode
 

@@ -42,7 +42,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import zlib from 'node:zlib'
 import { performance } from 'node:perf_hooks'
-import { UsageError } from '../cli-args.mjs'
+import { UsageError, subGroupLines } from '../cli-args.mjs'
 import { childEnv } from '../child-env.mjs'
 import { loadInstallEnv, readConfig } from './config-store.mjs'
 import { roleAuth, findPreset } from './providers.mjs'
@@ -53,6 +53,8 @@ import { CODE_ROOT, installKind, isPackagedKind } from '../install-kind.mjs'
 import { loadState, candidates, readVerified } from './colab-state-storage.mjs'
 import { relInside, stripBom, DEFAULT_KEEP } from './colab-state-plan.mjs'
 import { RESULT_PREFIX } from './colab-remote-agent.mjs'
+import { resolveWindowsCommand, cmdShimCommand } from './win-command.mjs'
+import { createUi, printUi } from './ui.mjs'
 
 export const REMOTE_SUBS = Object.freeze(['start', 'status', 'stop', 'save'])
 /** Paths on the VM. */
@@ -134,10 +136,16 @@ export function makeColabRunner(ctx) {
   if (ctx.colabRunner) return ctx.colabRunner
   const bin = ctx.env.MCMATE_COLAB_CLI || 'colab'
   const env = { ...childEnv('helper', ctx.env, { platform: ctx.platform }), PYTHONIOENCODING: 'utf-8', NO_COLOR: '1', COLUMNS: '200', TERM: 'dumb' }
+  // Görev 41 B2: on Windows the CLI is looked up through PATH + PATHEXT; a .cmd/.bat runs through cmd.exe with every
+  // argument escaped (win-command.mjs), an .exe/.com directly. Not found: the name goes to Node as before (it still
+  // finds what the search cannot see, e.g. an app execution alias; otherwise ENOENT = 'cli-missing').
+  const win = (ctx.platform ?? process.platform) === 'win32'
+  const found = (win && resolveWindowsCommand(bin, ctx.env)) || { file: bin, shell: false }
   return (args, { timeoutMs = 600_000, killGraceMs = 15_000 } = {}) => new Promise((resolve) => {
     let child
     try {
-      child = ctx.spawn(bin, args, { env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
+      const run = found.shell ? cmdShimCommand(found.file, args, ctx.env) : { command: found.file, args, options: {} }
+      child = ctx.spawn(run.command, run.args, { env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, ...run.options })
     } catch (e) {
       resolve({ code: null, stdout: '', stderr: '', error: e?.code ?? String(e?.message ?? e) })
       return
@@ -152,6 +160,8 @@ export function makeColabRunner(ctx) {
     child.stderr?.on('data', (d) => { stderr += d })
     const timer = setTimeout(() => {
       timedOut = true
+      // Windows: the CLI (Python) runs under a launcher or cmd.exe; the whole tree goes.
+      if (win && child.pid) { try { ctx.spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true })?.on?.('error', () => {}) } catch { /* best effort */ } }
       try { child.kill() } catch { /* gone */ }
       hard = setTimeout(() => finish({ code: null, stdout, stderr, error: 'timeout', unclear: true }), killGraceMs)
     }, timeoutMs)
@@ -183,9 +193,92 @@ const shortText = (r) => `${r.stderr || ''}${r.stdout || ''}`.trim().split(/\r?\
 
 function cliError(ctx, r, step) {
   const kind = classifyCliFailure(r)
-  const key = { 'cli-missing': 'colabRemote.cliMissing', 'not-signed-in': 'colabRemote.notSignedIn', 'machine-limit': 'colabRemote.machineLimit' }[kind] ?? 'colabRemote.cliFailed'
+  const win = (ctx.platform ?? process.platform) === 'win32'
+  const key = { 'cli-missing': win ? 'colabRemote.cliMissingWindows' : 'colabRemote.cliMissing', 'not-signed-in': 'colabRemote.notSignedIn', 'machine-limit': 'colabRemote.machineLimit' }[kind] ?? 'colabRemote.cliFailed'
   ctx.err(ctx.t(key, { step, code: r.code ?? '-', detail: shortText(r) || r.error || '-' }))
   return kind
+}
+
+/** A failed Remote.upload: the join check on the VM (Görev 41 B1), else the CLI failure (with the part, if any). */
+function uploadFailed(ctx, r, what) {
+  if (r.verify) {
+    ctx.err(ctx.t('colabRemote.uploadVerifyFailed', { file: what, reason: r.verify.code ?? '-', parts: (r.verify.parts ?? []).join(', ') || '-', detail: r.verify.error ?? '-' }))
+    return 'failed'
+  }
+  return cliError(ctx, r, r.join ? `colab exec (join ${what})` : r.parts > 1 ?`colab upload ${what}, part ${r.part}/${r.parts}` : `colab upload ${what}`)
+}
+
+// ---------------------------------------------------------------- uploads in parts (Görev 41 B1)
+
+/**
+ * Size of one upload part. google-colab-cli 0.8.1 sends a whole file base64-encoded in ONE Jupyter contents PUT, and
+ * the request body is written under its 30 s connect timeout: ~12 MB sometimes failed ("The write operation timed
+ * out"), and a retry sent the same big body again. A file above this size goes in parts of this size.
+ */
+export const CHUNK_BYTES = 4 * 1024 * 1024
+/** Tries per part (a part is safe to send again: it is only a part file until the join). */
+const PART_RETRIES = 3
+const PART_TIMEOUT_MS = 300_000
+/** First line of the join script's spec (also read by tests). */
+export const JOIN_MARK = '# mcmate-join '
+
+/**
+ * Python for `colab exec`: joins the uploaded parts into `target` (through a temp file next to it, created with the
+ * final mode: 0600 for secrets), checks each part's and the whole file's size and sha256 against the values computed
+ * on this device, and removes the parts in every case. One result line. Prints no file content. Run again after a
+ * lost connection, it finds the parts gone and the target already right: ok.
+ */
+export function joinScript({ target, parts, size, sha256, partSha, secret = false }) {
+  const spec = { target, parts, size, sha256, partSha, mode: secret ? 0o600 : 0o644 }
+  return `import hashlib, json, os
+${JOIN_MARK}${JSON.stringify(spec)}
+S = json.loads(${JSON.stringify(JSON.stringify(spec))})
+TMP = S["target"] + ".mcmate-join"
+def done(ok, **kw):
+    print(${JSON.stringify(RESULT_PREFIX)} + json.dumps(dict(ok=ok, **kw)), flush=True)
+def digest(f):
+    h = hashlib.sha256()
+    with open(f, "rb") as r:
+        for b in iter(lambda: r.read(1 << 20), b""):
+            h.update(b)
+    return h.hexdigest()
+try:
+    missing = [i + 1 for i, p in enumerate(S["parts"]) if not os.path.isfile(p)]
+    if missing:
+        if len(missing) == len(S["parts"]) and os.path.isfile(S["target"]) and os.path.getsize(S["target"]) == S["size"] and digest(S["target"]) == S["sha256"]:
+            done(True, already=True)
+        else:
+            done(False, code="part-missing", parts=missing)
+    else:
+        bad = [i + 1 for i, p in enumerate(S["parts"]) if digest(p) != S["partSha"][i]]
+        if bad:
+            done(False, code="part-mismatch", parts=bad)
+        else:
+            h = hashlib.sha256()
+            n = 0
+            fd = os.open(TMP, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, S["mode"])
+            with os.fdopen(fd, "wb") as w:
+                os.chmod(TMP, S["mode"])
+                for p in S["parts"]:
+                    with open(p, "rb") as r:
+                        for b in iter(lambda: r.read(1 << 20), b""):
+                            h.update(b)
+                            w.write(b)
+                            n += len(b)
+            if n != S["size"] or h.hexdigest() != S["sha256"]:
+                done(False, code="sha-mismatch", size=n)
+            else:
+                os.replace(TMP, S["target"])
+                done(True)
+except BaseException as e:
+    done(False, code="join-failed", error=(type(e).__name__ + ": " + str(e))[-500:])
+finally:
+    for p in S["parts"] + [TMP]:
+        try:
+            os.remove(p)
+        except OSError:
+            pass
+`
 }
 
 /** Python run by `colab exec -f`: one agent command, its one result line printed. No secret in it. */
@@ -204,6 +297,13 @@ export function parseAgentResult(stdout) {
   const lines = String(stdout ?? '').split(/\r?\n/).filter((l) => l.includes(RESULT_PREFIX))
   if (!lines.length) return null
   try { return JSON.parse(lines[lines.length - 1].slice(lines[lines.length - 1].indexOf(RESULT_PREFIX) + RESULT_PREFIX.length)) } catch { return null }
+}
+
+/** The terminal UI for a progress bar: an injected one (tests), clack on a terminal, plain lines otherwise. */
+async function progressUi(ctx) {
+  if (ctx.ui) return ctx.ui
+  if (ctx.promptable) { try { return await createUi({ input: ctx.stdin ?? process.stdin, output: ctx.stdoutStream ?? process.stdout, env: ctx.env }) } catch { /* plain lines */ } }
+  return printUi({ out: ctx.out, err: ctx.err })
 }
 
 function tmpFile(ctx, name, data, mode = 0o600) {
@@ -254,7 +354,50 @@ export class Remote {
     }
     return r
   }
-  upload(local, remote) { return this.again(['upload', '-s', this.session, local, remote], 900_000) }
+  /**
+   * Görev 41 B1: a file up to CHUNK_BYTES is one `colab upload` (as before). A bigger one goes in parts
+   * (`<remote>.mcmate-partN`, each a 0600 temp file here, removed after its upload, each tried PART_RETRIES + 1
+   * times), then one exec joins them on the VM and checks the sha256 computed here (joinScript). `secret`: the joined
+   * file gets mode 0600. `onProgress({ done, total, rate, part, parts })` after each part.
+   * → a CLI result; on failure also { part, parts } (the part that failed) or { verify: { code, parts, error } }.
+   */
+  async upload(local, remote, { secret = false, onProgress } = {}) {
+    const size = fs.statSync(local).size
+    const t0 = performance.now()
+    const rate = (done) => done / Math.max(0.001, (performance.now() - t0) / 1000)
+    if (size <= CHUNK_BYTES) {
+      const r = await this.again(['upload', '-s', this.session, local, remote], 900_000)
+      if (r.code === 0) onProgress?.({ done: size, total: size, rate: rate(size), part: 1, parts: 1 })
+      return r
+    }
+    const parts = Math.ceil(size / CHUNK_BYTES)
+    const names = []
+    const partSha = []
+    const whole = crypto.createHash('sha256')
+    const fd = fs.openSync(local, 'r')
+    try {
+      for (let i = 0; i < parts; i++) {
+        const len = Math.min(CHUNK_BYTES, size - i * CHUNK_BYTES)
+        const buf = Buffer.alloc(len)
+        fs.readSync(fd, buf, 0, len, i * CHUNK_BYTES)
+        whole.update(buf)
+        partSha.push(crypto.createHash('sha256').update(buf).digest('hex'))
+        const name = `${remote}.mcmate-part${i + 1}`
+        names.push(name)
+        const tf = tmpFile(this.ctx, `part${i + 1}`, buf, 0o600)
+        let r
+        try { r = await this.again(['upload', '-s', this.session, tf.file, name], PART_TIMEOUT_MS, PART_RETRIES) } finally { tf.cleanup() }
+        // Parts already sent stay on the VM until the machine closes (a failed start always closes it).
+        if (r.code !== 0) return { ...r, part: i + 1, parts }
+        const done = i * CHUNK_BYTES + len
+        onProgress?.({ done, total: size, rate: rate(done), part: i + 1, parts })
+      }
+    } finally { fs.closeSync(fd) }
+    const j = await this.agent([], { script: joinScript({ target: remote, parts: names, size, sha256: whole.digest('hex'), partSha, secret }), timeoutSec: 180 })
+    if (j?.ok) return { code: 0, stdout: '', stderr: '', parts }
+    if (j?.code === 'transport') return { code: 1, stdout: '', stderr: j.error ?? '', ...(j.kind === 'cli-missing' ? { error: 'ENOENT' } : {}), join: true, parts }
+    return { code: 1, stdout: '', stderr: '', parts, verify: { code: j?.code ?? 'join-failed', parts: j?.parts, error: j?.error } }
+  }
   download(remote, local) { return this.again(['download', '-s', this.session, remote, local], 900_000) }
   async sessions() {
     const r = await this.run(['sessions'], { timeoutMs: 120_000 })
@@ -491,7 +634,14 @@ except BaseException as e:
 export async function cmdColabRemote(ctx, { positionals, flags }) {
   const [sub, extra] = positionals
   const all = [...REMOTE_SUBS, 'sync']
-  if (!sub || !all.includes(sub)) throw new UsageError(sub ? 'cli.unknownSub' : 'colab.subRequired', { command: 'colab remote', sub, list: REMOTE_SUBS.join(', ') })
+  if (!sub) {
+    // Görev 41 B3: a short list with one line each, `remote start` first.
+    ctx.out(ctx.t('colabRemote.chooseSub'))
+    for (const l of subGroupLines(ctx.t, 'colab', { prefix: 'remote ' })) ctx.out(l)
+    ctx.out(ctx.t('cli.seeCommandHelp', { command: 'colab' }))
+    return 2
+  }
+  if (!all.includes(sub)) throw new UsageError('cli.unknownSub', { command: 'colab remote', sub, list: REMOTE_SUBS.join(', ') })
   if (extra !== undefined) throw new UsageError('cli.unexpectedArgument', { command: `colab remote ${sub}`, value: extra })
   const o = remoteOptions(sub, flags, ctx.env, ctx.cwd, ctx.root)
   switch (sub) {
@@ -589,9 +739,14 @@ async function remoteStart(ctx, o) {
         const again = await remote.exec(`import os\nos.makedirs(${JSON.stringify(VM.work)}, exist_ok=True)\nprint("ok")\n`, { timeoutSec: 60 })
         if (again.code !== 0) { cliError(ctx, again, 'colab exec'); tf.cleanup(); return 1 }
       }
-      const up = await remote.upload(tf.file, `${VM.work}/code.tgz`)
-      tf.cleanup()
-      if (up.code !== 0) { cliError(ctx, up, 'colab upload'); return 1 }
+      // Görev 41 B1: in parts, with the progress bar of the setup (a plain line per update without a terminal).
+      const bar = (await progressUi(ctx)).progress({ t })
+      let up
+      try {
+        up = await remote.upload(tf.file, `${VM.work}/code.tgz`, { onProgress: (p) => bar.update({ done: p.done, total: p.total, rate: p.rate, label: t('colabRemote.uploadPart', { part: p.part, parts: p.parts }) }) })
+      } finally { tf.cleanup() }
+      if (up.code !== 0) { bar.fail(t('colabRemote.uploadCodeFailed')); uploadFailed(ctx, up, 'code.tgz'); return 1 }
+      bar.stop(t('colabRemote.uploadedCode', { bytes: pk.buf.length, parts: up.parts ?? 1 }))
     }
     lap('uploadSec', s0)
     s0 = performance.now()
@@ -605,10 +760,10 @@ async function remoteStart(ctx, o) {
     s0 = performance.now()
     if (snap) {
       const up = await remote.upload(path.join(o.stateDir, 'snapshots', snap.cand.file), `${VM.state}/snapshots/${snap.cand.file}`)
-      if (up.code !== 0) { cliError(ctx, up, 'colab upload'); return 1 }
+      if (up.code !== 0) { uploadFailed(ctx, up, snap.cand.file); return 1 }
     } else if (configUpload) {
       const up = await remote.upload(ctx.configFile, `${VM.app}/${configUpload}`)
-      if (up.code !== 0) { cliError(ctx, up, 'colab upload'); return 1 }
+      if (up.code !== 0) { uploadFailed(ctx, up, configUpload); return 1 }
     }
     // Görev 35 E03: the VM must accept exactly the generation and file list that was uploaded (or report a first use
     // when nothing was); anything else stops the start before the bot or the sync loop runs.
@@ -620,8 +775,8 @@ async function remoteStart(ctx, o) {
     if (answers) {
       const tf = tmpFile(ctx, 'answers.json', `${JSON.stringify(answers.answers, null, 2)}\n`, 0o600)
       let up
-      try { up = await remote.upload(tf.file, `${VM.work}/answers.json`) } finally { tf.cleanup() }
-      if (up.code !== 0) { cliError(ctx, up, 'colab upload'); return 1 }
+      try { up = await remote.upload(tf.file, `${VM.work}/answers.json`, { secret: true }) } finally { tf.cleanup() }
+      if (up.code !== 0) { uploadFailed(ctx, up, 'answers.json'); return 1 }
     }
     lap('stateSec', s0)
 
@@ -634,8 +789,8 @@ async function remoteStart(ctx, o) {
       const body = names.map((n) => `${n}=${String(secretValue(n)).replace(/[\r\n]/g, '')}`).join('\n') + '\n'
       const tf = tmpFile(ctx, 'mcmate-secrets.env', body, 0o600)
       let up
-      try { up = await remote.upload(tf.file, VM.secrets) } finally { tf.cleanup() }
-      if (up.code !== 0) { cliError(ctx, up, 'colab upload'); return 1 }
+      try { up = await remote.upload(tf.file, VM.secrets, { secret: true }) } finally { tf.cleanup() }
+      if (up.code !== 0) { uploadFailed(ctx, up, 'secrets'); return 1 }
       startArgs.push('--secrets', VM.secrets)
     }
     const tz = installEnv.MCMATE_TIMEZONE

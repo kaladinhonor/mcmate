@@ -126,7 +126,9 @@ test('options: defaults, flag over environment, ranges, 0 hours = no limit, rela
 test('arguments: missing folder, invalid numbers, foreign flags and conflicts are usage errors (exit 2), nothing runs', async () => {
   const root = installRoot()
   const cases = [
-    [['colab', 'run'], {}, /No state folder\. Give --state-dir DIR or set MCMATE_COLAB_STATE_DIR/],
+    // Görev 41 B3: on the Colab VM the state-folder hint; on another computer the pointer to `colab remote start`
+    [['colab', 'run'], { COLAB_RELEASE_TAG: 'release-colab_test' }, /No state folder\. Give --state-dir DIR or set MCMATE_COLAB_STATE_DIR/],
+    [['colab', 'run'], {}, /runs inside the Colab machine\. .*mcmate colab remote start/],
     [['colab', 'run', '--state-dir', 's'], { [COLAB_ENV.saveMin]: '0' }, /Invalid value for MCMATE_COLAB_SAVE_MIN: '0' \(a whole number from 1 to 60\)/],
     [['colab', 'run', '--state-dir', 's'], { [COLAB_ENV.saveMin]: '2.5' }, /MCMATE_COLAB_SAVE_MIN/],
     [['colab', 'run', '--state-dir', 's', '--save-min', '61'], {}, /Invalid value for --save-min: '61'/],
@@ -137,7 +139,6 @@ test('arguments: missing folder, invalid numbers, foreign flags and conflicts ar
     [['colab', 'run', '--state-dir', 's', '--no-restore', '--force-restore'], {}, /cannot be used together/],
     [['colab', 'save', '--state-dir', 's', '--save-min', '5'], {}, /Option --save-min is not used by 'mcmate colab save'/],
     [['colab', 'status', '--state-dir', 's', '--real'], {}, /--real is not used by 'mcmate colab status'/],
-    [['colab'], {}, /Choose a colab subcommand: run, save, restore, status/],
     [['colab', 'stat'], {}, /Did you mean 'status'\?/],
     [['colab', 'status', 'extra', '--state-dir', 's'], {}, /does not take the argument 'extra'/],
   ]

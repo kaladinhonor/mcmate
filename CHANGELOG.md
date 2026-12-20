@@ -5,6 +5,12 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 
 ## [Unreleased]
 
+### Fixed
+
+- `mcmate colab remote start`: big uploads no longer time out at random. The Colab CLI sends a file as one request and gave up after about 30 s of writing ("The write operation timed out"); a 12 MB code upload sometimes failed three times in a row. Files bigger than 4 MiB (the code, a snapshot) now go in 4 MiB parts, each retried on its own; the Colab machine joins them, checks the SHA-256 computed on your device and deletes the parts. A file that does not arrive intact stops the start with a clear message and the machine is closed. The code upload shows its progress per part. Secrets parts are written with mode 0600 and the joined secrets file too.
+- `mcmate colab remote` on Windows finds a Colab CLI installed as `colab.cmd` or `colab.bat` (through `PATH` and `PATHEXT`, also for `MCMATE_COLAB_CLI`; a `colab.exe` or `.com` anywhere on `PATH` is still preferred, so a wrapper `.cmd` earlier on `PATH` does not replace it) and runs it through `cmd.exe` with every argument escaped; `colab.exe` runs directly as before. When no Colab CLI is found on Windows, the message says to install it in Windows with `pip install google-colab-cli` (a `colab` inside WSL cannot see Windows paths) or to set `MCMATE_COLAB_CLI`.
+- Clearer `mcmate colab` messages: `mcmate colab start` and `stop` ask "Did you mean `mcmate colab remote start`?"; `mcmate colab run` on your own computer without a state folder says it runs inside the Colab machine and points to `mcmate colab remote start`; `mcmate colab` and `mcmate colab remote` alone list their commands with one line each, `remote start` first; `mcmate help colab` shows the `remote` commands first, under "From this computer (recommended)", and `run`, `save`, `restore`, `status` under "Inside the Colab machine".
+
 ## [0.2.1] - 2026-12-20
 
 ### Added

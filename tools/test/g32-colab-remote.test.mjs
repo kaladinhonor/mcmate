@@ -806,7 +806,10 @@ test('D: a failed secrets upload still removes the local secrets file and stops 
 
 test('D: usage errors of the command', async (t) => {
   const d = deviceCtx(t)
-  await assert.rejects(cmdColabRemote(d.ctx, { positionals: [], flags: {} }), UsageError)
+  // Görev 41 B3: without a subcommand a short list (exit 2), `start` first
+  assert.equal(await cmdColabRemote(d.ctx, { positionals: [], flags: {} }), 2)
+  assert.ok(d.out.some((l) => l.startsWith('colabRemote.chooseSub')), d.out.join('\n'))
+  assert.match(d.out.find((l) => /^\s+remote /.test(l)) ?? '', /^\s+remote start\s/)
   await assert.rejects(cmdColabRemote(d.ctx, { positionals: ['nope'], flags: {} }), UsageError)
   await assert.rejects(cmdColabRemote(d.ctx, { positionals: ['start', 'extra'], flags: {} }), UsageError)
   await assert.rejects(cmdColabRemote(d.ctx, { positionals: ['start'], flags: { '--interval': '10s' } }), (e) => e.key === 'colabRemote.badInterval')

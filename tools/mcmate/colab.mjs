@@ -16,7 +16,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
-import { COMMANDS, UsageError, suggest } from '../cli-args.mjs'
+import { COMMANDS, UsageError, suggest, subGroupLines } from '../cli-args.mjs'
 import { cmdSetup, microsoftLogin, ossStart, privateDelegates } from '../cli-commands.mjs'
 import { childEnv } from '../child-env.mjs'
 import { loadInstallEnv, readConfig } from './config-store.mjs'
@@ -132,11 +132,29 @@ async function runningSupervisor(ctx) {
   return v.owned ? rec : null
 }
 
+/**
+ * Görev 41 B3: is this the Colab VM itself? COLAB_RELEASE_TAG (set in every Colab runtime) or, on Linux, /content.
+ * Used only to choose the hint of `colab run` without a state folder.
+ */
+export function isColabVm(env, { platform = process.platform, exists = fs.existsSync } = {}) {
+  if (String(env?.COLAB_RELEASE_TAG ?? '').trim()) return true
+  return platform === 'linux' && Boolean(exists('/content'))
+}
+
+/** Subcommands of `colab remote` that `colab` itself does not have (`colab start` → `colab remote start`). */
+const remoteOnlySubs = () => COMMANDS.colab.groups.flatMap((g) => g.subs).filter((s) => s.startsWith('remote ')).map((s) => s.slice(7)).filter((s) => !COMMANDS.colab.subs.includes(s))
+
 export async function cmdColab(ctx, { positionals, flags }) {
   const { t } = ctx
   const subs = COMMANDS.colab.subs
   const [sub, extra] = positionals
-  if (!sub) throw new UsageError('colab.subRequired', { list: subs.join(', ') })
+  if (!sub) {
+    // Görev 41 B3: a short list, "run on Colab from this computer" first.
+    ctx.out(t('colab.chooseSub'))
+    for (const l of subGroupLines(t, 'colab')) ctx.out(l)
+    ctx.out(t('cli.seeCommandHelp', { command: 'colab' }))
+    return 2
+  }
   if (sub === 'remote') {
     // Görev 32: drive a Colab machine from this device (tools/mcmate/colab-remote.mjs).
     if (privateDelegates(ctx)) { ctx.err(t('colab.privateLayout', { root: ctx.root })); return 1 }
@@ -144,12 +162,20 @@ export async function cmdColab(ctx, { positionals, flags }) {
     return cmdColabRemote(ctx, { positionals: positionals.slice(1), flags })
   }
   if (!subs.includes(sub)) {
+    if (remoteOnlySubs().includes(sub)) throw new UsageError('colab.useRemote', { sub })
     const s = suggest(sub, subs)
     throw new UsageError(s ? 'cli.unknownSubSuggest' : 'cli.unknownSub', { command: 'colab', sub, suggestion: s, list: subs.join(', ') })
   }
   if (extra !== undefined) throw new UsageError('cli.unexpectedArgument', { command: `colab ${sub}`, value: extra })
   const state = await loadStateModule(ctx)
-  const opts = colabOptions(sub, flags, ctx.env, ctx.cwd, { defaultKeep: state?.DEFAULT_KEEP ?? COLAB_DEFAULTS.keep })
+  let opts
+  try {
+    opts = colabOptions(sub, flags, ctx.env, ctx.cwd, { defaultKeep: state?.DEFAULT_KEEP ?? COLAB_DEFAULTS.keep })
+  } catch (e) {
+    // Görev 41 B3: `colab run` on the user's own computer: point to `colab remote start`, not to a Drive folder.
+    if (e instanceof UsageError && e.key === 'colab.stateDirRequired' && sub === 'run' && !isColabVm(ctx.env, { platform: ctx.platform })) throw new UsageError('colab.runNotOnColab', {})
+    throw e
+  }
   // Private checkout: refuse instead of acting on the real install (see the header).
   if (privateDelegates(ctx)) { ctx.err(t('colab.privateLayout', { root: ctx.root })); return 1 }
   if (!state) { ctx.err(t('colab.stateUnavailable')); return 1 }

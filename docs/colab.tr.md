@@ -176,6 +176,7 @@ Hücrenin durdurma düğmesine bir kez bas. Notebook `mcmate colab run` sürecin
 ### Gereksinimler
 
 - Python ve Colab CLI: `pip install google-colab-cli`.
+- Windows'ta WSL'e değil Windows'a (PowerShell ya da cmd) kur: WSL içindeki bir `colab` Windows yollarını göremez. mcmate önce bütün `PATH` klasörlerinde `colab.exe` (ya da `.com`) arar, yalnız hiçbiri yoksa bir `colab.cmd` ya da `colab.bat` kullanır; böylece `PATH`'te daha önde duran bir sarmalayıcı `colab.cmd` (ör. colab'ı WSL içinde çalıştıran) pip'in kurduğu `colab.exe`'yi gölgelemez. Dosyayı kendin seçmek için `MCMATE_COLAB_CLI`'yi tam yoluna ya da uzantılı adına ayarla; olduğu gibi kullanılır.
 - Bir kez giriş yap: `colab sessions` tarayıcıda girişi açar.
 - Cihazında Node.js (mcmate'in kendisi için gerekenle aynı).
 - Kurulmuş bir mcmate: ayarlar `mcmate setup` ile ya da ilk başlatmada `--answers FILE` ile.
@@ -196,7 +197,7 @@ mcmate colab remote stop --force
 
 `start` tek bir standart CPU makinesi açar; yüksek RAM'li makine yalnız `--high-mem` ile (Colab Pro ister). Sonra:
 
-1. bu kurulumun kodunu yükler (varsayılan, `--source package`) ya da git deposunu klonlar (`--source git`). Yükleme, açık bir kod dosyası listesidir ve veri klasöründen değil, çalışan mcmate'in klasöründen alınır. Kaynak deposu (source checkout) kaynaklarını gönderir, makine bunları derler. Bir npm kurulumu (`npm i -g mcmate`) kurulu, önceden derlenmiş paketini gönderir (paketlenmiş modüller dahil); makine diğer bağımlılıkları kurar ve derleme yapmaz. Ayarlar, answers dosyaları, notlar, `.env` dosyaları ve kullanıcı verisi hiçbir zaman içinde olmaz. Kod eksikse `start` makine açılmadan durur (çıkış kodu 2);
+1. bu kurulumun kodunu yükler (varsayılan, `--source package`) ya da git deposunu klonlar (`--source git`). Yükleme, açık bir kod dosyası listesidir ve veri klasöründen değil, çalışan mcmate'in klasöründen alınır. Kaynak deposu (source checkout) kaynaklarını gönderir, makine bunları derler. Bir npm kurulumu (`npm i -g mcmate`) kurulu, önceden derlenmiş paketini gönderir (paketlenmiş modüller dahil); makine diğer bağımlılıkları kurar ve derleme yapmaz. Ayarlar, answers dosyaları, notlar, `.env` dosyaları ve kullanıcı verisi hiçbir zaman içinde olmaz. Kod eksikse `start` makine açılmadan durur (çıkış kodu 2). 4 MiB'tan büyük bir dosya (kod, anlık görüntü) 4 MiB'lık parçalar halinde yüklenir, her parça kendi başına yeniden denenir, kod için ilerleme satırı görünür; makine parçaları birleştirir, cihazında hesaplanan SHA-256'yı denetler ve parçaları siler;
 2. Node.js'i kurar (sağlama toplamı doğrulanır) ve kaynak deposunda derler; bu birkaç dakika sürer;
 3. durum klasöründeki en yeni geçerli anlık görüntüyü yükler;
 4. botu makinede arka planda başlatır. Bundan önce makine, yüklenen anlık görüntüyü tam olarak kabul etmelidir: numarasını ve dosya listesini. Orada olan ama okunamayan bir anlık görüntü başlatmayı durdurur ve bot başlamaz. Bu, hiç anlık görüntünün olmadığı ilk başlatmadan farklıdır.
@@ -235,6 +236,7 @@ Bir test çalıştırmasından, yalnız örnek olarak sayılar: birkaç dosyası
 - Makine yüklenen kaydı geri yüklemeyi bitirmeden kopya alınmaz. Harcama defterini (`.hold` dosyası olmadan) düşürecek bir kopya reddedilir. Cihazdaki en yeni anlık görüntünün dosyalarının yarısından fazlasını yerine yenisini koymadan çıkaran bir kopya da reddedilir (yeni liste yarısından kısa kalır). Bu, tam kopya için de ve her boyutta geçerlidir: örneğin 8 dosyadan 6'sını çıkarmak reddedilir, 4'ünü çıkarmak olağan bir kopyadır, adı değişen bir klasör de olağan bir kopyadır. En yeni geçerli anlık görüntü kalır. İkisi de yarım geri yüklenmiş bir makineden korur.
 - Makine kaybolursa: döngü durur ve son geçerli anlık görüntü korunur.
 - Yarıda başarısız olan bir başlatma, açtığı makineyi kapatır.
+- Bozulmadan ulaşmayan bir yükleme (bir parçanın ya da birleşmiş dosyanın SHA-256'sı farklı) başlatmayı dosyanın adını veren bir iletiyle durdurur; parçalar makinede silinir ve makine kapatılır. `start`'ı yeniden çalıştır.
 
 ### Bu kipin sınırları
 
