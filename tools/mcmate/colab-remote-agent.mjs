@@ -33,6 +33,7 @@ import { buildDelta, ackFromSnapshot, notesPrefixes, isImportant, EMPTY_ACK } fr
 import { loadState, candidates, readVerified } from './colab-state-storage.mjs'
 import { readProcesses, DEFAULT_EVENT_PORT } from './runtime.mjs'
 import { SPEND_LEDGER_REL, VOICE_LEDGER_REL, HOLD_SUFFIX, MARKER_REL } from './colab-state-plan.mjs'
+import { checkBundle } from './bundle-stack.mjs'
 
 export const RESULT_PREFIX = '@@MCMATE-REMOTE '
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -348,6 +349,13 @@ export async function runAgent(argv, { root = DEFAULT_ROOT, env = process.env, n
       let st
       try { st = pi.checkPatches(pi.loadPatchList(list), mcp) } catch (e) { st = { ok: false, checked: 0, problems: [{ file: 'patch-list', status: 'unreadable' }], error: String(e?.message ?? e).slice(0, 300) } }
       return { ok: st.ok === true, code: st.ok ? undefined : 'patches-mismatch', checked: st.checked, problems: st.problems }
+    }
+    case 'stack': {
+      // Codex 11 E10: the installed package's bundled modules (the private 26.3 stack among them) after the VM's npm
+      // install: unchanged against code.tgz's manifest, no registry copy of a stack package, 26.3 loads.
+      let st
+      try { st = checkBundle(root) } catch (e) { st = { ok: false, checked: 0, problems: [`check: ${String(e?.message ?? e).slice(0, 300)}`] } }
+      return { ok: st.ok, code: st.ok ? undefined : 'stack-mismatch', checked: st.checked, problems: st.problems }
     }
     case 'login':
       return { ok: true, ...loginState(work, agent.bot?.runId), bot: botInfo(agent) }

@@ -46,7 +46,9 @@ function installedPackage({ physics = PHYS } = {}) {
     'node_modules/mineflayer/node_modules/prismarine-world/src/iterators.js': '// iter\n',
   }
   for (const [rel, body] of Object.entries(files)) put(root, rel, body)
-  put(root, 'node_modules/mineflayer/package.json', JSON.stringify({ name: 'mineflayer', version: '1.0.0', dependencies: { 'prismarine-physics': '1.0.0', 'prismarine-world': '1.0.0' } }))
+  put(root, 'node_modules/mineflayer/package.json', JSON.stringify({ name: 'mineflayer', version: '1.0.0', dependencies: { 'prismarine-physics': '1.0.0', 'prismarine-world': '1.0.0', 'minecraft-data': '1.0.0', 'minecraft-protocol': '1.0.0', 'prismarine-chunk': '1.0.0' } }))
+  // Görev 42 E10: the rest of the private 26.3 stack (dependencies of mineflayer, hoisted)
+  for (const n of ['minecraft-data', 'minecraft-protocol', 'prismarine-chunk']) put(root, `node_modules/${n}/package.json`, JSON.stringify({ name: n, version: '1.0.0' }))
   put(root, 'node_modules/mineflayer-pathfinder/package.json', JSON.stringify({ name: 'mineflayer-pathfinder', version: '1.0.0' }))
   put(root, 'node_modules/prismarine-physics/package.json', JSON.stringify({ name: 'prismarine-physics', version: '1.0.0' }))
   put(root, 'node_modules/mineflayer/node_modules/prismarine-world/package.json', JSON.stringify({ name: 'prismarine-world', version: '1.0.0' }))

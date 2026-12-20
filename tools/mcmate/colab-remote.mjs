@@ -56,6 +56,7 @@ import { relInside, stripBom, DEFAULT_KEEP, SNAPSHOT_DIR, MANIFEST_FILE, MANIFES
 import { collectEntries, writeSnapshot } from './colab-state-save.mjs'
 import { RESULT_PREFIX } from './colab-remote-agent.mjs'
 import { resolveWindowsCommand, cmdShimCommand } from './win-command.mjs'
+import { BUNDLE_MANIFEST, bundleClosure, bundleManifest, missingStack, ownerDir, pinSpecs } from './bundle-stack.mjs'
 import { createUi, printUi } from './ui.mjs'
 
 export const REMOTE_SUBS = Object.freeze(['start', 'status', 'stop', 'save'])
@@ -545,36 +546,34 @@ export function answersForVm(answers) {
  * gzip'd ustar of the code that runs on the VM, from an explicit allowlist (Görev 35 E06/E07):
  *   kind 'source' (git checkout, unpacked tree): SOURCE_ALLOW (sources, lock file, build scripts); the VM builds.
  *   kind 'npm' | 'npx' (installed package): the package folder as installed, built output included, node_modules only
- *   for the bundled modules (package.json bundleDependencies); the VM installs the other dependencies.
- * Never: .env files, answers, settings, data, notes, logs. → { buf, files, paths }
+ *   for what npm bundled: bundleDependencies and all their dependencies inside the install (Codex 11 E10: the private
+ *   26.3 stack copies such as prismarine-chunk are dependencies of a bundled module, same version numbers as the
+ *   registry), plus BUNDLE_MANIFEST with the content digest of every carried package; the VM installs the rest. In
+ *   the archive copy, a carried package's git/URL dependency spec on another carried package is pinned to that
+ *   package's version (pinSpecs), so the VM's npm keeps the carried copy.
+ * Never: .env files, answers, settings, data, notes, logs.
+ * → { buf, files, paths, patchedDirs, patchProblems, bundleDirs, stackProblems }
  */
 export function packInstall(codeRoot, { kind = 'source' } = {}) {
   const packaged = isPackagedKind(kind)
-  let bundled = new Set()
   // Codex 11 E09: the package folders of the patched files as they really resolve (a patched dependency of a bundled
   // module, e.g. prismarine-physics, is hoisted next to it but is not in bundleDependencies).
   const patched = packaged ? patchedPackageDirs(codeRoot) : { dirs: [], problems: [] }
-  if (packaged) {
-    try { bundled = new Set(JSON.parse(stripBom(fs.readFileSync(path.join(codeRoot, 'package.json'), 'utf8'))).bundleDependencies ?? []) } catch { /* none */ }
-  }
-  const onPatchedPath = (rel) => patched.dirs.some((d) => d === rel || d.startsWith(`${rel}/`) || rel.startsWith(`${d}/`))
+  // Codex 11 E10: every package npm shipped inside the install (the closure of bundleDependencies), patched ones too.
+  const dirs = packaged ? bundleClosure(codeRoot, { extraDirs: patched.dirs }) : []
+  const onBundlePath = (rel) => dirs.some((d) => d.startsWith(`${rel}/`)) || ownerDir(dirs, rel) !== null
   const ownDeny = packaged ? new Set([...CODE_DENY_DIRS].filter((d) => d !== 'dist' && d !== 'node_modules')) : CODE_DENY_DIRS
   const allowed = (rel) => {
     const parts = rel.split('/')
     if (CODE_DENY_FILE(parts[parts.length - 1])) return false
     if (!packaged) return SOURCE_ALLOW.some((re) => re.test(rel)) && !parts.slice(0, -1).some((p) => CODE_DENY_DIRS.has(p))
-    if (parts[0] === 'node_modules') return parts.length >= 3 // inside a bundled module (the walk enters only those)
+    if (parts[0] === 'node_modules') return ownerDir(dirs, rel) !== null // a file of a carried package
     return !parts.slice(0, -1).some((p) => ownDeny.has(p) || p === 'node_modules')
   }
   const enterDir = (rel) => {
     const parts = rel.split('/')
     const name = parts[parts.length - 1]
-    if (packaged && parts[0] === 'node_modules') {
-      if (parts.length === 1) return true
-      const top = parts[1].startsWith('@') ? (parts.length === 2 ? null : `${parts[1]}/${parts[2]}`) : parts[1]
-      if (onPatchedPath(rel)) return true
-      return top === null ? [...bundled].some((b) => b.startsWith(`${parts[1]}/`)) : bundled.has(top)
-    }
+    if (packaged && parts[0] === 'node_modules') return parts.length === 1 || onBundlePath(rel)
     return !(name === 'node_modules' || ownDeny.has(name) || name === '.git' || name.startsWith('.tmp'))
   }
   const entries = []
@@ -589,7 +588,16 @@ export function packInstall(codeRoot, { kind = 'source' } = {}) {
     }
   }
   walk(codeRoot, '')
-  return { buf: zlib.gzipSync(packTar(entries)), files: entries.length, paths: entries.map((e) => e.path), patchedDirs: patched.dirs, patchProblems: patched.problems }
+  let stackProblems = []
+  let pinnedSpecs = []
+  if (packaged) {
+    const pin = pinSpecs(codeRoot, dirs, entries)
+    pinnedSpecs = pin.rewritten
+    const manifest = bundleManifest(codeRoot, dirs, entries, { pinned: pin.pinned })
+    stackProblems = missingStack(manifest).map((n) => `node_modules/${n}: not in the installed package`)
+    entries.push({ path: BUNDLE_MANIFEST, data: Buffer.from(`${JSON.stringify(manifest, null, 1)}\n`), mode: 0o644, mtimeMs: Date.now() })
+  }
+  return { buf: zlib.gzipSync(packTar(entries)), files: entries.length, paths: entries.map((e) => e.path), patchedDirs: patched.dirs, patchProblems: [...patched.problems, ...stackProblems], bundleDirs: dirs, stackProblems, pinnedSpecs }
 }
 
 /**
@@ -1077,6 +1085,16 @@ async function startMachine(ctx, o, secretValues) {
       const what = Array.isArray(pc?.problems) && pc.problems.length ? pc.problems.map((x) => `${x.file}=${x.status}`).join(', ') : `${pc?.code ?? '-'} ${pc?.error ?? ''}`.trim()
       ctx.err(t('colabRemote.patchesMismatch', { problems: what, checked: pc?.checked ?? '-' }))
       return 1
+    }
+    // Codex 11 E10: an installed package's private 26.3 stack must still be the carried one after the VM's npm install
+    // (content digests of code.tgz's manifest, no registry copy anywhere) and must load 26.3; else no bot.
+    if (packaged && o.source === 'package') {
+      const sc = await remote.agent(['stack', '--work', VM.work], { timeoutSec: 180 })
+      if (!sc?.ok) {
+        const what = Array.isArray(sc?.problems) && sc.problems.length ? sc.problems.slice(0, 8).join(', ') : `${sc?.code ?? '-'} ${sc?.error ?? ''}`.trim()
+        ctx.err(t('colabRemote.stackMismatch', { problems: what, checked: sc?.checked ?? '-' }))
+        return 1
+      }
     }
     lap('buildSec', s0)
     Object.assign(timings, { vmNodeSec: bres.timings?.nodeSec, vmCodeSec: bres.timings?.codeSec, vmBuildSec: bres.timings?.buildSec })

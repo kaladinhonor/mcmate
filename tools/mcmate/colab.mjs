@@ -21,6 +21,8 @@ import { cmdSetup, microsoftLogin, ossStart, privateDelegates } from '../cli-com
 import { childEnv } from '../child-env.mjs'
 import { loadInstallEnv, readConfig } from './config-store.mjs'
 import { msCacheStatus, resolveMsPaths } from './ms-login.mjs'
+import { voiceWanted } from './doctor.mjs'
+import { SPEECH_MODEL, installSpeechModel, voicePlan } from './voice-install.mjs'
 import { DEFAULT_EVENT_PORT, getHealth, readProcesses, verifyOwned } from './runtime.mjs'
 
 /** Environment names (flag > environment > default). No KEY/TOKEN/SECRET/PASSWORD/PAT in them (child-env rules). */
@@ -407,6 +409,28 @@ async function colabRun(ctx, opts, state) {
   return colabRunConfigured(ctx, opts, state, { timezone })
 }
 
+/**
+ * Codex 11 E11: a Colab machine has no speech model: snapshots never carry model folders (colab-state-plan
+ * EXCLUDED_DIR 'modeller'), and the VM's checkout layout looks in packages/voice/modeller, not in data/voice/modeller
+ * where an npm install keeps it. With Discord voice on and the model missing, the same download as `mcmate voice
+ * install` (fixed revision, size and sha256 checked) goes to the folder the bridge uses (voicePlan = the bridge's own
+ * readiness check). A failure is a warning: the bot starts without local voice input, as before.
+ */
+async function speechModelForVm(ctx, config) {
+  if (!voiceWanted(config)) return
+  let plan
+  try {
+    plan = await voicePlan({ config, root: ctx.root, env: loadInstallEnv(ctx.root, ctx.env), platform: ctx.platform, readiness: ctx.voiceReadiness })
+  } catch (e) { ctx.err(ctx.t('colab.speechModelFailed', { model: SPEECH_MODEL.id, error: messageOf(e) })); return }
+  if (!plan?.checked || !plan.model?.needed || !plan.model.dir) return
+  const mb = Math.max(1, Math.round(plan.model.bytes / 1e6))
+  ctx.out(ctx.t('colab.speechModelInstall', { model: SPEECH_MODEL.id, dir: plan.model.dir, mb }))
+  try {
+    await installSpeechModel({ dir: plan.model.dir, missing: plan.model.missing, fetchImpl: ctx.fetch ?? globalThis.fetch })
+    ctx.out(ctx.t('colab.speechModelDone', { model: SPEECH_MODEL.id }))
+  } catch (e) { ctx.err(ctx.t('colab.speechModelFailed', { model: SPEECH_MODEL.id, error: messageOf(e) })) }
+}
+
 /** F1: drops an unfinished restore record (state module's discardIncomplete, when it has one) and says so. */
 function discardIncomplete(ctx, state) {
   if (typeof state.discardIncomplete !== 'function') return
@@ -465,6 +489,9 @@ async function colabRunConfigured(ctx, opts, state, { timezone }) {
       await saver.save('login')
     } else if (setupRan) await saver.save('login')
   }
+
+  // Codex 11 E11: the local speech model of Discord voice, where this install's voice bridge looks for it.
+  await speechModelForVm(ctx, config)
 
   // 6.-9. Foreground start with periodic saves; the last save after the supervisor has ended.
   const { code, final } = await superviseWithSaves(ctx, opts, saver)

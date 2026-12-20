@@ -337,12 +337,15 @@ test('E07: an empty code pack (data-only root, global npm install) is caught bef
 
 test('E07: a packaged install sends its code folder (built, bundled modules only) and the loop runs from the code path', async (t) => {
   const code = tmpDir(t, 'npmcode')
-  put(code, 'package.json', JSON.stringify({ name: 'mcmate', version: '0.2.0', bundleDependencies: ['minecraft-protocol'] }))
+  // Görev 42 E10: the five packages of the private 26.3 stack are bundled in every installed package
+  const STACK = ['minecraft-data', 'mineflayer', 'prismarine-chunk', 'prismarine-physics']
+  put(code, 'package.json', JSON.stringify({ name: 'mcmate', version: '0.2.0', bundleDependencies: ['minecraft-protocol', ...STACK] }))
+  for (const n of STACK) put(code, `node_modules/${n}/package.json`, JSON.stringify({ name: n, version: '1.0.0' }))
   put(code, 'tools/cli.mjs', '// cli')
   put(code, 'tools/mcmate/colab-remote-agent.mjs', '// agent')
   put(code, 'packages/supervisor/dist/main.js', '// built')
   put(code, 'packages/mcp/dist/index.js', '// built')
-  put(code, 'node_modules/minecraft-protocol/package.json', '{}')
+  put(code, 'node_modules/minecraft-protocol/package.json', JSON.stringify({ name: 'minecraft-protocol', version: '1.0.0' }))
   put(code, 'node_modules/minecraft-protocol/data/x.json', '{}')
   put(code, 'node_modules/other-dep/index.js', '// registry dep')
   put(code, '.env', 'X=1')
@@ -350,7 +353,7 @@ test('E07: a packaged install sends its code folder (built, bundled modules only
   put(code, 'packages/mcp/vendor-patches.json', JSON.stringify({ yamalar: [{ paket: 'minecraft-protocol', dosya: 'data/x.json', yamali: crypto.createHash('sha256').update('{}').digest('hex') }] }))
   const pk = packInstall(code, { kind: 'npm' })
   const paths = unpackTar(zlib.gunzipSync(pk.buf)).map((e) => e.path).sort()
-  assert.deepEqual(paths, ['node_modules/minecraft-protocol/data/x.json', 'node_modules/minecraft-protocol/package.json', 'package.json', 'packages/mcp/dist/index.js', 'packages/mcp/vendor-patches.json', 'packages/supervisor/dist/main.js', 'tools/cli.mjs', 'tools/mcmate/colab-remote-agent.mjs'])
+  assert.deepEqual(paths, ['.mcmate-bundle.json', 'node_modules/minecraft-data/package.json', 'node_modules/minecraft-protocol/data/x.json', 'node_modules/minecraft-protocol/package.json', 'node_modules/mineflayer/package.json', 'node_modules/prismarine-chunk/package.json', 'node_modules/prismarine-physics/package.json', 'package.json', 'packages/mcp/dist/index.js', 'packages/mcp/vendor-patches.json', 'packages/supervisor/dist/main.js', 'tools/cli.mjs', 'tools/mcmate/colab-remote-agent.mjs'])
   assert.deepEqual(codePackProblems('npm', paths), [])
   assert.ok(codePackProblems('npm', paths.filter((p) => !p.startsWith('packages/supervisor/dist/'))).length)
 
