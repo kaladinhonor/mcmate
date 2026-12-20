@@ -654,7 +654,12 @@ function fakeColab({ sessions = '[colab] No active sessions found on server.\n',
         if (code.includes('NODE_V')) return bootstrap === 'ok' ? { code: 0, stdout: `${RESULT_PREFIX}{"ok":true,"timings":{"nodeSec":1}}\n`, stderr: '' } : { code: 0, stdout: 'Connection was lost\n', stderr: '' }
         if (code.includes('colab-remote-agent')) {
           if (code.includes('start-bot')) return { code: 0, stdout: `${RESULT_PREFIX}{"ok":true,"pid":77,"secretNames":["ANTHROPIC_API_KEY"]}\n`, stderr: '' }
-          if (code.includes('\\"init\\"')) return { code: 0, stdout: `${RESULT_PREFIX}{"ok":true,"ackedId":"","ackedFiles":0,"ackedSeq":null,"firstUse":true}\n`, stderr: '' }
+          if (code.includes('\\"init\\"')) {
+            // like the real agent: an uploaded snapshot (--expect-seq/--expect-id) is acked, else a first use (Görev 41 EK2: a first start now uploads a seed)
+            const m = /\\"--expect-seq\\",\\"(\d+)\\",\\"--expect-id\\",\\"([^\\"]*)\\"/.exec(code)
+            if (m) return { code: 0, stdout: `${RESULT_PREFIX}${JSON.stringify({ ok: true, ackedSeq: Number(m[1]), ackedId: m[2] })}\n`, stderr: '' }
+            return { code: 0, stdout: `${RESULT_PREFIX}{"ok":true,"ackedId":"","ackedFiles":0,"ackedSeq":null,"firstUse":true}\n`, stderr: '' }
+          }
           return { code: 0, stdout: `${RESULT_PREFIX}{"ok":true}\n`, stderr: '' }
         }
         return { code: 0, stdout: 'ok\n', stderr: '' }

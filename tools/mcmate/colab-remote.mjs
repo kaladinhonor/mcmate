@@ -51,7 +51,8 @@ import { packTar } from './tar-lite.mjs'
 import { mergeDelta, listId } from './colab-delta.mjs'
 import { CODE_ROOT, installKind, isPackagedKind } from '../install-kind.mjs'
 import { loadState, candidates, readVerified } from './colab-state-storage.mjs'
-import { relInside, stripBom, DEFAULT_KEEP } from './colab-state-plan.mjs'
+import { relInside, stripBom, DEFAULT_KEEP, SNAPSHOT_DIR, MANIFEST_FILE, MANIFEST_BAK_FILE } from './colab-state-plan.mjs'
+import { collectEntries, writeSnapshot } from './colab-state-save.mjs'
 import { RESULT_PREFIX } from './colab-remote-agent.mjs'
 import { resolveWindowsCommand, cmdShimCommand } from './win-command.mjs'
 import { createUi, printUi } from './ui.mjs'
@@ -629,6 +630,89 @@ except BaseException as e:
 `
 }
 
+// ---------------------------------------------------------------- first-start seed (Görev 41 EK2)
+
+/** No snapshot and no manifest in the device's state folder: this is the first start of colab remote here. */
+export function noRecord(stateDir) {
+  if ([MANIFEST_FILE, MANIFEST_BAK_FILE].some((n) => fs.existsSync(path.join(stateDir, n)))) return false
+  try { return fs.readdirSync(path.join(stateDir, SNAPSHOT_DIR)).length === 0 } catch { return true }
+}
+
+/**
+ * What the first-start seed carries: the state files of the plan whose place is the same on this device and on the
+ * VM (the VM's restore allowlist takes them): everything under data/ (Microsoft sign-in cache, notes, spend ledger,
+ * in-game name, knowledge library), the voice ledger, subscription logins and, without an answers file, the settings.
+ * Not: the memory database and transcripts (an npm install keeps them under bot/, the VM under packages/bot/, so the
+ * VM would skip them) and the session record (a session does not resume on another machine).
+ */
+export function isSeedRel(rel, { withConfig = true, configRel = null } = {}) {
+  if (rel.startsWith('data/')) return true
+  if (rel === '.runtime/voice-cost.json' || rel === '.runtime/voice-cost.json.hold' || rel === 'secrets/subscriptions.json') return true
+  return withConfig && (rel === configRel || /^config(\.local)?\.json$/.test(rel))
+}
+const SEED_SECRET = /^(data\/ms-cache\/|secrets\/)/
+
+/**
+ * One-way seed: snapshot 1 of the device's state folder, made from this install's own files (read only: no restore
+ * marker, nothing written in the install except the usual temporary SQLite/ledger stage, removed again). Sign-in
+ * caches and logins get mode 0600 inside the archive. → { ok, paths } | { ok: false, code, error }
+ */
+export async function seedFromDevice(ctx, o, { withConfig = true, timezone = '' } = {}) {
+  const warnings = []
+  const env = ctx.configExplicit ? { ...ctx.env, MCMATE_CONFIG: ctx.configExplicit } : ctx.env
+  const configRel = relInside(ctx.root, ctx.configFile)
+  const got = await collectEntries({ root: ctx.root, env, now: () => nowMs(ctx), warnings, filter: (rel) => isSeedRel(rel, { withConfig, configRel }), ...(ctx.ledgerChecks ? { ledgerChecks: ctx.ledgerChecks } : {}) })
+  if (!got.ok) return { ok: false, code: got.code, error: got.error }
+  if (!got.entries.length) return { ok: false, code: 'empty', error: 'no state files on this device' }
+  const entries = got.entries.map((e) => (SEED_SECRET.test(e.path) ? { ...e, mode: 0o600 } : e))
+  fs.mkdirSync(path.join(o.stateDir, SNAPSHOT_DIR), { recursive: true })
+  const r = writeSnapshot({ stateDir: o.stateDir, state: loadState(o.stateDir), entries, budgeted: got.plan.budgeted, seq: 1, savedAt: new Date(nowMs(ctx)).toISOString(), sessionId: 'device-seed', reason: 'seed', keep: o.keep ?? DEFAULT_KEEP, timezone, installRoot: ctx.root, warnings })
+  if (!r.ok) { dropSeed(o.stateDir); return { ok: false, code: r.code ?? 'write-failed', error: r.error } }
+  return { ok: true, paths: entries.map((e) => e.path) }
+}
+
+/** Removes a seed made by a start that then failed (the folder had no record before it). */
+function dropSeed(stateDir) {
+  for (const n of [MANIFEST_FILE, MANIFEST_BAK_FILE]) { try { fs.rmSync(path.join(stateDir, n), { force: true }) } catch { /* gone */ } }
+  try { fs.rmSync(path.join(stateDir, SNAPSHOT_DIR), { recursive: true, force: true }) } catch { /* gone */ }
+}
+
+/** The kinds of state in a seed, as words for one line. */
+function seedKinds(t, paths) {
+  const kinds = new Set()
+  for (const p of paths) {
+    kinds.add(p.startsWith('data/ms-cache/') ? 'microsoft' : p.startsWith('data/notes/') ? 'notes' : /ledger|voice-cost/.test(p) ? 'ledger' : p.startsWith('data/knowledge') ? 'knowledge' : /^config/.test(p) ? 'settings' : 'other')
+  }
+  return ['settings', 'microsoft', 'notes', 'ledger', 'knowledge', 'other'].filter((k) => kinds.has(k)).map((k) => t(`colabRemote.seedKind.${k}`)).join(', ')
+}
+
+// ---------------------------------------------------------------- Microsoft sign-in on the VM (Görev 41 EK2)
+
+/** How long `start` looks for a device-code prompt, then waits for the sign-in (device codes last ~15 min). */
+export const LOGIN_WATCH = Object.freeze({ detectMs: 120_000, waitMs: 15 * 60_000, pollMs: 5000 })
+
+/**
+ * After the bot started: reads the sign-in state on the VM (agent `login`, from bot.log) until there is no prompt
+ * for detectMs, or the sign-in is done / failed, or waitMs passed. A prompt is printed here once per link.
+ * → 'none' | 'done' | 'pending' (still waiting) | 'failed'
+ */
+async function watchLogin(ctx, remote) {
+  const { t } = ctx
+  const t0 = nowMs(ctx)
+  let shown = null
+  for (;;) {
+    const r = await remote.agent(['login', '--work', VM.work], { timeoutSec: 60, retries: 1 })
+    const st = r?.ok ? r.state : 'unknown'
+    if (st === 'done') { if (shown) ctx.out(t('colabRemote.msLoginDone')); return 'done' }
+    if (st === 'failed') return 'failed'
+    if (st === 'pending') {
+      if (r.link !== shown) { shown = r.link; ctx.out(t('colabRemote.msLoginWaiting', { link: r.link, code: r.code ?? '-', url: r.url ?? r.link, minutes: Math.round(LOGIN_WATCH.waitMs / 60_000) })) }
+      if (nowMs(ctx) - t0 >= LOGIN_WATCH.waitMs) { ctx.err(t('colabRemote.msLoginStillWaiting', { link: shown })); return 'pending' }
+    } else if (nowMs(ctx) - t0 >= LOGIN_WATCH.detectMs) return 'none'
+    await (ctx.sleep ?? sleep)(LOGIN_WATCH.pollMs)
+  }
+}
+
 // ---------------------------------------------------------------- command
 
 export async function cmdColabRemote(ctx, { positionals, flags }) {
@@ -688,7 +772,7 @@ async function remoteStart(ctx, o) {
     const problems = codePackProblems(packaged ? kind : 'source', pk.paths)
     if (problems.length) { ctx.err(t('colabRemote.codeIncomplete', { dir: codeRoot, files: pk.files, missing: problems.join(', ') })); return 2 }
   }
-  const snap = newestValid(o.stateDir)
+  let snap = newestValid(o.stateDir)
   if (snap) ctx.out(t('colabRemote.localSnapshot', { seq: snap.cand.seq, savedAt: snap.savedAt ?? '-', files: snap.entries.length }))
   else ctx.out(t('colabRemote.noLocalSnapshot', { dir: o.stateDir }))
   const cfg = configFor(ctx, snap)
@@ -715,6 +799,19 @@ async function remoteStart(ctx, o) {
   const secretValue = (n) => installEnv[n] || answers?.values[n] || ''
   const missing = names.filter((n) => !secretValue(n))
   if (missing.length) { ctx.err(t('colabRemote.secretMissing', { names: missing.join(', ') })); return 2 }
+
+  // Görev 41 EK2: first start here (no record in the state folder): this device's state goes to the VM once, as
+  // snapshot 1 (Microsoft sign-in, notes, ledger, settings; see isSeedRel), so the bot does not start from nothing.
+  let seeded = false
+  if (!snap && noRecord(o.stateDir)) {
+    const sd = await seedFromDevice(ctx, o, { withConfig: !answers, timezone: installEnv.MCMATE_TIMEZONE ?? '' })
+    if (sd.ok) {
+      snap = newestValid(o.stateDir)
+      seeded = Boolean(snap)
+      if (seeded) { configUpload = null; ctx.out(t('colabRemote.seeded', { files: sd.paths.length, what: seedKinds(t, sd.paths) })) }
+    } else if (sd.code !== 'empty') ctx.err(t('colabRemote.seedFailed', { error: `${sd.code}: ${sd.error ?? '-'}` }))
+  }
+  const microsoft = (answers ? answers.answers.server?.auth : cfg?.server?.auth) === 'microsoft'
 
   // 3. The machine.
   let s0 = performance.now()
@@ -759,7 +856,8 @@ async function remoteStart(ctx, o) {
     // 5. State: the newest valid local snapshot goes to the VM's state folder; the VM's `colab run` restores it.
     s0 = performance.now()
     if (snap) {
-      const up = await remote.upload(path.join(o.stateDir, 'snapshots', snap.cand.file), `${VM.state}/snapshots/${snap.cand.file}`)
+      // a snapshot holds sign-in caches: joined with mode 0600 on the VM (Görev 41 EK2)
+      const up = await remote.upload(path.join(o.stateDir, 'snapshots', snap.cand.file), `${VM.state}/snapshots/${snap.cand.file}`, { secret: true })
       if (up.code !== 0) { uploadFailed(ctx, up, snap.cand.file); return 1 }
     } else if (configUpload) {
       const up = await remote.upload(ctx.configFile, `${VM.app}/${configUpload}`)
@@ -799,6 +897,12 @@ async function remoteStart(ctx, o) {
     if (!sres?.ok && sres?.code === 'already-running' && sres.retried) sres = { ok: true, pid: sres.pid, secretNames: names }
     if (!sres?.ok) { ctx.err(t('colabRemote.agentFailed', { step: 'start-bot', error: sres?.error ?? '-' })); return 1 }
     ctx.out(t('colabRemote.botStarted', { pid: sres.pid, keys: (sres.secretNames ?? []).join(', ') || '-' }))
+    // Görev 41 EK2: a device-code sign-in the bot still needs is shown here and waited for (it was only in bot.log).
+    if (microsoft) {
+      const lw = await watchLogin(ctx, remote)
+      if (lw === 'failed') { ctx.err(t('colabRemote.msLoginFailed')); return 1 }
+      info.login = lw
+    }
     lap('botStartSec', s0)
     timings.totalSec = Math.round((performance.now() - T0) / 100) / 10
     Object.assign(info, { status: 'running', timings, botPid: sres.pid, ackedSeq: init.ackedSeq ?? null })
@@ -810,6 +914,7 @@ async function remoteStart(ctx, o) {
       ctx.err(t('colabRemote.closingAfterFailure', { session: o.session }))
       await remote.cli(['stop', '-s', o.session], { timeoutMs: 180_000 })
       writeJson(F.remote, { ...info, status: 'stopped', stoppedAt: new Date(nowMs(ctx)).toISOString(), failed: true })
+      if (seeded) dropSeed(o.stateDir)
     }
   }
   ctx.out(t('colabRemote.started', { session: o.session, sec: timings.totalSec, interval: Math.round(o.intervalMs / 1000) }))
@@ -1000,8 +1105,9 @@ export async function remoteSyncLoop(ctx, o, { foreground = false } = {}) {
   let nextDue = nowMs(ctx) + intervalMs
   let last = null
   let bot = null
+  let login = null
   let stopReq = null
-  const status = (phase, extra = {}) => writeJson(F.status, { pid: process.pid, session: info.session, phase, intervalMs, nextDue: new Date(nextDue).toISOString(), counts, last, bot, updatedAt: new Date(nowMs(ctx)).toISOString(), ...extra })
+  const status = (phase, extra = {}) => writeJson(F.status, { pid: process.pid, session: info.session, phase, intervalMs, nextDue: new Date(nextDue).toISOString(), counts, last, bot, login, updatedAt: new Date(nowMs(ctx)).toISOString(), ...extra })
   const record = (r) => {
     last = r
     fs.appendFileSync(F.metrics, `${JSON.stringify(r)}\n`)
@@ -1072,6 +1178,7 @@ export async function remoteSyncLoop(ctx, o, { foreground = false } = {}) {
         continue
       }
       bot = w.bot ?? bot
+      login = w.login ?? login
       if (w.changed) {
         const r = await sync('important', 'important')
         // A change stays "changed" on the VM until it is acked (E04): do not spin while a transfer keeps failing.
@@ -1096,10 +1203,18 @@ async function remoteStatus(ctx, o) {
     const s = await new Remote(ctx, info.session).sessions()
     machine = s.ok ? s.list.some((x) => x.name === info.session) : null
   }
-  const out = { session: info?.session ?? null, status: info?.status ?? 'never-started', machine, syncLoop: Boolean(st && pidAlive(st.pid) && info?.status === 'running'), bot: st?.bot ?? null, counts: st?.counts ?? null, last: st?.last ?? null, newestLocal: snap ? { seq: snap.cand.seq, savedAt: snap.savedAt } : null, timings: info?.timings ?? null }
+  const loopAlive = Boolean(st && pidAlive(st.pid) && info?.status === 'running')
+  // Görev 41 EK2: is the bot waiting for a Microsoft sign-in? From the loop's status file, else asked on the VM.
+  let login = loopAlive ? (st.login ?? null) : null
+  if (!loopAlive && machine === true && info?.status === 'running') {
+    const r = await new Remote(ctx, info.session).agent(['login', '--work', VM.work], { timeoutSec: 60, retries: 0 })
+    if (r?.ok && typeof r.state === 'string') login = { state: r.state, ...(r.link ? { link: r.link, code: r.code ?? null, url: r.url ?? null } : {}) }
+  }
+  const out = { session: info?.session ?? null, status: info?.status ?? 'never-started', machine, syncLoop: loopAlive, bot: st?.bot ?? null, login, counts: st?.counts ?? null, last: st?.last ?? null, newestLocal: snap ? { seq: snap.cand.seq, savedAt: snap.savedAt } : null, timings: info?.timings ?? null }
   if (o.json) { ctx.out(JSON.stringify(out, null, 2)); return 0 }
   ctx.out(t('colabRemote.status.session', { session: out.session ?? '-', status: out.status, machine: machine === null ? '?' : machine ? 'open' : 'closed' }))
   ctx.out(t('colabRemote.status.bot', { running: out.bot?.running ? 'yes' : out.bot ? 'no' : '?', loop: out.syncLoop ? 'yes' : 'no' }))
+  if (login?.state === 'pending') ctx.out(t('colabRemote.status.login', { link: login.link ?? '-', code: login.code ?? '-' }))
   ctx.out(t('colabRemote.status.last', { seq: out.newestLocal?.seq ?? '-', savedAt: out.newestLocal?.savedAt ?? '-' }))
   if (out.counts) ctx.out(t('colabRemote.status.counts', out.counts))
   return 0

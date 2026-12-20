@@ -429,6 +429,8 @@ function fakeColab({ sessions = '[colab] No active sessions found on server.\n',
           const r = agentReply?.(a, rec)
           if (r) return ok(r)
           if (a[0] === 'start-bot') return ok({ ok: true, pid: 77, secretNames: [] })
+          // like the real agent: an uploaded snapshot is acked (Görev 41 EK2: a first start uploads a seed)
+          if (a[0] === 'init' && a.includes('--expect-seq')) return ok({ ok: true, ackedSeq: Number(a[a.indexOf('--expect-seq') + 1]), ackedId: a[a.indexOf('--expect-id') + 1] })
           if (a[0] === 'init') return ok({ ok: true, ackedId: '', ackedFiles: 0, ackedSeq: null, firstUse: true })
           return ok({ ok: true })
         }

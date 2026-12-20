@@ -16,6 +16,8 @@
 //                                     starts `mcmate colab run` detached (its own saves stay on the VM); the secrets
 //                                     file (NAME=value lines) is read into the bot's environment and deleted at once
 //   stop-bot [--wait-sec N]           SIGTERM to `colab run` (safe exit + its own last save), waits for the exit
+//   login                             Görev 41 EK2: the bot's Microsoft sign-in from bot.log: { state: 'none' | 'pending'
+//                                     (link, code, url, expires) | 'done' | 'failed' } (also part of wait and status)
 //
 // Work folder (default /content/mcmate-remote, --work): agent.json (acked list, pending delta, bot pid), outbox/,
 // bot.log, delta.lock (one delta at a time: a second one while the first runs answers { busy: true }).
@@ -33,6 +35,88 @@ export const RESULT_PREFIX = '@@MCMATE-REMOTE '
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const DEFAULT_ROOT = path.resolve(HERE, '..', '..')
 export const DEFAULT_WORK = '/content/mcmate-remote'
+
+// ---------------------------------------------------------------- Microsoft sign-in in bot.log (Görev 41 EK2)
+
+const LOCALES = path.resolve(HERE, '..', '..', 'locales')
+const reEscape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+let loginPatterns
+/**
+ * The sign-in lines of every catalog (the bot's language is its own setting): the device-code message as a regex
+ * with its placeholders captured, and the plain prefixes of "signed in" and "did not finish".
+ */
+function loginMarkers() {
+  if (loginPatterns) return loginPatterns
+  const codes = []
+  const done = []
+  const failed = []
+  let names = []
+  try { names = fs.readdirSync(LOCALES).filter((n) => n.endsWith('.json')) } catch { /* none */ }
+  for (const n of names) {
+    let cat
+    try { cat = JSON.parse(fs.readFileSync(path.join(LOCALES, n), 'utf8')) } catch { continue }
+    const tpl = cat['msLogin.code']
+    if (typeof tpl === 'string') {
+      const keys = []
+      const re = reEscape(tpl).replace(/\\\{(\w+)\\\}/g, (_, k) => { keys.push(k); return k === 'expires' ? '(.+?)' : '(\\S+?)' })
+      codes.push({ re: new RegExp(`${re}(?:\\r?\\n|$)`), keys })
+    }
+    const head = (k) => { const v = cat[k]; return typeof v === 'string' ? v.split('{')[0].trim() : '' }
+    if (head('msLogin.done').length >= 6) done.push(head('msLogin.done'))
+    for (const k of ['colab.msLoginFailed', 'msLogin.error.attempts', 'msLogin.error.noProfile']) if (head(k).length >= 6) failed.push(head(k))
+  }
+  loginPatterns = { codes, done, failed }
+  return loginPatterns
+}
+const LINK_RE = /https:\/\/(?:www\.)?microsoft\.com\/link\?otc=[A-Za-z0-9-]+/
+
+/** The VM's state folder 0700 and its snapshot files 0600 (best effort; Görev 41 EK2). */
+export function lockStateDir(stateDir) {
+  try { fs.chmodSync(stateDir, 0o700) } catch {}
+  const dir = path.join(stateDir, 'snapshots')
+  let names = []
+  try { names = fs.readdirSync(dir) } catch { return }
+  for (const n of names) { try { fs.chmodSync(path.join(dir, n), 0o600) } catch {} }
+}
+
+/**
+ * The newest device-code prompt in <work>/bot.log and what followed it. Reads only the log (its last 256 KB), never
+ * the token cache. → { state: 'none' } | { state: 'pending', link, code, url?, expires? } | { state: 'done' } | { state: 'failed' }
+ */
+export function loginState(work) {
+  let text
+  try {
+    const f = path.join(work, 'bot.log')
+    const size = fs.statSync(f).size
+    const fd = fs.openSync(f, 'r')
+    try {
+      const len = Math.min(size, 256 * 1024)
+      const buf = Buffer.alloc(len)
+      fs.readSync(fd, buf, 0, len, size - len)
+      text = buf.toString('utf8')
+    } finally { fs.closeSync(fd) }
+  } catch { return { state: 'none' } }
+  const lines = text.split(/\r?\n/)
+  let at = -1
+  for (let i = 0; i < lines.length; i++) if (LINK_RE.test(lines[i])) at = i
+  if (at < 0) return { state: 'none' }
+  const { codes, done, failed } = loginMarkers()
+  const after = lines.slice(at + 1)
+  if (after.some((l) => done.some((p) => l.includes(p)))) return { state: 'done' }
+  if (after.some((l) => failed.some((p) => l.includes(p)))) return { state: 'failed' }
+  const link = LINK_RE.exec(lines[at])[0]
+  const out = { state: 'pending', link, code: new URL(link).searchParams.get('otc') }
+  // the full message (it spans lines): the code and the address to type it at, when the page asks
+  const from = Math.max(0, at - 1)
+  const chunk = lines.slice(from, at + 4).join('\n')
+  for (const c of codes) {
+    const m = c.re.exec(chunk)
+    if (!m) continue
+    c.keys.forEach((k, i) => { if (k === 'code' || k === 'url' || k === 'expires') out[k] = m[i + 1] })
+    break
+  }
+  return out
+}
 
 function parseArgs(argv) {
   const [cmd, ...rest] = argv
@@ -147,6 +231,8 @@ export async function runAgent(argv, { root = DEFAULT_ROOT, env = process.env, n
       // Görev 35 E03: "first use" (nothing uploaded) and "a snapshot is there but unreadable" are different results.
       // Until an init succeeds no delta is built (a baseless full transfer of a half-restored install).
       agent.initialized = false
+      // Görev 41 EK2: snapshots hold sign-in caches; a small one arrives as a single upload, so tighten it here
+      if (stateDir) lockStateDir(stateDir)
       let firstUse = false
       const expectSeq = flags['--expect-seq'] !== undefined ? Number(flags['--expect-seq']) : null
       const expectId = flags['--expect-id'] !== undefined ? String(flags['--expect-id']) : null
@@ -253,14 +339,14 @@ export async function runAgent(argv, { root = DEFAULT_ROOT, env = process.env, n
       const t0 = performance.now()
       const start = agent.watchSig ?? importantSignature(root, env)
       while (performance.now() - t0 < maxMs) {
-        if (importantSignature(root, env) !== start) return { ok: true, changed: true, waitedMs: Math.round(performance.now() - t0), bot: botInfo(agent) }
+        if (importantSignature(root, env) !== start) return { ok: true, changed: true, waitedMs: Math.round(performance.now() - t0), bot: botInfo(agent), login: loginState(work) }
         await new Promise((r) => setTimeout(r, pollMs))
       }
-      return { ok: true, changed: false, waitedMs: Math.round(performance.now() - t0), bot: botInfo(agent) }
+      return { ok: true, changed: false, waitedMs: Math.round(performance.now() - t0), bot: botInfo(agent), login: loginState(work) }
     }
     case 'status': {
       const health = await healthProbe(root)
-      return { ok: true, bot: botInfo(agent), health, ackedId: agent.acked?.id ?? '', ackedAt: agent.acked?.at ?? null, lastDeltaAt: agent.lastDeltaAt ?? null, pending: agent.pending ? agent.pending.id : null }
+      return { ok: true, bot: botInfo(agent), login: loginState(work), health, ackedId: agent.acked?.id ?? '', ackedAt: agent.acked?.at ?? null, lastDeltaAt: agent.lastDeltaAt ?? null, pending: agent.pending ? agent.pending.id : null }
     }
     case 'start-bot': {
       if (agent.bot && alive(agent.bot.pid)) {
@@ -288,6 +374,8 @@ export async function runAgent(argv, { root = DEFAULT_ROOT, env = process.env, n
       save()
       return { ok: true, pid: child.pid, secretNames: Object.keys(secrets).sort() }
     }
+    case 'login':
+      return { ok: true, ...loginState(work), bot: botInfo(agent) }
     case 'stop-bot': {
       const waitMs = Math.max(1, Number(flags['--wait-sec'] ?? 300)) * 1000
       const pid = agent.bot?.pid

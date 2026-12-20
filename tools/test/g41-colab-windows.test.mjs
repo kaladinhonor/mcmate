@@ -72,7 +72,12 @@ function fakeVm({ failUpload, corrupt, handler } = {}) {
         if (code.includes('NODE_V')) return { code: 0, stdout: `${RESULT_PREFIX}{"ok":true,"timings":{"nodeSec":1}}\n`, stderr: '' }
         if (code.includes('colab-remote-agent')) {
           if (code.includes('start-bot')) return { code: 0, stdout: `${RESULT_PREFIX}{"ok":true,"pid":77,"secretNames":["ANTHROPIC_API_KEY"]}\n`, stderr: '' }
-          if (code.includes('\\"init\\"')) return { code: 0, stdout: `${RESULT_PREFIX}{"ok":true,"ackedId":"","ackedFiles":0,"ackedSeq":null,"firstUse":true}\n`, stderr: '' }
+          if (code.includes('\\"init\\"')) {
+            // like the real agent: an uploaded snapshot (--expect-seq/--expect-id) is acked, else a first use (Görev 41 EK2: a first start now uploads a seed)
+            const m = /\\"--expect-seq\\",\\"(\d+)\\",\\"--expect-id\\",\\"([^\\"]*)\\"/.exec(code)
+            if (m) return { code: 0, stdout: `${RESULT_PREFIX}${JSON.stringify({ ok: true, ackedSeq: Number(m[1]), ackedId: m[2] })}\n`, stderr: '' }
+            return { code: 0, stdout: `${RESULT_PREFIX}{"ok":true,"ackedId":"","ackedFiles":0,"ackedSeq":null,"firstUse":true}\n`, stderr: '' }
+          }
           return { code: 0, stdout: `${RESULT_PREFIX}{"ok":true}\n`, stderr: '' }
         }
         return { code: 0, stdout: 'ok\n', stderr: '' }
@@ -565,4 +570,229 @@ test('B3: `mcmate help colab`: "From this computer (recommended)" with the remot
     for (const sub of ['run', 'save', 'restore', 'status']) assert.ok(lineIndex(s, new RegExp(`^\\s+${sub}\\s{2,}\\S`)) > inside, `${sub} in the second group:\n${s}`)
     assert.ok(lineIndex(s, /--state-dir/) > inside, 'the options follow')
   }
+})
+
+// ------------------------------------------------------------------------------------------------ EK2
+// Görev 41 Ek düzeltme 2 (found in a real Colab run): (a) a first start seeds the VM with this device's state (the
+// Microsoft sign-in cache, notes, ledger, settings: a one-way copy, the device's own files untouched); (b) a device-code
+// sign-in that is still needed on the VM is shown in this terminal and waited for; `remote status` says so too.
+
+const EN = JSON.parse(fs.readFileSync(new URL('../../locales/en.json', import.meta.url), 'utf8'))
+const TR = JSON.parse(fs.readFileSync(new URL('../../locales/tr.json', import.meta.url), 'utf8'))
+const fill = (tpl, v) => tpl.replace(/\{(\w+)\}/g, (_, k) => v[k] ?? `{${k}}`)
+const MS_TOKEN = 'synthetic-ms-cache-token-4102'
+const OK_LEDGER = Object.freeze({ spend: () => null, voice: () => null })
+const LINK = 'https://www.microsoft.com/link?otc=ABCD1234'
+
+/** The agent args of an exec'd agent script (the JSON list inside it), or null. */
+const agentArgsOf = (code) => { const m = /json\.loads\(("(?:[^"\\]|\\.)*")\)/.exec(code ?? ''); try { return m ? JSON.parse(JSON.parse(m[1])) : null } catch { return null } }
+
+/** fakeVm that answers init --expect-seq like the real agent, and `login` from a script of states. */
+function fakeVm2({ logins = [], bootstrapOk = true } = {}) {
+  let li = 0
+  const vm = fakeVm({
+    handler: (args, rec) => {
+      if (args[0] !== 'exec') return null
+      const code = fs.readFileSync(args[args.indexOf('-f') + 1], 'utf8')
+      rec.code = code
+      if (code.includes('NODE_V') && !bootstrapOk) return { code: 0, stdout: 'Connection was lost\n', stderr: '' }
+      const a = agentArgsOf(code)
+      if (!a || !code.includes('colab-remote-agent')) return null
+      rec.agent = a
+      if (a[0] === 'init' && a.includes('--expect-seq')) return { code: 0, stdout: `${RESULT_PREFIX}${JSON.stringify({ ok: true, ackedSeq: Number(a[a.indexOf('--expect-seq') + 1]), ackedId: a[a.indexOf('--expect-id') + 1] })}\n`, stderr: '' }
+      if (a[0] === 'login') { const r = logins[Math.min(li++, logins.length - 1)] ?? { state: 'none' }; return { code: 0, stdout: `${RESULT_PREFIX}${JSON.stringify({ ok: true, ...r })}\n`, stderr: '' } }
+      return null
+    },
+  })
+  vm.agentCalls = (op) => vm.calls.filter((c) => c.agent?.[0] === op)
+  return vm
+}
+
+/** A device install with local state: Microsoft cache, notes, ledger, a memory DB (not seeded), config. */
+function deviceWithState(vm, { auth = 'offline', ui = recordingUi(), answers } = {}) {
+  const d = deviceCtx(vm, { ui })
+  const cfg = buildConfig({ language: 'en', providers: ['anthropic'], server: { host: 'play.example.net', port: 25565, auth } }).config
+  put(d.root, 'config.json', JSON.stringify(cfg))
+  put(d.root, 'data/ms-cache/abc_live-cache.json', JSON.stringify({ accessToken: MS_TOKEN }))
+  put(d.root, 'data/notes/plan.md', '# plan\n')
+  put(d.root, 'data/spend-ledger.json', JSON.stringify({ version: 1, days: {}, months: {} }))
+  put(d.root, 'bot/data/agent-local.sqlite', 'not-a-real-db')
+  // a fake clock: every reading moves 10 s on, so wait loops end without real waiting
+  let clockMs = Date.parse('2026-12-20T12:00:00.000Z')
+  Object.assign(d.ctx, { ledgerChecks: OK_LEDGER, now: () => new Date(clockMs += 10_000) })
+  if (answers) put(d.root, 'answers.json', JSON.stringify(answers))
+  d.stateDir = path.join(d.root, 'data', 'colab-remote')
+  d.snapshotFiles = () => { try { return fs.readdirSync(path.join(d.stateDir, 'snapshots')) } catch { return [] } }
+  return d
+}
+const archiveOf = async (file) => {
+  const { unpackTar } = await import('../mcmate/tar-lite.mjs')
+  const zlib = await import('node:zlib')
+  return unpackTar(zlib.gunzipSync(fs.readFileSync(file)))
+}
+const noToken = (vm, d) => {
+  const seen = JSON.stringify(vm.calls.map((c) => [c.args, c.code ?? ''])) + d.out.join('\n') + d.err.join('\n')
+  assert.ok(!seen.includes(MS_TOKEN), 'the Microsoft cache value is in no argument, script or output')
+}
+
+test('EK2 a: first start (no record on the device) seeds the VM with the device state, then starts the bot', async () => {
+  const vm = fakeVm2()
+  const d = deviceWithState(vm)
+  const msBefore = fs.readFileSync(path.join(d.root, 'data/ms-cache/abc_live-cache.json'))
+  assert.equal(await start(d), 0, d.err.join('\n'))
+  assert.ok(d.out.some((l) => l.startsWith('colabRemote.seeded')), d.out.join('\n'))
+  // one snapshot made from the device, uploaded to the VM's state folder, accepted by init as seq 1
+  assert.deepEqual(d.snapshotFiles(), ['snap-000001.tar.gz'])
+  const up = vm.of('upload').find((c) => c.args[4].startsWith('/content/mcmate-state/snapshots/snap-000001.tar.gz'))
+  assert.ok(up, 'the seed snapshot is uploaded')
+  const init = vm.agentCalls('init')[0].agent
+  assert.ok(init.includes('--expect-seq') && init[init.indexOf('--expect-seq') + 1] === '1', JSON.stringify(init))
+  assert.ok(!vm.of('upload').some((c) => c.args[4] === '/content/mcmate/config.json'), 'no separate config upload any more')
+  // the bot starts after the seed is in place
+  const order = vm.calls.map((c) => (c.args[0] === 'upload' && c.args[4].includes('snap-000001') ? 'seed' : c.agent?.[0] ?? c.args[0]))
+  assert.ok(order.indexOf('seed') < order.indexOf('init') && order.indexOf('init') < order.indexOf('start-bot'), order.join(' '))
+  // what is in it: settings, Microsoft cache (0600), notes, ledger; not the memory DB (other folder on the VM)
+  const entries = await archiveOf(path.join(d.stateDir, 'snapshots', 'snap-000001.tar.gz'))
+  const paths = entries.map((e) => e.path)
+  for (const p of ['config.json', 'data/ms-cache/abc_live-cache.json', 'data/notes/plan.md', 'data/spend-ledger.json']) assert.ok(paths.includes(p), `${p} in ${paths.join(', ')}`)
+  assert.ok(!paths.some((p) => p.startsWith('bot/')), paths.join(', '))
+  assert.equal(entries.find((e) => e.path === 'data/ms-cache/abc_live-cache.json').mode & 0o777, 0o600)
+  // one-way: the device's own files are untouched, no restore marker is written there
+  assert.ok(fs.readFileSync(path.join(d.root, 'data/ms-cache/abc_live-cache.json')).equals(msBefore))
+  assert.equal(fs.existsSync(path.join(d.root, '.runtime', 'colab-state.json')), false)
+  assert.equal(fs.existsSync(path.join(d.root, '.runtime', 'colab-stage')), false)
+  noToken(vm, d)
+})
+
+test('EK2 a: a device that already has a record is not seeded again (behaviour unchanged)', async () => {
+  const d1 = deviceWithState(fakeVm2())
+  assert.equal(await start(d1), 0, d1.err.join('\n'))
+  fs.writeFileSync(path.join(d1.root, 'data/notes/plan.md'), '# changed later on the device\n')
+  const vm2 = fakeVm2()
+  d1.ctx.colabRunner = vm2.runner
+  d1.out.length = 0
+  assert.equal(await start(d1), 0, d1.err.join('\n'))
+  assert.ok(!d1.out.some((l) => l.startsWith('colabRemote.seeded')), d1.out.join('\n'))
+  assert.deepEqual(d1.snapshotFiles(), ['snap-000001.tar.gz'], 'no new snapshot from the device')
+})
+
+test('EK2 a: with --answers the seed leaves the settings out (the answers file makes them) but carries the sign-in', async () => {
+  const vm = fakeVm2()
+  const d = deviceWithState(vm, { answers: { language: 'en', providers: ['anthropic'], server: { host: 'play.example.net', port: 25565, auth: 'offline' } } })
+  assert.equal(await cmdColabRemote(d.ctx, { positionals: ['start'], flags: { '--session': SESSION, '--answers': path.join(d.root, 'answers.json') } }), 0, d.err.join('\n'))
+  const paths = (await archiveOf(path.join(d.stateDir, 'snapshots', 'snap-000001.tar.gz'))).map((e) => e.path)
+  assert.ok(!paths.includes('config.json'), paths.join(', '))
+  assert.ok(paths.includes('data/ms-cache/abc_live-cache.json'))
+  assert.ok(vm.of('upload').some((c) => c.args[4] === '/content/mcmate-remote/answers.json'))
+})
+
+test('EK2 a: a start that fails after the seed removes the seed again (the next start seeds afresh)', async () => {
+  const vm = fakeVm2({ bootstrapOk: false })
+  const d = deviceWithState(vm)
+  assert.equal(await start(d), 1)
+  assert.deepEqual(d.snapshotFiles(), [])
+  assert.equal(fs.existsSync(path.join(d.stateDir, 'MANIFEST.json')), false)
+  assert.deepEqual(vm.of('stop').map((c) => c.args), [['stop', '-s', SESSION]])
+})
+
+test('EK2 b: a sign-in needed on the VM is shown here (link and code) and waited for', async () => {
+  const pending = { state: 'pending', link: LINK, code: 'ABCD1234', url: 'https://www.microsoft.com/link' }
+  const vm = fakeVm2({ logins: [{ state: 'none' }, pending, pending, { state: 'done' }] })
+  const d = deviceWithState(vm, { auth: 'microsoft' })
+  assert.equal(await start(d), 0, d.err.join('\n'))
+  const all = d.out.join('\n')
+  const wait = d.out.filter((l) => l.startsWith('colabRemote.msLoginWaiting'))
+  assert.equal(wait.length, 1, 'the link is printed once')
+  assert.ok(wait[0].includes(LINK) && wait[0].includes('ABCD1234'), wait[0])
+  assert.ok(d.out.some((l) => l.startsWith('colabRemote.msLoginDone')), all)
+  assert.ok(all.indexOf('colabRemote.msLoginDone') < all.indexOf('colabRemote.started'), 'started only after the sign-in')
+  assert.equal(vm.agentCalls('login').length, 4)
+  noToken(vm, d)
+})
+
+test('EK2 b: no sign-in prompt (the seeded cache works): no message, the start goes on', async () => {
+  const vm = fakeVm2({ logins: [{ state: 'none' }] })
+  const d = deviceWithState(vm, { auth: 'microsoft' })
+  assert.equal(await start(d), 0, d.err.join('\n'))
+  assert.ok(!d.out.concat(d.err).some((l) => /msLogin/.test(l)), d.out.join('\n'))
+  assert.ok(vm.agentCalls('login').length >= 1)
+})
+
+test('EK2 b: a sign-in that is not done in time: the start says the bot keeps waiting and how to see the link again', async () => {
+  const vm = fakeVm2({ logins: [{ state: 'pending', link: LINK, code: 'ABCD1234' }] })
+  const d = deviceWithState(vm, { auth: 'microsoft' })
+  assert.equal(await start(d), 0, d.err.join('\n'))
+  assert.ok(d.err.concat(d.out).some((l) => l.startsWith('colabRemote.msLoginStillWaiting')), d.out.join('\n'))
+})
+
+test('EK2 b: a sign-in that failed on the VM: an error, exit 1, our machine is closed', async () => {
+  const vm = fakeVm2({ logins: [{ state: 'pending', link: LINK, code: 'ABCD1234' }, { state: 'failed' }] })
+  const d = deviceWithState(vm, { auth: 'microsoft' })
+  assert.equal(await start(d), 1)
+  assert.ok(d.err.some((l) => l.startsWith('colabRemote.msLoginFailed')), d.err.join('\n'))
+  assert.deepEqual(vm.of('stop').map((c) => c.args), [['stop', '-s', SESSION]])
+})
+
+test('EK2 b: `remote status` says when the bot waits for a sign-in (from the loop, or asked on the VM)', async () => {
+  const vm = fakeVm2({ logins: [{ state: 'pending', link: LINK, code: 'ABCD1234' }] })
+  const d = deviceWithState(vm)
+  vm.calls.length = 0
+  const remoteDir = path.join(d.stateDir, 'remote')
+  fs.mkdirSync(remoteDir, { recursive: true })
+  fs.writeFileSync(path.join(remoteDir, 'remote.json'), JSON.stringify({ status: 'running', session: SESSION }))
+  const sessionsListed = (args) => (args[0] === 'sessions' ? { code: 0, stdout: `[${SESSION}] m-1 | Hardware: CPU\n`, stderr: '' } : null)
+  const inner = vm.runner
+  d.ctx.colabRunner = async (args) => sessionsListed(args) ?? inner(args)
+  // no loop running: one agent call on the VM
+  assert.equal(await cmdColabRemote(d.ctx, { positionals: ['status'], flags: {} }), 0)
+  const line = d.out.find((l) => l.startsWith('colabRemote.status.login'))
+  assert.ok(line && line.includes(LINK) && line.includes('ABCD1234'), d.out.join('\n'))
+  // the loop is running: its status file is used, no extra call
+  fs.writeFileSync(path.join(remoteDir, 'status.json'), JSON.stringify({ pid: process.pid, login: { state: 'pending', link: LINK, code: 'ABCD1234' } }))
+  const before = vm.agentCalls('login').length
+  d.out.length = 0
+  assert.equal(await cmdColabRemote(d.ctx, { positionals: ['status'], flags: {} }), 0)
+  assert.ok(d.out.some((l) => l.startsWith('colabRemote.status.login')), d.out.join('\n'))
+  assert.equal(vm.agentCalls('login').length, before)
+  const j = []
+  d.ctx.out = (l) => j.push(l)
+  await cmdColabRemote(d.ctx, { positionals: ['status'], flags: { '--json': true } })
+  assert.equal(JSON.parse(j.join('\n')).login.state, 'pending')
+})
+
+test('EK2 b: the VM agent reads the sign-in state from bot.log in any language, never the cache', async () => {
+  const { loginState, runAgent: agentRun } = await import('../mcmate/colab-remote-agent.mjs')
+  const work = tmp('work')
+  const log = path.join(work, 'bot.log')
+  assert.deepEqual(loginState(work), { state: 'none' }, 'no log')
+  fs.writeFileSync(log, `${fill(TR['colab.msLoginNeeded'], { dir: '/content/mcmate/data/ms-cache' })}\n${fill(TR['msLogin.start'], { dir: '/content/mcmate/data/ms-cache' })}\n`)
+  assert.equal(loginState(work).state, 'none', 'no link yet')
+  fs.appendFileSync(log, `${fill(TR['msLogin.code'], { link: LINK, url: 'https://www.microsoft.com/link', code: 'ABCD1234', expires: '12:30' })}\n`)
+  const p = loginState(work)
+  assert.equal(p.state, 'pending')
+  assert.equal(p.link, LINK)
+  assert.equal(p.code, 'ABCD1234')
+  assert.equal(p.url, 'https://www.microsoft.com/link')
+  fs.appendFileSync(log, `${fill(EN['msLogin.retry'], { attempt: 1, message: 'timeout' })}\n${fill(EN['msLogin.code'], { link: 'https://www.microsoft.com/link?otc=NEWCODE9', url: 'https://www.microsoft.com/link', code: 'NEWCODE9', expires: '12:45' })}\n`)
+  assert.equal(loginState(work).code, 'NEWCODE9', 'the newest code')
+  fs.appendFileSync(log, `${fill(TR['msLogin.done'], { name: 'Mate', dir: '/content/mcmate/data/ms-cache' })}\n`)
+  assert.deepEqual(loginState(work), { state: 'done' })
+  fs.writeFileSync(log, `${fill(EN['msLogin.code'], { link: LINK, url: 'u', code: 'ABCD1234', expires: 'x' })}\n${EN['colab.msLoginFailed']}\n`)
+  assert.deepEqual(loginState(work), { state: 'failed' })
+  const r = await agentRun(['login', '--work', work], { root: tmp('agentroot') })
+  assert.equal(r.ok, true)
+  assert.equal(r.state, 'failed')
+})
+
+test('EK2 a: the VM agent tightens its state folder on init (a small snapshot arrives as a single upload)', { skip: POSIX ? false : 'file modes are POSIX only' }, async () => {
+  const { lockStateDir } = await import('../mcmate/colab-remote-agent.mjs')
+  const state = tmp('vmstate')
+  fs.mkdirSync(path.join(state, 'snapshots'), { recursive: true })
+  const f = path.join(state, 'snapshots', 'snapshot-000001.tar.gz')
+  fs.writeFileSync(f, 'x', { mode: 0o644 })
+  fs.chmodSync(state, 0o755)
+  lockStateDir(state)
+  assert.equal(fs.statSync(state).mode & 0o777, 0o700)
+  assert.equal(fs.statSync(f).mode & 0o777, 0o600)
+  lockStateDir(path.join(state, 'nothing-here'))
 })
