@@ -11,6 +11,7 @@ import { askAnswers, buildConfig } from '../mcmate/setup.mjs'
 import { runDoctor } from '../mcmate/doctor.mjs'
 import { loadInstallEnv } from '../mcmate/config-store.mjs'
 import { createI18n } from '../i18n.mjs'
+import { ENTER, scriptedUi } from './wizard-ui.mjs'
 
 globalThis.fetch = () => { throw new Error('network is not allowed in tests') }
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'mcmate-flow-'))
@@ -103,34 +104,28 @@ test('C11: an owner with only a Minecraft name is a people[] row with role owner
 test('A45-1: the wizard re-asks an invalid base URL, Discord id, token env name and a gateway player model', async () => {
   const root = tmp()
   const replies = [
-    'en', '2', // language, player mode: local model
+    ENTER, 'ollama', // language, a model on this computer
     'not a url', 'http://127.0.0.1:11434/v1', // base URL re-asked
-    'n', // more providers? no
-    '', 'auto', 'qwen3:8b', // player: provider (default ollama), 'auto' refused for the gateway, concrete model
-    '', '', // advisor: provider, model (auto allowed)
-    '', '', // budget
-    '', '', '', '', 'MateBot', // host, port, version, auth, username
-    'n', '', // login plugin, bot name
-    'OwnerMc', '', '', // owner, owner discord, no friends
-    'y', 'bad name', 'DISCORD_TOKEN', // discord: token env re-asked
-    'abc', '100000000000002', '', '', // guild id re-asked, voice/text channel empty
-    'n', // voice
-    'n', // idle play off
+    'auto', 'qwen3:8b', // player (gateway): 'auto' refused, concrete model
+    ENTER, // advisor: auto allowed
+    ENTER, ENTER, ENTER, ENTER, 'MateBot', ENTER, // server
+    'OwnerMc', ENTER, false, // owner, no friends, idle play off
+    true, ENTER, 'abc', '100000000000002', ENTER, ENTER, false, // Discord: token later, server ID re-asked, no text channel, no owner ID, no voice
+    true, 'bad name', 'DISCORD_TOKEN', ENTER, ENTER, ENTER, ENTER, // advanced: token name re-asked; hourly limits; no other provider
+    ENTER, // save
   ]
-  const shown = []
-  const prompter = {
-    async ask(q, def) { shown.push(q); const a = replies.shift(); assert.notEqual(a, undefined, `unexpected question: ${q}`); return a === '' && def !== undefined ? String(def) : a },
-    async secret(q) { shown.push(q); return '' },
-    say(line) { shown.push(line) },
-    close() {},
-  }
-  const answers = await askAnswers({ prompter, makeT: (l) => createI18n(l), initialLanguage: 'en', root })
+  const ui = scriptedUi(replies)
+  const answers = await askAnswers({ ui, makeT: (l) => createI18n(l), initialLanguage: 'en', root, fetchImpl: () => { throw new TypeError('offline') } })
   assert.equal(replies.length, 0)
   assert.deepEqual(answers.autonomy, { enabled: false }, 'idle play answered no')
   assert.equal(answers.providers[0].baseUrl, 'http://127.0.0.1:11434/v1')
   assert.equal(answers.roles.player.model, 'qwen3:8b')
-  assert.equal(answers.discord.tokenEnv, 'DISCORD_TOKEN')
+  assert.equal(answers.discord.tokenEnv, undefined, 'the standard name stays')
+  // Görev 40 (E01): explained without repeating the typed value.
+  assert.match(ui.shown(), /That looks like the key's name|That cannot be a variable name/)
+  assert.doesNotMatch(ui.shown(), /'bad name'/)
   assert.equal(answers.discord.guildId, '100000000000002')
   const { config } = buildConfig(answers)
   assert.equal(config.channels.discord.guildId, '100000000000002')
+  assert.equal(config.channels.discord.tokenEnv, 'DISCORD_TOKEN')
 })

@@ -37,9 +37,10 @@ export interface GameEventNotifierOptions {
    * Text language (the install `language` setting): 'tr*' = Turkish, anything else = English. Default: the
    * MCMATE_LANGUAGE variable. Both launchers write it from the settings (supervisor/src/settings/runtime.ts
    * settingsMcpEnv; schema default `en` when `language` is not set): the supervisor always (standalone mode), the
-   * plugin launcher (tools/mcmate/mcp-launch.mjs) whenever it reads a settings file and the supervisor is built. Only
-   * when the variable is absent altogether (the MCP started by hand, by an older launcher, or plugin mode without
-   * settings or build) the text stays Turkish, as before 0.1.1. An empty value counts as absent.
+   * plugin launcher (tools/mcmate/mcp-launch.mjs) whenever it reads a settings file and the supervisor is built. When
+   * the variable is absent altogether (the MCP started by hand, by an older launcher, or plugin mode without settings
+   * or build) the text is English (Görev 38 EK: Turkish only when chosen; it used to stay Turkish). An empty value
+   * counts as absent.
    */
   language?: string
   /**
@@ -120,9 +121,9 @@ const TEXT_EN: GameText = {
 }
 
 function gameText(language: string | undefined): GameText {
-  // Unset or empty MCMATE_LANGUAGE = Turkish (see GameEventNotifierOptions.language); the launchers set it from the settings.
+  // Unset or empty MCMATE_LANGUAGE = English (see GameEventNotifierOptions.language); the launchers set it from the settings.
   const lang = (language ?? process.env.MCMATE_LANGUAGE ?? '').trim()
-  return lang === '' || /^tr\b/i.test(lang) ? TEXT_TR : TEXT_EN
+  return /^tr\b/i.test(lang) ? TEXT_TR : TEXT_EN
 }
 
 const MENTION_BOT = /(?:^|[^a-zçğıöşü0-9_])bot(?:a|u|un|tan|ta|la|lar|cuk|cum|um)?(?![a-zçğıöşü0-9_])/i

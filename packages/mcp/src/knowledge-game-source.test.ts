@@ -136,6 +136,26 @@ test('mcmeta route with source=mcmeta does not touch the Mojang manifest', async
   assert.ok(!r.urls.includes(VERSION_MANIFEST_URL))
 })
 
+test('Görev 39: with a progress callback the files are read as a stream: bytes, Content-Length and a final call per file', async () => {
+  const streamed = (routes: Routes): Routes => Object.fromEntries(Object.entries(routes).map(([url, make]) => [url, async () => {
+    const res = await make()
+    const buf = Buffer.from(await res.arrayBuffer())
+    const chunks = [buf.subarray(0, Math.ceil(buf.length / 2)), buf.subarray(Math.ceil(buf.length / 2))]
+    return { status: res.status, arrayBuffer: res.arrayBuffer, headers: { get: (n: string) => (n.toLowerCase() === 'content-length' ? String(buf.length) : null) }, body: { getReader: () => ({ read: async () => (chunks.length ? { done: false, value: new Uint8Array(chunks.shift()!) } : { done: true }) }) } }
+  }])) as unknown as Routes
+  const r = router(streamed(mcmetaRoutes()))
+  const seen: Array<{ label: string, done: number, total: number, final?: boolean }> = []
+  const res = await fetchGameData(base(tmpDir('gs'), r.fetch, { source: 'mcmeta', progress: (p) => seen.push(p) }))
+  assert.equal(res.used, 'mcmeta')
+  const finals = seen.filter((p) => p.final)
+  assert.equal(finals.length, 2, 'one final call for each of the two archives')
+  for (const p of finals) { assert.equal(p.done, p.total); assert.ok(p.total > 0); assert.match(p.label, /mcmeta tag 26\.3-(data-json|summary)/) }
+  assert.equal(res.downloadedBytes, finals.reduce((n, p) => n + p.done, 0))
+  // A progress display that throws never breaks the download.
+  const again = await fetchGameData(base(tmpDir('gs'), router(streamed(mcmetaRoutes())).fetch, { source: 'mcmeta', progress: () => { throw new Error('display') } }))
+  assert.equal(again.used, 'mcmeta')
+})
+
 test('an empty mcmeta archive is GAME_BAD_ARCHIVE', async () => {
   const r = router({ [MCMETA_TARBALL(MCMETA_DATA_TAG)]: () => response(200, makeTarGz({ 'top/readme.txt': 'nothing useful' })) })
   await assert.rejects(fetchGameData(base(tmpDir('gs'), r.fetch, { source: 'mcmeta' })), code('GAME_BAD_ARCHIVE'))

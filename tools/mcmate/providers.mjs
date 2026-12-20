@@ -127,7 +127,7 @@ export function providerEntry(preset, { apiKeyEnv, baseUrl, acceptedAt, command 
   if (preset.auth) e.auth = preset.auth
   if (!preset.noKey && !preset.subscriptionLogin) {
     const env = apiKeyEnv ?? preset.apiKeyEnv
-    if (!ENV_NAME.test(String(env ?? ''))) throw new Error(`invalid environment variable name: ${env}`)
+    if (!ENV_NAME.test(String(env ?? ''))) throw new Error(`provider '${preset.id}': invalid environment variable name (${String(env ?? '').length} characters; write the NAME, never the key)`)
     e.apiKeyEnv = env
   }
   const url = baseUrl ?? preset.baseUrl

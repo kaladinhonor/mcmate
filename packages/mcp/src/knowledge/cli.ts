@@ -7,7 +7,7 @@
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 import { GAME_DIR, gameIndexProblem, readGameManifest, repairGameIndex } from './game-data.js'
-import { fetchGameData } from './game-source.js'
+import { fetchGameData, type DownloadProgress } from './game-source.js'
 import { KnowledgeLibrary } from './library.js'
 import { knowledgeDir, mcmateVersion, safeVersion } from './paths.js'
 import { userAgentFor } from './wiki-client.js'
@@ -119,6 +119,8 @@ export async function runKnowledgeCli (argv: string[], io: CliIo): Promise<numbe
           try {
             const r = await fetchGameData({
               root: dir, version, source: game as 'auto' | 'jar' | 'mcmeta', userAgent: ua, log: (s) => io.out(`[game] ${s}`),
+              // Görev 39: MCMATE_PROGRESS=1 (set by `mcmate setup`): one '@progress {json}' line per update for a progress bar.
+              ...(io.env.MCMATE_PROGRESS === '1' ? { progress: (p: DownloadProgress) => io.out(`@progress ${JSON.stringify(p)}`) } : {}),
               ...(typeof f['--java'] === 'string' ? { java: f['--java'] } : io.env.MCMATE_JAVA ? { java: io.env.MCMATE_JAVA } : {})
             })
             report.game = { version, source: r.used, seconds: r.seconds, downloadedBytes: r.downloadedBytes, files: r.manifest.files, bytes: r.manifest.bytes, counts: r.manifest.counts, notes: r.notes }
@@ -132,7 +134,10 @@ export async function runKnowledgeCli (argv: string[], io: CliIo): Promise<numbe
       }
       if (f['--skip-wiki'] !== true) {
         try {
-          const r = await lib.updateWikiPack(CORE_WIKI_PAGES, { version: version || null, force: f['--force'] === true, packVersion: CORE_WIKI_PACK_VERSION, log: (s) => io.out(`[wiki] ${s}`) })
+          const r = await lib.updateWikiPack(CORE_WIKI_PAGES, {
+            version: version || null, force: f['--force'] === true, packVersion: CORE_WIKI_PACK_VERSION, log: (s) => io.out(`[wiki] ${s}`),
+            ...(io.env.MCMATE_PROGRESS === '1' ? { progress: (done: number, total: number) => io.out(`@progress ${JSON.stringify({ label: 'wiki', done, total, unit: 'count', final: done >= total })}`) } : {})
+          })
           report.wiki = r
           io.out(`[wiki] ${r.fetched} fetched, ${r.unchanged} unchanged, ${r.failed.length} failed; ${r.requests} requests, ${(r.bytes / 1048576).toFixed(1)} MB, ${r.seconds.toFixed(1)} s`)
           if (r.failed.length) {

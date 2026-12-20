@@ -50,6 +50,7 @@ export const SETTINGS_FIELDS: Readonly<Record<string, { standalone: FieldStatus;
   'server.ownerPermission.confirmed': both(),
   'server.ownerPermission.confirmedAt': both(),
   'server.ownerPermission.host': both(),
+  'server.ownerPermission.port': both(),
   providers: both(),
   'roles.player': { standalone: A, plugin: NA },
   'roles.advisor': both(),

@@ -14,11 +14,16 @@
 
 ## Install from npm
 
+There are three ways to install it.
+
+Try it. Nothing stays installed except npm's cached copy:
+
 ```sh
-npx mcmate setup          # runs the wizard; nothing stays installed except npm's cached copy
+npx mcmate setup          # runs the wizard
+npx mcmate start
 ```
 
-or keep mcmate installed:
+Keep it:
 
 ```sh
 npm i -g mcmate
@@ -26,11 +31,33 @@ mcmate setup
 mcmate start
 ```
 
-The commands in the rest of this guide are written `npx mcmate ...`, which works in a source checkout and with `npx`. After `npm i -g mcmate`, write `mcmate ...` instead.
+Install it into a folder. This is the command the npm website shows on every package page:
+
+```sh
+npm i mcmate
+npx mcmate setup
+npx mcmate start
+npx mcmate doctor
+```
+
+Run these from that folder. Settings and data still go to the user data folder, as with a global install, never into the project folder. In such an install, `mcmate update` prints the command to run in that folder (`npm i mcmate@latest`) instead of running it. `mcmate --version` (or `-v`) prints the installed version.
+
+The commands in the rest of this guide are written `npx mcmate ...`, which works in a source checkout, in a folder install and with `npx`. After `npm i -g mcmate`, write `mcmate ...` instead.
 
 - **One package.** `mcmate` is a single npm package of about 17 MB packed (about 160 MB unpacked). The patched Minecraft 26.3 protocol stack is already inside it: nothing is built on your computer and mcmate itself has no install script. Only Java Edition data is included.
 - **Nothing is written into the package folder.** Settings, logs and data go to your user data folder (see [Data folder of an npm or npx install](#data-folder-of-an-npm-or-npx-install)).
-- **Voice modules are optional.** The two native modules for voice (`@discordjs/opus`, `sherpa-onnx-node`) are optional dependencies. If one cannot be installed, mcmate still installs, voice stays off and `mcmate doctor` says so. `@discordjs/opus` downloads its binary in an install script, and newer npm versions can block the install scripts of dependencies (npm 11.21 only warns about them); if you want voice, install with `npm i -g mcmate --allow-scripts=@discordjs/opus`, or allow it once for every install and update with `npm config set allow-scripts=@discordjs/opus --location=user`.
+- **Voice needs no install script.** Opus comes from `opusscript` (libopus compiled to WebAssembly). The only native voice module is `sherpa-onnx-node` (local speech-to-text), an optional dependency that comes as a prebuilt package for your platform. If it cannot be installed, mcmate still installs, local speech-to-text stays off and `mcmate doctor` says so. If `mcmate doctor` says a voice module cannot be loaded, reinstall (`npm i -g mcmate`, or `npm i mcmate` in the folder).
+- **Opus cost.** We measured decoding 60 s of 48 kHz stereo audio at 0.35 % of real time with `opusscript` and 0.26 % with the old native `@discordjs/opus`; encoding took 1.32 % and 1.24 %. Both use libopus, so the sound quality is the same.
+
+## Known install warnings
+
+npm may print these during install. None of them means mcmate is broken.
+
+- **`npm warn EBADENGINE ... @discordjs/voice ... required: { node: '>=24.17.0' }`** on Node older than 24.17. Only the Discord voice channel needs Node 24.17; the rest runs on Node 24. `mcmate setup` and `mcmate doctor` say it when a Discord voice channel is configured, and `mcmate start` refuses to start with voice on an older Node. Fix: update Node to 24.17 or newer. mcmate's own `engines` stays `>=24` on purpose: raising it would add a second EBADENGINE line without removing this one, and would wrongly tell text-only users they cannot run it.
+- **`npm warn deprecated` for a `@discordjs/voice` 1.0.0-dev build ("This version is deprecated").** mcmate pins a development build of the Discord voice library. The stable 0.19.2 also supports DAVE (Discord's end-to-end voice encryption), but its receive path hands frames it cannot decrypt yet to the Opus decoder and does not handle a session downgrade. The development build drops such frames and handles the downgrade, and mcmate listens to speech. discord.js marks every development build deprecated as soon as a newer one is published, so this warning is expected. It does not mean the build is broken.
+- **`npm audit`** should report no findings for mcmate's own packages. Findings that name other packages in the same folder belong to those packages. Never run `npm audit fix --force` on an mcmate install: npm may offer to "fix" by installing mcmate 0.0.1, an old placeholder release, which is a downgrade.
+- **`npm notice New major version of npm available`** is npm's own notice. It is unrelated to mcmate.
+- **PowerShell: "npx.ps1 cannot be loaded because running scripts is disabled on this system"** (also for `npm`). This is Windows' default script policy, not mcmate. Type `npx.cmd mcmate` (and `npm.cmd`) in PowerShell, or use the Command Prompt (cmd), where `npx mcmate` works as is.
 
 ## Install from source (for developers)
 
@@ -45,29 +72,92 @@ npm run build
 npx mcmate setup
 ```
 
-`npm run bootstrap` runs `vendor:stack`, `npm ci --include=dev` and `npm run build` in one step. The patched Minecraft 26.3 protocol stack is built from source here. Inside the clone, `npx mcmate` runs the clone's own CLI and downloads nothing. If voice fails to load, run `npm rebuild @discordjs/opus`.
+`npm run bootstrap` runs `vendor:stack`, `npm ci --include=dev` and `npm run build` in one step. The patched Minecraft 26.3 protocol stack is built from source here. Inside the clone, `npx mcmate` runs the clone's own CLI and downloads nothing. If a voice module fails to load, run `npm install` in the clone; no voice module needs a build or an install script. A clone that still has `@discordjs/opus` installed from an older checkout keeps working: prism-media prefers it.
 
 ## Run the wizard
 
-Press Enter to accept the value shown in `[brackets]`. Keys you paste are hidden while you type and are never printed.
+The first `mcmate` (or `npx mcmate`) without a command offers the setup when there is no settings file yet. The question is "Start the setup now?" and takes one key: `y` or `n`, and Enter means yes. Yes starts the wizard; no prints the command for later (`mcmate setup` after `npm i -g`, else `npx mcmate setup`). `mcmate start` without settings makes the same offer; without a terminal (a script, a service) it stops with an error that names the setup command. With settings, or without a terminal, `mcmate` alone prints the help as before. npm itself prints nothing after the install: npm hides the output of install scripts and mcmate deliberately has none.
+
+The wizard has 6 steps. Each step has a header ("Step 2/6: ...") and one sentence that says what it is for. You choose from lists with the arrow keys and Enter. A yes/no question takes one key (`y` or `n`). Enter keeps the marked default. Ctrl+C quits at any point with "Setup cancelled. Nothing was saved." and writes nothing. If the wizard's screen library cannot be loaded, it falls back to plain line prompts with the same questions.
+
+This is a short run on Windows. The fake key was refused by Anthropic, and "Keep this key anyway" was chosen. Lines with "…" are left out here.
+
+```text
+┌  mcmate setup
+│
+│  6 short steps. Use the arrow keys and Enter; Enter keeps the marked choice. Ctrl+C quits without
+│  saving anything.
+│
+…
+◇  Step 2/6: AI model provider
+│  The bot thinks with an AI model. Choose where it comes from; an Anthropic key works best.
+│
+◇  Which AI should the bot use?
+│  Anthropic (Claude) API key
+│
+●  Get your Anthropic key here: https://console.anthropic.com/settings/keys
+│
+◇  Paste your Anthropic API key (hidden; Enter = I will add it to .env later)
+│  ▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪
+│
+▲  Anthropic refused this key (HTTP 401). It may be copied incompletely, deleted, or out of credit.
+│
+◇  What now?
+│  Keep this key anyway
+│
+…
+◇  Summary ─────────────────────────────────────────────────────────╮
+│  Language           English                                       │
+│  AI                 Anthropic · sk-ant-…ZZZZ                      │
+│  Player model       claude-haiku-5-5                              │
+│  Advisor model      claude-sonnet-5-5                             │
+│  Monthly limit      $25                                           │
+│  Server             127.0.0.1:25565 · version detected · offline  │
+│  Bot name           MateBot                                       │
+│  Owner              Steve                                         │
+│  Idle               It plays on its own                           │
+├───────────────────────────────────────────────────────────────────╯
+◇  Save these settings?
+│  Yes
+│
+◆  Saved settings to <settings folder>\config.json.
+●  Secrets file <settings folder>\.env (owner-only permissions) now lists: ANTHROPIC_API_KEY. Values
+│   are never printed; fill in any empty ones there.
+…
+└  Done. Next: npx mcmate start (check first with npx mcmate doctor).
+```
 
 ### Questions
 
-1. **Language**: `en` or `tr`. It sets the language of the wizard, the command line and the bot's chat, and also of the model-free "stop" reply, the game event texts of the MCP server and the supervisor's model-free notifications.
-2. **Providers**: pick one or more from the list. For each API-key provider you give the *name* of the environment variable (for example `ANTHROPIC_API_KEY`) and may paste the key. Subscription logins are shown with a risk warning and need you to type `I understand`.
-3. **Model per role**: the *player* acts in the game, the *advisor* plans bigger jobs. Pick from the cached model list, type a model id, or keep `auto` (the recommended model is chosen for you).
-4. **Hourly budget**: the maximum number of model calls per hour (default 400) and, optionally, a maximum in USD per hour (`budgets.player`). At the limit the bot stops acting on its own for the rest of the hour window; requests from verified friends are still answered up to 1.5 times the limit, then everything waits (see [Budgets and limits](#budgets-and-limits)).
-5. **Server**: address, port, Minecraft version (empty = detect on connect), account type (`offline` or `microsoft`) and, for offline mode, the bot's user name.
-   - **Microsoft account**: the wizard offers to sign in right away (see [Microsoft login](#microsoft-login)).
-   - **Login plugin**: if the server uses AuthMe or a similar `/login` plugin, give the *name* of the environment variable that will hold the bot's password (default `MCMATE_LOGIN_PASSWORD`). The wizard never asks for the password; it adds an empty line to `.env` for you to fill in. mcmate does not apply this setting yet: the MCP server reads the login password only from the file named by `SERVER_LOGIN_PASSWORD_FILE` in its profile (see [Settings that are not applied yet](#settings-that-are-not-applied-yet)).
-   - **Owner's permission**: for a server that is not on your own machine, type the server address again to confirm you have the server owner's permission to run a bot there. The confirmation is saved with a timestamp (`server.ownerPermission`). Without it `mcmate doctor` warns, and `mcmate doctor --real` reports an error.
-6. **Bot name**: the name the bot answers to.
-7. **Owner and friends**: your Minecraft name (the bot never logs in with it) and your friends' names, with an optional display name and Discord user ID.
-8. **Discord** (optional): the variable name for the bot token, the token itself (hidden) and the server and channel IDs.
-9. **Voice** (optional): voice language, speech-to-text model and text-to-speech engine.
-10. **Idle play** (yes by default, Enter keeps it): `autonomy.enabled`, the bot plays on its own when nobody gives it anything to do. Without it the bot acts only on messages and game events, so alone on a server it waits. Idle play costs more model calls; the hourly budget still applies. To turn it off: `mcmate config set autonomy.enabled false`, or `"autonomy": false` in an answers file.
+1. **Language**: English (default) or Türkçe. mcmate is English unless a language is chosen explicitly: this answer (`language` in the settings file), `--lang` or `MCMATE_LANG`. The operating system language is not used. It sets the language of the wizard, the command line and the bot's chat, and also of the model-free "stop" reply, the game event texts of the MCP server and the supervisor's model-free notifications.
+2. **AI provider**: the Anthropic API key is marked as recommended. The list also has OpenAI, Gemini, OpenRouter, Ollama on this computer, a monthly coding plan, an AI tool you already use (experimental), a subscription login (experimental; it shows a risk warning and needs you to type `I understand`) and any OpenAI-compatible server (see [Providers and models](providers.md)).
+   - **Your key.** The wizard asks for the key itself and hides it: you see one mask character for every character you type or paste. It is saved under the standard variable name (for example `ANTHROPIC_API_KEY`) in the install's `.env` file and is never shown again.
+   - **Free check.** The key is checked through the provider's model list. That is not a model call and costs nothing. If the provider refuses the key, you can paste it again, keep it anyway or skip it. Without a network connection the key is saved anyway, and `mcmate doctor` checks it later.
+   - **Wrong text.** If you type the key's *name* from the provider's website instead of the key, you get a clear message.
+3. **Models**: a list for the *player* (acts in the game and is called often) and one for the *advisor* (plans bigger jobs). The recommended model is marked and a one-line note tells the cost. "Another model" lets you type a model name. For a paid API key the wizard also asks for a **monthly spending limit**: No limit, $10, $25, $50, $100 or Other amount. The bot pauses when the limit is reached (see [Budgets and limits](#budgets-and-limits)).
+4. **Minecraft server**: on this computer (with a port) or an address. The version is detected when the bot connects, or you type it. Then the account type:
+   - **Premium (Microsoft account)**: the wizard offers to sign in right after saving and to open the browser. The code link is clickable in terminals that support it (see [Microsoft login](#microsoft-login)).
+   - **Offline**: no account is needed. The wizard asks the bot's name and whether the server has a password plugin (`/register`, `/login`). If it has, see "Login plugin" below.
+   - **Login plugin**: the wizard never asks for the password. It adds an empty line to `.env` for you to fill in. mcmate does not apply this setting yet: the MCP server reads the login password only from the file named by `SERVER_LOGIN_PASSWORD_FILE` in its profile (see [Settings that are not applied yet](#settings-that-are-not-applied-yet)).
+   - **Owner's permission**: for a server that is not on your own machine, the wizard asks whether the server owner allows bots. Yes is saved with a timestamp for that address and port (`server.ownerPermission`), so `mcmate start` does not need `--real` for that server. If you later change the address or the port, the permission no longer applies by itself: run `mcmate setup` again (or start once with `--real` when the saved permission names no port, as in older settings). No means the bot will not join it.
+5. **You and the bot**: your Minecraft name (the bot never logs in with it), friends with their roles, and what the bot does when nobody gives it a task: it plays on its own (recommended, `autonomy.enabled`) or it waits for messages. Playing on its own costs more model calls; the limits still apply. To turn it off later: `mcmate config set autonomy.enabled false`, or `"autonomy": false` in an answers file.
+6. **Extras** (all optional):
+   - **Discord bot**: you paste the bot token (hidden). The server and channel IDs come with a one-line "how to copy an ID" help.
+   - **Voice**: pick the voice language from a list. If local voice parts are missing, the wizard offers to download the speech model `seda-v0.2` (about 67 MB, CC BY-SA 4.0, size and SHA-256 are checked) and to set up the Python speech-output environment after saving. You can do it later with `mcmate voice install`.
+   - **Advanced settings**: only here you find the environment variable names for keys, Discord and the login password, the harness command, the hourly call and USD limits, the daily USD limit and another provider for the advisor. If you paste a key into a name field here, it is masked and the wizard offers to save it as the key. The old hourly budget questions are not in the main flow any more.
 
-At the end the wizard tells you the next steps: `mcmate doctor`, then `mcmate start`. With a Microsoft account, sign in the bot once with `mcmate login --microsoft` if you did not do it in the wizard.
+At the end the wizard shows a summary box with the key masked and asks "Save these settings?". After saving it lists the files it wrote, runs the downloads (see [Downloads](#downloads)), offers the voice download if you chose voice, and prints one last line: "Done. Next: npx mcmate start (check first with npx mcmate doctor)." (`mcmate start` and `mcmate doctor` after a global install). With a Microsoft account, sign in the bot once with `mcmate login --microsoft` if you did not do it in the wizard.
+
+`mcmate doctor` is plainer now. Having no monthly limit is an info line, not a warning, and each message says what to do.
+
+### Voice install
+
+```sh
+npx mcmate voice install          # asks first
+npx mcmate voice install --yes    # no question, for scripts and runs without a terminal
+```
+
+`mcmate voice install` downloads and sets up the local voice parts that are still missing: the speech model `seda-v0.2` and the Python speech-output environment. It tells you when voice is not turned on in your settings or when nothing is missing. See [Local voice prerequisites](#local-voice-prerequisites).
 
 ### Microsoft login
 
@@ -75,7 +165,7 @@ At the end the wizard tells you the next steps: `mcmate doctor`, then `mcmate st
 npx mcmate login --microsoft
 ```
 
-mcmate shows a one-time code and a Microsoft address. Open it, enter the code and sign in with the bot's Microsoft account yourself; the password never passes through mcmate. The tokens are cached in `data/ms-cache/` (change it with `server.microsoftLogin.cacheDir` or `MCMATE_MS_CACHE_DIR`) and refreshed automatically, so the code is needed only once. A relative cache folder is relative to the install folder. With a Microsoft account `server.username` names the cache files, so changing it needs a new sign-in. The bot's in-game name is written to `data/minecraft-name.txt`. mcmate signs in as the official Minecraft Java client; that client does not use Xbox title verification, so it is switched off.
+mcmate shows a direct sign-in link that already holds a one-time code (clickable in terminals that support links; in the setup it also offers to open the browser), and the code and the Microsoft address separately in case the page asks. Sign in with the bot's Microsoft account yourself; the password never passes through mcmate. The tokens are cached in `data/ms-cache/` (change it with `server.microsoftLogin.cacheDir` or `MCMATE_MS_CACHE_DIR`) and refreshed automatically, so the code is needed only once. A relative cache folder is relative to the install folder. With a Microsoft account `server.username` names the cache files, so changing it needs a new sign-in. The bot's in-game name is written to `data/minecraft-name.txt`. mcmate signs in as the official Minecraft Java client; that client does not use Xbox title verification, so it is switched off.
 
 ### Non-interactive setup
 
@@ -102,7 +192,7 @@ For scripts and tests, put the answers in a JSON file:
 }
 ```
 
-For a server with a login plugin, a Microsoft account and the owner's permission, extend `server` like this (`ownerPermission` is `true` or the server address typed again; `microsoftLoginNow` starts the device-code login right after the settings are written):
+For a server with a login plugin, a Microsoft account and the owner's permission, extend `server` like this (`ownerPermission` is `true` or the server address typed again, and is saved for this address and port; a permission object that names another server is refused; `microsoftLoginNow` starts the device-code login right after the settings are written):
 
 ```json
 {
@@ -119,7 +209,7 @@ For a server with a login plugin, a Microsoft account and the owner's permission
 npx mcmate setup --answers answers.json
 ```
 
-An existing settings file is kept unless you add `--force`. A subscription-login preset in an answers file also needs `"acceptRisk": "I understand"`. Avoid putting keys in answers files; add them to `.env` instead.
+The answers file keeps the same format as before, so older files still work. An existing settings file is kept unless you add `--force`. A subscription-login preset in an answers file also needs `"acceptRisk": "I understand"`. Avoid putting keys in answers files; add them to `.env` instead.
 
 ### Downloads
 
@@ -130,7 +220,7 @@ Downloads:
   - Minecraft knowledge pack (game data + ~200 wiki pages), about 1-3 minutes. Skip: --skip-knowledge
 ```
 
-The knowledge pack is the game data of the server's Minecraft version and the core pages of minecraft.wiki, stored on your computer in `data/knowledge/` for the bot's `minecraft_lookup` tool. `npx mcmate setup --skip-knowledge` skips it; `npx mcmate knowledge update` downloads it later. A download that fails is reported and does not fail the setup. See [Minecraft knowledge library](knowledge.md).
+The knowledge pack is the game data of the server's Minecraft version and the core pages of minecraft.wiki, stored on your computer in `data/knowledge/` for the bot's `minecraft_lookup` tool. `npx mcmate setup --skip-knowledge` skips it; `npx mcmate knowledge update` downloads it later. A download that fails is reported and does not fail the setup. The wizard shows the progress: percent, megabytes, speed and time left. See [Minecraft knowledge library](knowledge.md). If you chose local voice and parts are missing, the wizard also offers the voice download (see [Voice install](#voice-install)).
 
 ## Where settings are stored
 
@@ -193,7 +283,7 @@ npx mcmate logs --follow      # keep printing new lines (Ctrl+C to stop)
 npx mcmate stop               # stops only what mcmate started
 ```
 
-- `doctor` changes nothing. It checks that the variable of each provider key is set, never prints the value. A spend ledger (`data/spend-ledger.json`) that is damaged or cannot be read is an error: repair the file, or move it away (the totals then continue from `data/spend-ledger.json.bak` when that copy is readable; delete both files to restart from zero). `--quick` skips the vendor patch check; `--real` also requires the owner's permission for a remote server. `start` runs the same checks first and refuses to start on an error unless you add `--force`.
+- `doctor` changes nothing. It checks that the variable of each provider key is set, never prints the value. A spend ledger (`data/spend-ledger.json`) that is damaged or cannot be read is an error: repair the file, or move it away (the totals then continue from `data/spend-ledger.json.bak` when that copy is readable; delete both files to restart from zero). `--quick` skips the vendor patch check; `--real` also requires the owner's permission for a remote server. When the wizard recorded the owner's permission for that server, `mcmate start` does not need `--real`. `start` runs the same checks first and refuses to start on an error unless you add `--force`.
 - `doctor` also shows how mcmate was installed (kind, code folder and settings folder), whether a newer release exists, and whether the optional native voice modules load. A module that cannot be loaded is reported with the command that fixes it; when voice is not configured, nothing is missing yet.
 - `start` records the process in `.runtime/mcmate-processes.json`. `stop` asks the supervisor to shut down cleanly and, if needed, stops its process tree, but only after checking that the recorded process is still ours (same process ID, same program, same script). A process ID that now belongs to another program is never touched. `stop` waits for the safe quit, the session summary and the session-end hook before it stops the process tree (at least 150 seconds; `MCMATE_STOP_GRACE_SEC` sets another time), and a second `stop` during that wait does not cut it short.
 - `start` in this terminal also starts the voice bridge when a channel is configured, and stops that bridge again when the supervisor exits. With `--detach` or as a service, the bridge stops with `mcmate stop`; it also closes itself when the supervisor process it was started for is gone (`MCMATE_BRIDGE_OWNER_WATCH=0` turns that off).
@@ -220,7 +310,7 @@ The Google Cloud text-to-speech call sends the key in the `x-goog-api-key` heade
 
 ## Local voice prerequisites
 
-Voice is optional. Text channels (Discord text, Telegram, the web panel) need none of this. Model files are not part of the repository or the download; you install them yourself and keep their license terms ([THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md), section F).
+Voice is optional. Text channels (Discord text, Telegram, the web panel) need none of this. Model files are not part of the repository or the download. `mcmate voice install` (or the wizard, right after saving) downloads the speech model and sets up the Python environment; you keep their license terms ([THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md), section F).
 
 | Part | Where it goes | What is needed |
 |---|---|---|
@@ -399,12 +489,12 @@ If the bot is running, `mcmate update` asks you to run `mcmate stop` first and d
 | Install | `mcmate update` |
 |---|---|
 | npm, global | Runs `npm i -g mcmate@latest` after you confirm (the default answer is No); `--yes` skips the question. Without a terminal and without `--yes` it only prints the command. |
-| npm, inside a project | Suggests `npm i mcmate@latest` in that project. |
+| npm, inside a project (`npm i mcmate`) | Prints `npm i mcmate@latest` to run in that folder instead of running it. |
 | `npx` | Suggests `npx mcmate@latest`. |
 | Git checkout | Runs `git pull --ff-only` and `npm run bootstrap`. With local changes it runs nothing and tells you. |
 | Source folder without git (unpacked archive) | Points to the newest Release page. |
 
-Check the result with `mcmate doctor`. Your settings and data are not touched. If you use voice, keep the `allow-scripts` setting from [Install from npm](#install-from-npm) so an update does not lose the voice module.
+Check the result with `mcmate doctor`. Your settings and data are not touched. Voice needs no install script any more, so an update needs no extra npm setting for it.
 
 ### Upgrading from 0.1.0
 
@@ -437,7 +527,7 @@ A source checkout is removed by deleting its folder.
 
 - `mcmate doctor` checks the installation without changing anything; `mcmate status` and `mcmate logs` show what is running.
 - `mcmate help <command>` lists the options of a command. Unknown commands get a suggestion of the closest one.
-- `mcmate --lang tr <command>` or `MCMATE_LANG=tr` switches the interface language for one run.
+- `mcmate --lang tr <command>` or `MCMATE_LANG=tr` switches the interface language for one run. Without them and without `language` in the settings, everything is English, also on a Turkish system.
 - If `npm run vendor:stack` cannot download an archive, it tries again and then names the address and the reason. Download that file yourself and pass it with `--mcdata-base <file>` (`MCMATE_VENDOR_FETCH_ATTEMPTS` sets the number of tries, 1 to 10).
 - A behaviour changed after an update? [Environment switches](flags.md) lists the switches that restore the defaults this release changed.
 

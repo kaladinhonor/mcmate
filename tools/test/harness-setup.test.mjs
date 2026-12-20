@@ -9,37 +9,28 @@ import { askAnswers, buildConfig, SetupError } from '../mcmate/setup.mjs'
 import { harnessVersion, runDoctor } from '../mcmate/doctor.mjs'
 import { loadSchema } from '../mcmate/config-store.mjs'
 import { createI18n } from '../i18n.mjs'
+import { ENTER, scriptedUi } from './wizard-ui.mjs'
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'mcmate-g15h-'))
 
-function prompter(replies, shown) {
-  return {
-    async ask(q, def) { shown.push(q); const a = replies.shift(); assert.notEqual(a, undefined, `unexpected question: ${q}`); return a === '' && def !== undefined ? String(def) : a },
-    async secret(q) { throw new Error(`no secret expected: ${q}`) },
-    say(l) { shown.push(l) },
-    close() {},
-  }
-}
-
+// Görev 39: the wizard asks with lists (scripted UI: tools/test/wizard-ui.mjs).
 const TAIL = [
-  '', '', // hourly budget
-  '', '', '', '', 'MateBot', // host, port, version, auth, username
-  'n', // login plugin
-  '', // bot name
-  'Owner', '', '', // owner (no Discord id), no friend
-  'n', 'n', // discord, voice
-  '', // idle play: Enter = yes
+  ENTER, ENTER, ENTER, ENTER, 'MateBot', ENTER, // this computer, port, version, offline, bot name, no password plugin
+  'Owner', ENTER, ENTER, // owner, no friends, idle play on
+  ENTER, ENTER, // Discord, advanced
+  ENTER, // save
 ]
+const offline = () => { throw new TypeError('offline') }
 
 test('setup (interactive): player mode "installed harness" → OpenCode, concrete model, effort medium/high', async () => {
   const root = tmp()
-  const replies = ['tr', '3', '1', '', 'n', '', '', '', '', ...TAIL]
-  const shown = []
-  const answers = await askAnswers({ prompter: prompter(replies, shown), makeT: (l) => createI18n(l), initialLanguage: 'en', root })
+  const replies = ['tr', 'tool', 'opencode', ENTER, ENTER, ...TAIL]
+  const ui = scriptedUi(replies)
+  const answers = await askAnswers({ ui, makeT: (l) => createI18n(l), initialLanguage: 'en', root, fetchImpl: offline })
   assert.equal(replies.length, 0)
   assert.equal(answers.playerMode, 'harness')
-  assert.ok(shown.some((l) => /Oyuncu nasıl çalışsın/.test(l)), 'Turkish question shown')
-  assert.ok(shown.some((l) => /OpenCode/.test(l)))
+  assert.ok(/Bot hangi yapay zekâyı kullansın/.test(ui.shown()), 'Turkish question shown')
+  assert.ok(/OpenCode/.test(ui.shown()))
   assert.deepEqual(answers.providers, [{ preset: 'opencode' }])
   assert.deepEqual(answers.roles.player, { provider: 'opencode', model: 'opencode/big-pickle', effort: 'medium' })
   assert.deepEqual(answers.roles.advisor, { provider: 'opencode', model: 'opencode/big-pickle', effort: 'high' })
@@ -52,31 +43,36 @@ test('setup (interactive): player mode "installed harness" → OpenCode, concret
   if (schema) assert.deepEqual(schema.validate(config), [], 'config passes the supervisor settings schema')
 })
 
-test('setup (interactive): harness Codex with a custom binary path; model must not stay auto', async () => {
+test('setup (interactive): harness Codex with a custom binary path (advanced); model must not stay auto', async () => {
   const root = tmp()
-  // en, harness, codex, command path, no more providers, player provider default, model auto → rejected → gpt-5, advisor
-  const replies = ['en', '3', 'codex', 'C:/tools/codex.cmd', 'n', '', 'auto', 'gpt-5', '', 'gpt-5', ...TAIL]
-  const shown = []
-  const answers = await askAnswers({ prompter: prompter(replies, shown), makeT: (l) => createI18n(l), initialLanguage: 'en', root })
+  // Codex has no list: the model is typed; 'auto' is refused for a harness, then gpt-5.
+  const replies = [ENTER, 'tool', 'codex', 'auto', 'gpt-5', 'gpt-5',
+    ENTER, ENTER, ENTER, ENTER, 'MateBot', ENTER, 'Owner', ENTER, ENTER, ENTER,
+    true, 'C:/tools/codex.cmd', ENTER, ENTER, ENTER, ENTER, // advanced: harness command, hourly limits, no other provider
+    ENTER] // save
+  const ui = scriptedUi(replies)
+  const answers = await askAnswers({ ui, makeT: (l) => createI18n(l), initialLanguage: 'en', root, fetchImpl: offline })
   assert.equal(replies.length, 0)
-  assert.ok(shown.some((l) => /needs a concrete model id/.test(l)))
+  assert.ok(ui.errors.some((l) => /needs a concrete model id/.test(l)))
   const { config } = buildConfig(answers)
   assert.deepEqual(config.providers.codex, { kind: 'openai', adapter: 'codex-app-server', harness: { command: 'C:/tools/codex.cmd' } })
   assert.equal(config.roles.advisor.effort, 'high')
 })
 
 test('setup (interactive): harness Claude Code keeps the opt-in risk gate; local mode picks Ollama', async () => {
-  const replies = ['en', '3', 'claude-code', 'I understand', 'n', '', 'auto', '', 'auto', ...TAIL]
-  const shown = []
-  const answers = await askAnswers({ prompter: prompter(replies, shown), makeT: (l) => createI18n(l), initialLanguage: 'en', root: tmp() })
+  const replies = [ENTER, 'tool', 'claude-code', 'I understand', ENTER, ENTER, ...TAIL]
+  const ui = scriptedUi(replies)
+  const answers = await askAnswers({ ui, makeT: (l) => createI18n(l), initialLanguage: 'en', root: tmp(), fetchImpl: offline })
   assert.equal(replies.length, 0)
   assert.deepEqual(answers.providers, [{ preset: 'claude-subscription', acceptRisk: 'I understand' }])
   assert.equal(buildConfig(answers).config.providers['claude-subscription'].auth, 'claude-login')
 
-  const r2 = ['en', '2', '', 'n', '', 'qwen3', '', 'qwen3', ...TAIL]
-  const a2 = await askAnswers({ prompter: prompter(r2, []), makeT: (l) => createI18n(l), initialLanguage: 'en', root: tmp() })
+  // Ollama not running: no list, the gateway player needs a typed model
+  const r2 = [ENTER, 'ollama', ENTER, 'qwen3', ENTER, ...TAIL]
+  const a2 = await askAnswers({ ui: scriptedUi(r2), makeT: (l) => createI18n(l), initialLanguage: 'en', root: tmp(), fetchImpl: offline })
   assert.equal(r2.length, 0)
   assert.equal(a2.playerMode, 'local')
+  assert.equal(a2.roles.player.model, 'qwen3')
   assert.equal(buildConfig(a2).config.providers.ollama.baseUrl, 'http://127.0.0.1:11434/v1')
 })
 
@@ -111,7 +107,7 @@ test('doctor: harness player is an experimental WARN; harness binary present/mis
   assert.equal(cx.level, 'fail')
   assert.equal(cx.key, 'doctor.harness.missing')
   const t = createI18n('en')
-  assert.match(t(cx.key, cx.vars), /'codex' not found/)
+  assert.match(t(cx.key, cx.vars), /The program 'codex' .* is not installed or does not start/)
   assert.match(createI18n('tr')(oc.key, oc.vars), /bulundu/)
   // real probe: the running node binary answers --version
   const v = harnessVersion(process.execPath)
@@ -134,5 +130,5 @@ test('doctor (G17): OpenCode -free model in a harness role is a WARN naming the 
   assert.equal(free[0].level, 'warn')
   assert.equal(free[0].vars.role, 'player')
   assert.match(createI18n('en')(free[0].key, free[0].vars), /Free usage exceeded/)
-  assert.match(createI18n('tr')(free[0].key, free[0].vars), /plugin/)
+  assert.match(createI18n('tr')(free[0].key, free[0].vars), /eklenti/)
 })

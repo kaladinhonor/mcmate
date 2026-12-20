@@ -45,22 +45,24 @@ test('update line: newer = WARN, current = OK, off or unknown = SKIP, private = 
 
 const probe = (modules) => () => ({ modules })
 const OK = VOICE_NATIVE_MODULES.map((name) => ({ name, found: true, loaded: true, error: null }))
-const NO_OPUS = [{ name: '@discordjs/opus', found: true, loaded: false, error: "Cannot find module '/x/opus.node'" }, { name: 'sherpa-onnx-node', found: true, loaded: true, error: null }]
+const NO_OPUS = [{ name: 'opusscript', found: true, loaded: false, error: "Cannot find module '/x/opusscript_native_wasm.js'" }, { name: 'sherpa-onnx-node', found: true, loaded: true, error: null }]
 const NONE = VOICE_NATIVE_MODULES.map((name) => ({ name, found: false, loaded: false, error: 'MODULE_NOT_FOUND' }))
 const VOICE_CFG = { channels: { discord: { enabled: true, voiceChannelId: '222222222222222222' } } }
 
 test('voice native line: OK when both load; missing is WARN with voice on, SKIP without; never FAIL', () => {
   const ok = voiceNativeCheck({ cfg: VOICE_CFG, kind: 'npm', probe: probe(OK) })
-  assert.deepEqual([ok.id, ok.level, ok.key, ok.vars.modules], ['voice.native', 'ok', 'doctor.voiceNative.ok', '@discordjs/opus, sherpa-onnx-node'])
+  assert.deepEqual([ok.id, ok.level, ok.key, ok.vars.modules], ['voice.native', 'ok', 'doctor.voiceNative.ok', 'opusscript, sherpa-onnx-node'])
 
   const w = voiceNativeCheck({ cfg: VOICE_CFG, kind: 'npm', probe: probe(NO_OPUS) })
-  assert.deepEqual([w.level, w.key, w.vars.missing, w.vars.hint], ['warn', 'doctor.voiceNative.missing.packaged', '@discordjs/opus', 'npm i -g mcmate --allow-scripts=@discordjs/opus'])
-  assert.match(en(w.key, w.vars), /npm i -g mcmate --allow-scripts=@discordjs\/opus/)
-  assert.match(en(w.key, w.vars), /voice stays off \(the rest of mcmate works\)/)
+  assert.deepEqual([w.level, w.key, w.vars.missing, w.vars.hint], ['warn', 'doctor.voiceNative.missing.packaged', 'opusscript', 'npm i -g mcmate'])
+  // Görev 38: no voice module needs an install script any more, so a plain reinstall is the hint.
+  assert.match(en(w.key, w.vars), /Reinstall with `npm i -g mcmate`/)
+  assert.doesNotMatch(en(w.key, w.vars), /allow-scripts/)
+  assert.match(en(w.key, w.vars), /Voice does not work .*\(the rest of mcmate works\)/)
 
   const s = voiceNativeCheck({ cfg: { voice: { provider: 'local' } }, kind: 'git', codeRoot: '/src/mcmate', probe: probe(NONE) })
-  assert.deepEqual([s.level, s.key, s.vars.hint], ['warn', 'doctor.voiceNative.missing.source', 'npm rebuild @discordjs/opus'], 'a voice section counts as configured')
-  assert.match(en(s.key, s.vars), /In \/src\/mcmate run `npm rebuild @discordjs\/opus`/)
+  assert.deepEqual([s.level, s.key, s.vars.hint], ['warn', 'doctor.voiceNative.missing.source', 'npm install'], 'a voice section counts as configured')
+  assert.match(en(s.key, s.vars), /Run `npm install` in \/src\/mcmate/)
   assert.match(s.vars.errors, /sherpa-onnx-node: not installed/)
 
   for (const cfg of [null, {}, { channels: { discord: { enabled: false, voiceChannelId: '222222222222222222' } } }]) {

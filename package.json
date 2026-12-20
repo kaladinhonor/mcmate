@@ -1,6 +1,6 @@
 {
   "name": "mcmate",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "An AI companion that plays Minecraft: Java Edition with you: MCP server, supervisor, voice and harness plugins",
   "license": "MIT",
   "type": "module",
@@ -83,6 +83,10 @@
     "pack:npm": "node scripts/npm-pack.mjs",
     "pack:smoke": "node scripts/package-smoke.mjs"
   },
+  "dependencies": {
+    "@clack/core": "1.6.0",
+    "@clack/prompts": "1.9.0"
+  },
   "devDependencies": {
     "@eslint/js": "10.0.1",
     "eslint": "10.17.0",
@@ -92,6 +96,7 @@
     "vec3": "0.2.0",
     "minecraft-protocol": "file:vendor/packages/minecraft-protocol-1.68.0-mcai263.tgz",
     "prismarine-chunk": "file:vendor/packages/prismarine-chunk-1.41.0-mcai263.tgz",
-    "prismarine-physics": "file:vendor/packages/prismarine-physics-1.11.1-mcai263.tgz"
+    "prismarine-physics": "file:vendor/packages/prismarine-physics-1.11.1-mcai263.tgz",
+    "uuid": "11.1.1"
   }
 }

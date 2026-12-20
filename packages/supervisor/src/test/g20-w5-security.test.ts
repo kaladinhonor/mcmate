@@ -313,10 +313,12 @@ const MCP_OLAY_URETICI = buildInput('compiled MCP game-events.js', mcpFile(path.
 
 test('W5 C02: gerçek MCP GameEventNotifier çıktısı (fısıltı/anma × dur/çık) modelsiz dur/çıkış tetikler; doğrulanmamış tetiklemez', { skip: MCP_OLAY_URETICI.skip }, async () => {
   const { GameEventNotifier } = (await import(pathToFileURL(MCP_OLAY_URETICI.path()).href)) as {
-    GameEventNotifier: new (o: { friends: string[]; botName: () => string; push: (e: Record<string, unknown>) => void }) => { handleEvent(e: unknown): void }
+    GameEventNotifier: new (o: { friends: string[]; botName: () => string; push: (e: Record<string, unknown>) => void; language?: string }) => { handleEvent(e: unknown): void }
   }
+  // Görev 38 EK: the MCP text is English unless `language` is Turkish; both prefixes must reach the modelless stop.
+  for (const [dil, onek] of [['tr', /^\[oyun/], ['en', /^\[game/]] as const) {
   const uretilen: Record<string, unknown>[] = []
-  const n = new GameEventNotifier({ friends: ['Alice', 'Bob'], botName: () => 'Botley', push: (e) => uretilen.push({ source: 'game', ...e }) })
+  const n = new GameEventNotifier({ friends: ['Alice', 'Bob'], botName: () => 'Botley', push: (e) => uretilen.push({ source: 'game', ...e }), language: dil })
   const uret = (type: string, message: string, identityVerified: boolean) => {
     uretilen.length = 0
     n.handleEvent({ type, subject: 'Alice', payload: { message, identityVerified }, at: Date.now() })
@@ -331,14 +333,14 @@ test('W5 C02: gerçek MCP GameEventNotifier çıktısı (fısıltı/anma × dur/
   for (const [type, message, beklenen] of vakalar) {
     const ev = uret(type, message, true)
     assert.ok(ev, `${type} üretildi`)
-    assert.match(String(ev!.text), /^\[oyun/, 'MCP metni etiketli (C02 koşulu)')
+    assert.match(String(ev!.text), onek, `MCP metni etiketli (C02 koşulu, ${dil})`)
     const s = sup()
     s.acilCikisKancasi = () => {}
     let cikis = 0
     const asil = s.acilCikis.bind(s)
     s.acilCikis = (e) => (cikis++, asil(e))
     const r = s.pushEvent(parseEvent(ev))
-    assert.equal(r.modelsizDur, true, `${type} "${message}" doğrulanmış`)
+    assert.equal(r.modelsizDur, true, `${type} "${message}" doğrulanmış (${dil})`)
     assert.equal(cikis, beklenen === 'cik' ? 1 : 0, `${type} "${message}" acil çıkış yolu`)
     await s.stop()
   }
@@ -350,6 +352,7 @@ test('W5 C02: gerçek MCP GameEventNotifier çıktısı (fısıltı/anma × dur/
     const r = s.pushEvent(parseEvent(ev))
     assert.notEqual(r.modelsizDur, true, `${type} "${message}" doğrulanmamış`)
     await s.stop()
+  }
   }
 })
 

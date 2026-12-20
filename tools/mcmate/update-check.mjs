@@ -139,9 +139,14 @@ export function writeCache(root, data) {
   }
 }
 
-/** true when the cache answers for `source` and was written less than 24 hours ago (a time in the future is stale). */
-export function cacheFresh(cache, { source, now = new Date() } = {}) {
+/**
+ * true when the cache answers for `source` and was written less than 24 hours ago (a time in the future is stale).
+ * Görev 38: a cache written by another installed version (`version` given, cache.current set and different) is stale,
+ * so the first check after an upgrade asks again instead of showing an older "latest" for up to a day.
+ */
+export function cacheFresh(cache, { source, now = new Date(), version } = {}) {
   if (!cache || (source && cache.source !== source)) return false
+  if (version && cache.current && cache.current !== version) return false
   const at = Date.parse(cache.checkedAt)
   if (!Number.isFinite(at)) return false
   const age = now.getTime() - at
@@ -228,7 +233,7 @@ export async function checkForUpdate({ root, kind, version, env, hostEnv, fetchI
   if (reason) return { enabled: false, reason, current: version ?? null }
   const source = updateSource(kind)
   let cache = force ? null : readCache(root)
-  let fresh = cacheFresh(cache, { source, now: now() })
+  let fresh = cacheFresh(cache, { source, now: now(), version })
   if (force && wait) {
     cache = await refreshCache({ root, source, version, fetchImpl, now, timeoutMs })
     fresh = true
@@ -238,7 +243,7 @@ export async function checkForUpdate({ root, kind, version, env, hostEnv, fetchI
     const release = await acquireCheckLock(root, { waitMs: (timeoutMs ?? FETCH_TIMEOUT_MS) + 1000 })
     try {
       cache = readCache(root)
-      fresh = cacheFresh(cache, { source, now: now() })
+      fresh = cacheFresh(cache, { source, now: now(), version })
       if (!fresh && release) {
         cache = await refreshCache({ root, source, version, fetchImpl, now, timeoutMs })
         fresh = true
@@ -260,7 +265,7 @@ export function startNotice({ root, kind, version, env, hostEnv, now = () => new
   const source = updateSource(kind)
   const cache = readCache(root)
   const latest = cache && cache.source === source ? cache.latest : null
-  return { current: version, latest, source, available: isNewer(latest, version), refresh: !cacheFresh(cache, { source, now: now() }) }
+  return { current: version, latest, source, available: isNewer(latest, version), refresh: !cacheFresh(cache, { source, now: now(), version }) }
 }
 
 /**

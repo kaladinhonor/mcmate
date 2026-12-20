@@ -6,15 +6,18 @@ import { createI18n } from './i18n.mjs'
 import { ENV_FILE_NAME, SECRET_KEY, codeFile, codeRootFor, envAclResult, flatten, getPath, loadInstallEnv, loadSchema, parseValue, readConfig, secretPathIn, setPath, writeConfig } from './mcmate/config-store.mjs'
 import { PROVIDER_PRESETS, RISK_PHRASE, findPreset, providerEntry, riskAccepted } from './mcmate/providers.mjs'
 import { askAnswers, createPrompter, readAnswers, voiceSetupNotes, writeSetup } from './mcmate/setup.mjs'
+import { UiCancelled, createUi, printUi } from './mcmate/ui.mjs'
+import { SPEECH_MODEL, runVoiceInstall, voicePlan } from './mcmate/voice-install.mjs'
+import { invocationOf } from './mcmate/first-run.mjs'
 import { applyPlan, commandLine, servicePlan } from './mcmate/service.mjs'
 import { PLUGIN_KINDS, pluginFiles, writePlugin } from './mcmate/plugin.mjs'
 import PL from './platform.mjs'
 import { DEFAULT_EVENT_PORT, defaultStopGraceMs, forgetProcess, getHealth, makeRecord, readProcesses, recordProcess, runtimeLogDir, stopOwned, verifyOwned } from './mcmate/runtime.mjs'
 import { formatConfigSummary, formatStatus, gatherStatus, configSummary } from './mcmate/status.mjs'
-import { doctorJson, formatDoctor, runDoctor } from './mcmate/doctor.mjs'
+import { doctorJson, formatDoctor, runDoctor, voiceWanted } from './mcmate/doctor.mjs'
 import { deleteOldLogs, followFile, logDirs, mcpLogDirs, pickLogFile, tailLines } from './mcmate/logs.mjs'
 import { runMicrosoftLogin } from './mcmate/ms-login.mjs'
-import { CONNECTION, McpLaunchError, mcpLaunchPlan, mcpLayout, planView, runMcp } from './mcmate/mcp-launch.mjs'
+import { CONNECTION, McpLaunchError, isLoopbackHostName, mcpLaunchPlan, mcpLayout, planView, runMcp } from './mcmate/mcp-launch.mjs'
 import { serviceStart, serviceStatus, serviceStop, servicePlan as pluginServicePlan, startBridge, stopBridge, supervisorChildEnv } from './mcmate/plugin-service.mjs'
 import { HARNESSES, HARNESS_MODULES, LAUNCHERS, PluginBuildError, buildPlugins } from './plugin-build.mjs'
 import { fetchSchemas, validatePlugins } from './plugin-validate.mjs'
@@ -80,7 +83,7 @@ export function privateDelegates(ctx) {
 }
 
 /** Private bridge target for a command, or null in the open-source layout (no bridge, another root, or its script is missing). */
-function privateBridge(ctx, command, raw) {
+export function privateBridge(ctx, command, raw) {
   const tr = privateDelegates(ctx)?.translate(command, raw)
   return tr && fs.existsSync(tr.script) ? tr : null
 }
@@ -163,8 +166,30 @@ function eventPort(ctx) {
 }
 
 /** Open-source start. Also used by `mcmate colab run` (tools/mcmate/colab.mjs), which passes its own ctx.signals. */
+/**
+ * Görev 39: a remote server whose owner permission is recorded in the settings (the wizard asks "Is the bot allowed to
+ * play on <host>?") needs no --real any more: the open-source start passes it itself. The supervisor's own checks stay
+ * (permission recorded for exactly this host, public_strict rules, Microsoft account rules). The private launcher keeps
+ * its own --gercek + permission file rule (this is not used there).
+ */
+export function permissionImpliesReal(config, connection = CONNECTION) {
+  const s = config?.server
+  if (!s || typeof s !== 'object' || !s.host || isLoopbackHostName(s.host)) return false
+  // Görev 40 (Codex 9 E02): only a permission recorded for exactly this host AND port implies --real. The rule is the
+  // supervisor's (settings/connection.js ownerPermissionStatus); without the build nothing is implied.
+  return typeof connection?.ownerPermissionStatus === 'function' && connection.ownerPermissionStatus(s) === 'ok'
+}
+
+function impliedReal(ctx, flags) {
+  if (flags['--real']) return true
+  if (privateBridge(ctx, 'start', [])) return false
+  try { return permissionImpliesReal(readConfigOrNull(ctx.configFile)) } catch { return false }
+}
+
 export async function ossStart(ctx, { flags, raw }) {
   const { t } = ctx
+  // Görev 39: recorded owner permission = --real (see permissionImpliesReal).
+  if (!flags['--real'] && impliedReal(ctx, flags)) { flags = { ...flags, '--real': true }; raw = [...raw, '--real'] }
   const sup = codeFile(ctx.root, 'packages/supervisor/dist/index.js')
   if (!fs.existsSync(sup)) { ctx.err(t('start.notBuilt', { file: sup })); return 1 }
   const rec = readProcesses(ctx.root).supervisor
@@ -373,7 +398,7 @@ export async function cmdDoctor(ctx, { flags, raw }) {
   // Görev 30: install kind and roots, update line (private layout: none), voice native modules.
   const u = updateContext(ctx)
   const report = await runDoctor({
-    ...doctorOptions(ctx, { quick: Boolean(flags['--quick']), real: Boolean(flags['--real']) }),
+    ...doctorOptions(ctx, { quick: Boolean(flags['--quick']), real: impliedReal(ctx, flags) }),
     install: { kind: u.baseKind, root: ctx.root, codeRoot: u.codeRoot, version: u.version },
     update: waitedUpdate(ctx),
     voiceNative: ctx.update?.voiceNative ?? true,
@@ -447,61 +472,177 @@ function readConfigOrNull(file) {
 export async function cmdSetup(ctx, { flags }) {
   const { t } = ctx
   let answers
-  if (flags['--answers']) {
+  let ui = null
+  const scripted = Boolean(flags['--answers'])
+  if (scripted) {
     answers = readAnswers(path.resolve(ctx.cwd, flags['--answers']))
   } else {
     if (!ctx.interactive) { ctx.err(t('setup.needsTerminal')); return 2 }
-    const p = ctx.prompter ?? createPrompter({ input: ctx.stdin, output: ctx.stdoutStream })
+    // Görev 39: one UI object reads the terminal for the whole run (first-run offer, wizard, after-save questions).
+    const own = !ctx.ui
+    ui = ctx.ui ?? await createUi({ input: ctx.stdin ?? process.stdin, output: ctx.stdoutStream ?? process.stdout, env: ctx.env })
     try {
-      let force = flags['--force']
-      if (fs.existsSync(ctx.configFile) && !force) {
-        const a = await p.ask(`${t('setup.overwrite', { file: ctx.configFile })} (${t('setup.yesNo')})`, t('setup.no'))
-        if (!/^(y|yes|e|evet)$/i.test(a)) { ctx.out(t('setup.cancelled')); return 1 }
-        flags['--force'] = force = true
+      if (fs.existsSync(ctx.configFile) && !flags['--force']) {
+        const over = await ui.confirm({ message: t('setup.overwrite', { file: ctx.configFile }), initialValue: false, yesLabel: t('wiz.yes'), noLabel: t('wiz.no') })
+        if (!over) { ctx.out(t('setup.cancelled')); return 1 }
+        flags['--force'] = true
       }
       // Release fix 26 (Y15): the wizard sees which cloud voice keys exist (shell or the install's .env; names only).
-      answers = await askAnswers({ prompter: p, makeT: (l) => createI18n(l, ctx.localesDir), initialLanguage: t.lang, root: ctx.root, voiceEnv: loadInstallEnv(ctx.root, ctx.env) })
-    } finally {
-      if (!ctx.prompter) p.close()
+      answers = await askAnswers({ ui, makeT: (l) => createI18n(l, ctx.localesDir), initialLanguage: t.lang, root: ctx.root, voiceEnv: loadInstallEnv(ctx.root, ctx.env), fetchImpl: ctx.fetch ?? globalThis.fetch, platform: ctx.platform, readiness: ctx.voiceReadiness })
+    } catch (e) {
+      if (e instanceof UiCancelled) { if (own) ui.close(); ctx.out(t('wiz.cancelled')); return 130 }
+      if (own) ui.close()
+      throw e
     }
+    if (answers === null) { if (own) ui.close(); ctx.out(createI18n(t.lang, ctx.localesDir)('wiz.notSaved')); return 1 }
+    if (own) ctx.ui = ui
   }
+  try {
+    return await afterAnswers(ctx, { answers, flags, ui })
+  } finally {
+    if (ui && ctx.ui === ui && !ctx.uiKeep) { ui.close(); ctx.ui = undefined }
+  }
+}
+
+/** Writes the answers, then the steps after saving (sign-in, downloads, voice) and the one-line next step. */
+async function afterAnswers(ctx, { answers, flags, ui }) {
+  const { t } = ctx
   const lt = createI18n(typeof answers?.language === 'string' ? answers.language : t.lang, ctx.localesDir)
+  // Interactive: the UI's own line kinds; --answers: plain lines as before.
+  const say = ui ? { ok: (l) => ui.success(l), info: (l) => ui.info(l), warn: (l) => ui.warn(l) } : { ok: ctx.out, info: ctx.out, warn: ctx.out }
   const r = await writeSetup(answers, { root: ctx.root, configFile: ctx.configFile, force: Boolean(flags['--force']), now: ctx.now })
-  ctx.out(lt('setup.savedConfig', { file: r.configFile }))
-  if (!r.validated) ctx.out(lt('setup.notValidated'))
-  if (r.secretNames.length) ctx.out(lt('setup.savedSecrets', { file: r.envFile, names: r.secretNames.join(', ') }))
+  say.ok(lt('setup.savedConfig', { file: r.configFile }))
+  if (!r.validated) say.warn(lt('setup.notValidated'))
+  if (r.secretNames.length) say.info(lt('setup.savedSecrets', { file: r.envFile, names: r.secretNames.join(', ') }))
   // Release fix 26: Windows has no mode 600; say so when the ACL step (icacls) did not work.
-  if (r.secretNames.length && r.envFile && envAclResult(r.envFile) === false) ctx.out(lt('setup.envAcl.failed', { file: r.envFile }))
+  if (r.secretNames.length && r.envFile && envAclResult(r.envFile) === false) say.warn(lt('setup.envAcl.failed', { file: r.envFile }))
   // Release fix 26 (Y15): the non-interactive setup (--answers) also says which selected voice parts are not installed
-  // (the wizard says it right after its voice step). The .env just written counts.
-  if (flags['--answers']) {
+  // (the wizard offers to set them up instead). The .env just written counts.
+  if (!ui) {
     try { for (const l of await voiceSetupNotes({ t: lt, config: r.config, root: ctx.root, env: loadInstallEnv(ctx.root, ctx.env) })) ctx.out(l) } catch {}
   }
-  if (r.permissionMissing) ctx.out(lt('setup.permission.missing', { host: r.config.server.host }))
-  for (const id of r.logins) ctx.out(lt('setup.loginNext', { id }))
+  if (r.permissionMissing) say.warn(lt('setup.permission.missing', { host: r.config.server.host }))
+  for (const id of r.logins) say.info(lt('setup.loginNext', { id }))
+  // Görev 40 (Codex 9 E05): Ctrl+C in a question after saving (Microsoft sign-in, open the browser, voice set-up) is a
+  // cancel, not an error: exit 130 and one line that says the settings are saved and which command does the rest.
+  let stage = null
+  try {
+    return await afterSave(ctx, { answers, flags, ui, r, lt, say, setStage: (s) => { stage = s } })
+  } catch (e) {
+    if (!(e instanceof UiCancelled) || !stage) throw e
+    const inv = invocationOf(ctx)
+    const cmd = { login: `${inv} login --microsoft`, voice: `${inv} voice install`, knowledge: `${inv} knowledge update` }[stage]
+    ctx.out(lt('setup.cancelledAfterSave', { what: lt(`setup.cancelledAfterSave.${stage}`), command: cmd }))
+    return 130
+  }
+}
+
+async function afterSave(ctx, { answers, flags, ui, r, lt, say, setStage }) {
   if (r.config.server?.auth === 'microsoft') {
+    setStage('login')
     if (answers.microsoftLoginNow === true) {
-      if (await microsoftLogin(ctx, lt) !== 0) ctx.out(lt('setup.microsoftLater'))
-    } else ctx.out(lt('setup.microsoftNext'))
+      const open = ui ? await ui.confirm({ message: lt('wiz.ms.openBrowser'), initialValue: true, yesLabel: lt('wiz.yes'), noLabel: lt('wiz.no') }) : false
+      if (await microsoftLogin(ctx, lt, { link: ui?.link, open: open ? (u) => ctx.openUrl(u) : null }) !== 0) say.info(lt('setup.microsoftLater', { command: `${invocationOf(ctx)} login --microsoft` }))
+    } else say.info(lt('setup.microsoftNext', { command: `${invocationOf(ctx)} login --microsoft` }))
   }
   // Görev 28: the download list. One line per item; included by default, each with its skip flag.
-  ctx.out(lt('setup.downloads.title'))
-  ctx.out(lt('setup.downloads.knowledge'))
-  if (flags['--skip-knowledge']) ctx.out(lt('setup.downloads.skipped', { command: 'mcmate knowledge update' }))
-  else await knowledgeDownload(ctx, lt, r.config, [])
-  ctx.out(lt('setup.next'))
+  // In the framed wizard screen the list indentation of the plain text is dropped (the frame already indents).
+  const plain = (l) => (ui ? l.trim() : l)
+  say.info(`${lt('setup.downloads.title')}\n${plain(lt('setup.downloads.knowledge'))}`)
+  setStage('knowledge')
+  if (flags['--skip-knowledge']) say.info(plain(lt('setup.downloads.skipped', { command: `${invocationOf(ctx)} knowledge update` })))
+  else await knowledgeDownload(ctx, lt, r.config, [], ui)
+  // Görev 39: local voice parts the user agreed to (model download with progress, speech output environment).
+  if (ui && answers.voiceInstall === true) {
+    setStage('voice')
+    try {
+      const plan = await voicePlan({ config: r.config, root: ctx.root, env: loadInstallEnv(ctx.root, ctx.env), platform: ctx.platform, readiness: ctx.voiceReadiness })
+      if (plan.checked) await runVoiceInstall({ plan, ui, t: lt, fetchImpl: ctx.fetch ?? globalThis.fetch, spawnImpl: ctx.voiceSpawn, python: ctx.voicePython, platform: ctx.platform, env: loadInstallEnv(ctx.root, ctx.env) })
+    } catch (e) {
+      if (e instanceof UiCancelled) throw e
+      say.warn(lt('voice.install.failed', { reason: String(e?.message ?? e).slice(0, 160) }))
+    }
+  }
+  const inv = invocationOf(ctx)
+  const next = lt('setup.next', { start: `${inv} start`, doctor: `${inv} doctor` })
+  if (ui) ui.outro(next)
+  else ctx.out(next)
   return 0
 }
 
+/** `mcmate voice install` (Görev 39): what local voice still needs, downloaded and set up after one question. */
+export async function cmdVoice(ctx, { positionals, flags }) {
+  const { t } = ctx
+  const sub = positionals[0] ?? 'install'
+  if (!COMMANDS.voice.subs.includes(sub)) return unknownSub(ctx, 'voice', sub)
+  const cfg = readConfigOrNull(ctx.configFile)
+  if (!cfg) { ctx.err(t('config.missing', { file: ctx.configFile })); return 1 }
+  if (!voiceWanted(cfg) && !(cfg.voice && typeof cfg.voice === 'object')) { ctx.out(t('voice.install.notConfigured')); return 1 }
+  const env = loadInstallEnv(ctx.root, ctx.env)
+  const plan = await voicePlan({ config: cfg, root: ctx.root, env, platform: ctx.platform, readiness: ctx.voiceReadiness })
+  if (!plan.checked) { ctx.err(t('voice.install.noPackage', { reason: plan.reason ?? '-' })); return 1 }
+  if (!plan.model.needed && !plan.tts.needed) { ctx.out(t('voice.install.nothing')); return 0 }
+  const own = !ctx.ui
+  const ui = ctx.ui ?? (ctx.interactive ? await createUi({ input: ctx.stdin ?? process.stdin, output: ctx.stdoutStream ?? process.stdout, env: ctx.env }) : printUi({ out: ctx.out, err: ctx.err }))
+  try {
+    const parts = []
+    if (plan.model.needed) parts.push(t('wiz.voice.partModel', { size: Math.round(plan.model.bytes / 1048576), license: SPEECH_MODEL.license }))
+    if (plan.tts.needed) parts.push(t('wiz.voice.partTts'))
+    ui.info(`${t('wiz.voice.needs')}\n${parts.map((p) => `  • ${p}`).join('\n')}`)
+    if (!flags['--yes']) {
+      if (!ctx.interactive) { ctx.err(t('cli.needsYes', { command: 'mcmate voice install --yes' })); return 2 }
+      if (t.lang === 'tr') ui.setKeys?.({ yes: ['e'], no: ['h'] })
+      let go
+      try { go = await ui.confirm({ message: t('voice.install.confirm'), initialValue: true, yesLabel: t('wiz.yes'), noLabel: t('wiz.no') }) } catch (e) { if (e instanceof UiCancelled) { ctx.out(t('wiz.cancelled')); return 130 } throw e }
+      if (!go) return 1
+    }
+    const r = await runVoiceInstall({ plan, ui, t, fetchImpl: ctx.fetch ?? globalThis.fetch, spawnImpl: ctx.voiceSpawn, python: ctx.voicePython, platform: ctx.platform, env })
+    return r.model === 'failed' || r.tts === 'failed' || r.tts === 'noPython' ? 1 : 0
+  } finally {
+    if (own) ui.close()
+  }
+}
+
 /** Görev 28: runs `knowledge update` for the configured server version; a failure is reported, setup still succeeds. */
-async function knowledgeDownload(ctx, t, config, extra) {
+async function knowledgeDownload(ctx, t, config, extra, ui = null) {
   const kv = knowledgeVersion(config, undefined)
-  if (kv.from === 'default') ctx.out(t('knowledge.versionDefault', { version: kv.version }))
+  if (kv.from === 'default') (ui ? ui.info : ctx.out)(t('knowledge.versionDefault', { version: kv.version }))
   const run = ctx.knowledgeRun ?? ((args, o) => runKnowledgeCli(ctx.root, args, o))
-  const r = await run(['update', '--version', kv.version, ...extra], { env: ctx.env, platform: ctx.platform, onLine: (stream, line) => (stream === 'err' ? ctx.err(`  ${line}`) : ctx.out(`  ${line}`)) })
-  if (r.skipped === 'notBuilt') ctx.out(t('knowledge.notBuilt', { file: r.cli }))
-  else if (r.code !== 0) ctx.out(t('knowledge.failed', { command: 'mcmate knowledge update' }))
+  // Görev 39: the knowledge CLI reports downloads as "@progress {json}" lines; the wizard shows them as a progress bar.
+  const bars = progressLines(ui, t)
+  const r = await run(['update', '--version', kv.version, ...extra], {
+    env: { ...ctx.env, ...(ui ? { MCMATE_PROGRESS: '1' } : {}) }, platform: ctx.platform,
+    onLine: (stream, line) => {
+      if (bars.take(line)) return
+      if (ui) ui.say(line)
+      else if (stream === 'err') ctx.err(`  ${line}`)
+      else ctx.out(`  ${line}`)
+    },
+  })
+  bars.end()
+  if (r.skipped === 'notBuilt') (ui ? ui.warn : ctx.out)(t('knowledge.notBuilt', { file: r.cli }))
+  else if (r.code !== 0) (ui ? ui.warn : ctx.out)(t('knowledge.failed', { command: 'mcmate knowledge update' }))
   return r
+}
+
+/** "@progress {label, done, total, unit}" lines of a child process -> one progress bar per label (Görev 39). */
+export function progressLines(ui, t) {
+  let bar = null, label = null
+  return {
+    take(line) {
+      const m = /^@progress (\{.*\})\s*$/.exec(String(line))
+      // With a progress bar on screen the knowledge CLI's own page counter ("[wiki] 25/212 pages") only repeats it.
+      if (!m) return Boolean(ui) && /^\[wiki\] \d+\/\d+ pages$/.test(String(line).trim())
+      let p
+      try { p = JSON.parse(m[1]) } catch { return true }
+      if (!ui) return true
+      if (label !== p.label) { if (bar) bar.stop(String(label)); bar = ui.progress({ t }); label = p.label }
+      bar.update({ done: Number(p.done) || 0, total: Number(p.total) || 0, rate: Number(p.rate) || 0, label: p.label, unit: p.unit })
+      if (p.final) { bar.stop(String(p.label)); bar = null; label = null }
+      return true
+    },
+    end() { if (bar) bar.stop(String(label)); bar = null },
+  }
 }
 
 /** `mcmate knowledge update|status` (Görev 28). */
@@ -628,10 +769,11 @@ export async function cmdModels(ctx, { positionals, flags }) {
   return report.providers.some((r) => r.outcome === 'failed') ? 1 : 0
 }
 
-export async function microsoftLogin(ctx, t = ctx.t) {
+export async function microsoftLogin(ctx, t = ctx.t, { link, open } = {}) {
   return runMicrosoftLogin({
     t, out: ctx.out, err: ctx.err, root: ctx.root, config: readConfigOrNull(ctx.configFile), env: ctx.env,
     defaults: privateDelegates(ctx)?.MS_LOGIN, auth: ctx.msAuth, loginOptions: ctx.msLoginOptions,
+    ...(link ? { link } : {}), ...(open ? { open } : {}),
   })
 }
 

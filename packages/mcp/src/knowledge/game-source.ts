@@ -23,7 +23,10 @@ export class GameSourceError extends Error {
   }
 }
 
-type Fetch = (url: string, init?: { headers?: Record<string, string>, signal?: AbortSignal }) => Promise<{ status: number, arrayBuffer(): Promise<ArrayBuffer> }>
+type Fetch = (url: string, init?: { headers?: Record<string, string>, signal?: AbortSignal }) => Promise<{ status: number, arrayBuffer(): Promise<ArrayBuffer>, body?: { getReader(): { read(): Promise<{ done: boolean, value?: Uint8Array }> } } | null, headers?: { get(name: string): string | null } }>
+
+/** Görev 39: download progress of one file (bytes; total 0 when the server sends no length). */
+export interface DownloadProgress { label: string, done: number, total: number, rate: number, final?: boolean }
 
 export interface GameSourceOptions {
   root: string
@@ -38,6 +41,8 @@ export interface GameSourceOptions {
   /** Tests: replaces the data generator run. */
   runGenerator?: (o: { java: string, jar: string, cwd: string, out: string, env: NodeJS.ProcessEnv }) => Promise<void>
   timeoutMs?: number
+  /** Görev 39: called while a file downloads (at most every 250 ms, and once at the end with final: true). */
+  progress?: (p: DownloadProgress) => void
 }
 
 export interface GameSourceResult { manifest: GameManifest, used: 'jar' | 'mcmeta', notes: string[], seconds: number, downloadedBytes: number }
@@ -66,6 +71,31 @@ export function parseJavaMajor (text: string): number | null {
 
 const sha1 = (b: Buffer): string => crypto.createHash('sha1').update(b).digest('hex')
 
+/** Reads a response body chunk by chunk and reports bytes, total (Content-Length, 0 when unknown) and speed. */
+async function readWithProgress (res: Awaited<ReturnType<Fetch>>, label: string, progress: (p: DownloadProgress) => void): Promise<Buffer> {
+  const total = Number(res.headers?.get('content-length') ?? 0) || 0
+  const reader = res.body!.getReader()
+  const parts: Uint8Array[] = []
+  const started = Date.now()
+  let done = 0
+  let last = 0
+  const report = (final: boolean): void => {
+    const secs = Math.max(0.001, (Date.now() - started) / 1000)
+    try { progress({ label, done, total, rate: done / secs, ...(final ? { final: true } : {}) }) } catch { /* a progress display never breaks the download */ }
+  }
+  for (;;) {
+    const { done: end, value } = await reader.read()
+    if (end) break
+    if (!value) continue
+    parts.push(value)
+    done += value.length
+    const now = Date.now()
+    if (now - last >= 250) { last = now; report(false) }
+  }
+  report(true)
+  return Buffer.concat(parts)
+}
+
 export async function fetchGameData (o: GameSourceOptions): Promise<GameSourceResult> {
   const version = safeVersion(o.version)
   const log = o.log ?? (() => undefined)
@@ -81,7 +111,7 @@ export async function fetchGameData (o: GameSourceOptions): Promise<GameSourceRe
     }
     if (res.status === 404) throw new GameSourceError('GAME_UNKNOWN_VERSION', `${what}: not found (${url})`)
     if (res.status !== 200) throw new GameSourceError('GAME_NETWORK', `${what}: HTTP ${res.status}`)
-    const b = Buffer.from(await res.arrayBuffer())
+    const b = o.progress && res.body ? await readWithProgress(res, what, o.progress) : Buffer.from(await res.arrayBuffer())
     downloaded += b.length
     return b
   }

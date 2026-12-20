@@ -25,23 +25,50 @@
 
 Requirements: Node.js 24+ (24.17+ for Discord voice), a Minecraft: Java Edition 26.3 server you are allowed to use (26.3 only), a separate Minecraft: Java account for the bot (never your main account), and a model: an API key, a local Ollama, or an installed coding harness (OpenCode / Codex CLI). Windows, Linux and macOS. Git is needed only to [install from source](#install-from-source-for-developers).
 
-```sh
-npx mcmate setup      # language, model per role, server, bot name, owner and friends
+Three ways to install it:
+
+- **Try it:** `npx mcmate setup`, then `npx mcmate start`. Nothing stays installed except npm's cached copy.
+- **Keep it:** `npm i -g mcmate`, then `mcmate setup` and `mcmate start`.
+- **Installed into a folder** with `npm i mcmate` (the command the npm website shows): run it from that folder with `npx mcmate setup`, `npx mcmate start` and `npx mcmate doctor`. Settings and data still go to the user data folder, never into the project folder.
+
+After installing, type `npx mcmate` (or `mcmate` after `npm i -g`): with no settings yet it offers to start the setup. Run `mcmate setup` again any time later. mcmate speaks English unless you choose Turkish (the setup's language question, `--lang tr` or `MCMATE_LANG=tr`).
+
+`mcmate setup` is a wizard with 6 short steps: language, AI provider and key, models, the Minecraft server, you and the bot, extras (Discord, voice). Use the arrow keys and Enter; Enter keeps the marked choice; Ctrl+C quits and saves nothing. A short run looks like this ("…" marks lines left out here):
+
+```text
+┌  mcmate setup
+│
+…
+◇  Step 2/6: AI model provider
+│  The bot thinks with an AI model. Choose where it comes from; an Anthropic key works best.
+│
+◇  Which AI should the bot use?
+│  Anthropic (Claude) API key
+│
+◇  Paste your Anthropic API key (hidden; Enter = I will add it to .env later)
+│  ▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪▪
+│
+…
+◇  Summary ───────────────────────────────────────────────────────╮
+│  AI                 Anthropic · sk-ant-…ZZZZ                     │
+│  Monthly limit      $25                                          │
+│  Server             127.0.0.1:25565 · version detected · offline │
+├──────────────────────────────────────────────────────────────────╯
+◇  Save these settings?
+│  Yes
+│
+◆  Saved settings to <settings folder>\config.json.
+…
+└  Done. Next: npx mcmate start (check first with npx mcmate doctor).
 ```
 
-or install it once and keep it:
+The key is hidden while you type and saved only in the install's `.env` file. Details, including `mcmate voice install` for local voice: [docs/setup.md](docs/setup.md).
 
-```sh
-npm i -g mcmate
-mcmate setup          # language, model per role, server, bot name, owner and friends
-mcmate start
-```
-
-`mcmate doctor` checks the installation, `mcmate status` shows what runs, `mcmate stop` stops everything, `mcmate update` updates mcmate. Details: [docs/setup.md](docs/setup.md).
+`mcmate --version` (or `-v`) prints the installed version. `mcmate doctor` checks the installation, `mcmate status` shows what runs, `mcmate stop` stops everything, `mcmate update` updates mcmate. Details: [docs/setup.md](docs/setup.md).
 
 The npm package is about 17 MB (about 160 MB unpacked) and carries the patched Minecraft 26.3 protocol stack ready to run: nothing is built on your computer and mcmate itself has no install script. It never writes into its own folder. Your settings and data go to your user data folder: `%APPDATA%\mcmate` on Windows, `~/Library/Application Support/mcmate` on macOS, `$XDG_DATA_HOME/mcmate` (else `~/.local/share/mcmate`) on Linux; `--root` or `MCMATE_ROOT` picks another folder ([where settings are stored](docs/setup.md#where-settings-are-stored)). `mcmate start`, `status` and `doctor` tell you when a newer release exists, at most once a day and never while the bot starts; `MCMATE_NO_UPDATE_CHECK=1` turns that off ([update](docs/setup.md#update)).
 
-The two native voice modules are optional: when they cannot be installed, mcmate still installs, voice stays off and `mcmate doctor` says so. `@discordjs/opus` downloads its binary in an install script, and newer npm versions can block the install scripts of dependencies (npm 11.21 only warns about them); if `mcmate doctor` says the voice modules cannot be loaded, install with `npm i -g mcmate --allow-scripts=@discordjs/opus`.
+Voice needs no install script. Opus comes from `opusscript` (libopus compiled to WebAssembly). The one native voice module, `sherpa-onnx-node` (local speech-to-text), is optional and comes as a prebuilt package for your platform. If `mcmate doctor` says a voice module cannot be loaded, reinstall: `npm i -g mcmate`, or `npm i mcmate` in the folder. Warnings that npm may print during install are explained in [Known install warnings](docs/setup.md#known-install-warnings).
 
 ## Install from source (for developers)
 

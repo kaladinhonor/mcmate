@@ -10,10 +10,13 @@ import { SetupError } from './mcmate/setup.mjs'
 import PL from './platform.mjs'
 import { migrateLegacyEnv } from './env-compat.mjs'
 import { COMMANDS, suggest, UsageError, parseArgs, parseCommandArgs, helpText } from './cli-args.mjs'
-import { loadDelegates, runDelegate, cmdDoctor, cmdLogs, cmdSetup, cmdConfig, cmdModels, cmdLogin, cmdService, cmdCreate, cmdMcp, cmdPlugin } from './cli-commands.mjs'
+import { loadDelegates, privateBridge, runDelegate, cmdDoctor, cmdLogs, cmdSetup, cmdConfig, cmdModels, cmdLogin, cmdService, cmdCreate, cmdMcp, cmdPlugin } from './cli-commands.mjs'
 import { cmdColab } from './mcmate/colab.mjs'
 import { cmdKnowledge } from './cli-commands.mjs'
 import { cmdUpdate } from './mcmate/update.mjs'
+import { cmdVoice } from './cli-commands.mjs'
+import { packageVersion } from './install-kind.mjs'
+import { firstRun } from './mcmate/first-run.mjs'
 
 export { GLOBAL_FLAGS, COMMANDS, levenshtein, suggest, parseArgs, parseCommandArgs, helpText, SUPERVISOR_FLAGS, supervisorArgs } from './cli-args.mjs'
 
@@ -21,10 +24,22 @@ export { GLOBAL_FLAGS, COMMANDS, levenshtein, suggest, parseArgs, parseCommandAr
  * Runs one CLI invocation; returns the exit code (0 ok, 1 failure, 2 usage error).
  * `io` is injectable for tests: out/err, env, cwd, platform, home, spawnSync, runCommand, prompter, now, interactive.
  */
+/** CI set to anything but '', '0' or 'false' (GitHub Actions, GitLab, … set CI=true). */
+export function isCi(env = process.env) {
+  const v = String(env?.CI ?? '').trim().toLowerCase()
+  return v !== '' && v !== '0' && v !== 'false'
+}
+
 export async function main(argv, io = {}) {
   const env = io.env ?? process.env
   const outLines = io.out ?? ((s) => process.stdout.write(`${s}\n`))
   const errLines = io.err ?? ((s) => process.stderr.write(`${s}\n`))
+  // Görev 38: `mcmate --version` / `-v` as the first argument prints the package version (the usual npm CLI
+  // convention: `npx mcmate --version`). After a command, --version stays that command's own flag.
+  if (argv[0] === '--version' || argv[0] === '-v') {
+    outLines(packageVersion(io.codeRoot) ?? 'unknown (source tree without a package version)')
+    return 0
+  }
   let parsed
   let t = createI18n(detectLanguage({ env, ...(io.localesDir ? { dir: io.localesDir } : {}) }), io.localesDir)
   try {
@@ -65,9 +80,17 @@ export async function main(argv, io = {}) {
     spawnSync: io.spawnSync ?? spawnSync,
     runCommand: io.runCommand,
     prompter: io.prompter,
+    // Görev 39: the terminal UI of the setup (tools/mcmate/ui.mjs); tests pass a scripted one.
+    ui: io.ui,
+    voiceReadiness: io.voiceReadiness,
+    voicePython: io.voicePython,
+    voiceSpawn: io.voiceSpawn,
     stdin: io.stdin ?? process.stdin,
     stdoutStream: io.stdoutStream ?? process.stdout,
-    interactive: io.interactive ?? Boolean(process.stdin.isTTY),
+    // Görev 40 (Codex 9 E04): questions only on a terminal and never in CI (a CI runner may give a pseudo-terminal
+    // as stdin). `promptable` (the first-run offer of a bare `mcmate` / `start`) also needs stdout on a terminal.
+    interactive: io.interactive ?? (Boolean((io.stdin ?? process.stdin).isTTY) && !isCi(env)),
+    promptable: io.promptable ?? io.interactive ?? (Boolean((io.stdin ?? process.stdin).isTTY) && Boolean((io.stdoutStream ?? process.stdout).isTTY) && !isCi(env)),
     now: io.now ?? (() => new Date()),
     localesDir: io.localesDir,
     // Open-source layout helpers (all injectable for tests).
@@ -95,8 +118,15 @@ export async function main(argv, io = {}) {
     // Görev 30: update notice and `mcmate update` overrides for tests ({ version, kind, codeRoot, hostEnv, fetch,
     // timeoutMs, voiceNative }); tools/mcmate/update.mjs updateContext.
     update: io.update,
+    // Görev 38 EK: how the user calls mcmate ('mcmate' or 'npx mcmate'); tests set it, else first-run.mjs works it out.
+    invocation: io.invocation,
   }
 
+  // Görev 38 EK: `mcmate` / `npx mcmate` with no settings file in a terminal offers the setup (first-run.mjs).
+  if (!command && !global['--help']) {
+    const r = await firstRun(ctx, 'bare', (c) => cmdSetup(c, { flags: {} }))
+    if (r !== null) return r
+  }
   if (!command) { outLines(helpText(t)); return global['--help'] ? 0 : 2 }
   if (!Object.prototype.hasOwnProperty.call(COMMANDS, command)) {
     const s = suggest(command, Object.keys(COMMANDS))
@@ -121,6 +151,12 @@ export async function main(argv, io = {}) {
     if (!spec.positional && !spec.subs && args.positionals.length) {
       throw new UsageError('cli.unexpectedArgument', { command, value: args.positionals[0] })
     }
+    // Görev 38 EK: `mcmate start` without a settings file offers the setup (terminal) or says how to run it.
+    // The private launcher of this checkout (private bridge) keeps its own start path.
+    if (command === 'start' && !args.flags['--dry-run'] && !privateBridge(ctx, command, args.raw)) {
+      const r = await firstRun(ctx, 'start', (c) => cmdSetup(c, { flags: {} }))
+      if (r !== null) return r
+    }
     if (spec.delegate) return await runDelegate(ctx, command, args)
     switch (command) {
       case 'doctor': return await cmdDoctor(ctx, args)
@@ -136,6 +172,7 @@ export async function main(argv, io = {}) {
       case 'colab': return await cmdColab(ctx, args)
       case 'knowledge': return await cmdKnowledge(ctx, args)
       case 'update': return await cmdUpdate(ctx, args)
+      case 'voice': return await cmdVoice(ctx, args)
     }
     return 2
   } catch (e) {

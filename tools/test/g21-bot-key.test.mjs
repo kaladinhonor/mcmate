@@ -97,10 +97,11 @@ test('doctor: subscription identity is shown as such; no paid key → no budget 
   assert.equal(by['budget.month'].level, 'skip')
 })
 
-test('doctor: paid API key without budgets.monthlyUsd is a warning', async () => {
+test('doctor: paid API key without budgets.monthlyUsd is an info line (Görev 39: the wizard asks for a monthly limit)', async () => {
   const { by } = await doctorFor({ providers: { anthropic: API }, roles: { player: { provider: 'anthropic', model: 'm' } } }, { env: { ANTHROPIC_API_KEY: DUMMY } })
   assert.equal(by['budget.month'].key, 'doctor.budget.noneApiKey')
-  assert.equal(by['budget.month'].level, 'warn')
+  assert.equal(by['budget.month'].level, 'skip')
+  assert.equal(by['budget.month'].level === 'fail', false)
 })
 
 test('doctor: monthly budget left from the spend ledger (player + advisor incl. research); used up → warn', { skip: !supBuilt('spend-ledger.js') && 'supervisor not built' }, async () => {

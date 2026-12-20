@@ -14,6 +14,7 @@ import { makeRecord, readProcesses, recordProcess, stopOwned, verifyOwned } from
 import { microsoftLogin, msCacheHash, msCacheStatus, redact, resolveMsPaths } from '../mcmate/ms-login.mjs'
 import { tailLines, followFile, deleteOldLogs } from '../mcmate/logs.mjs'
 import { createI18n } from '../i18n.mjs'
+import { ENTER, scriptedUi } from './wizard-ui.mjs'
 import PL from '../platform.mjs'
 import { SUP_DIST, supBuilt } from './layout.mjs'
 
@@ -286,7 +287,7 @@ test('doctor --json: presence only, never secret values; failures set the exit c
   assert.match(ok.out, /\[OK  \] Microsoft login: token cache found/)
   assert.match(ok.out, /\[OK  \] Provider claude-subscription .*subscription login found/)
   assert.match(ok.out, /\[SKIP\] Vendor patches: skipped/)
-  assert.match(ok.out, /\[WARN\] No owner permission recorded for play\.example\.org/)
+  assert.match(ok.out, /\[WARN\] You have not confirmed yet that play\.example\.org allows bots/)
   const real = await run(['--root', root, 'doctor', '--quick', '--real'], { env: { DISCORD_TOKEN: 'x', MCMATE_LOGIN_PASSWORD: 'y' }, home, procs: fakeProcs({}) })
   assert.equal(real.code, 1)
   const tr = await run(['--root', root, '--lang', 'tr', 'doctor', '--quick'], { env: { DISCORD_TOKEN: 'x', MCMATE_LOGIN_PASSWORD: 'y' }, home, procs: fakeProcs({}) })
@@ -297,7 +298,7 @@ test('doctor: missing config and invalid JSON are failures', async () => {
   const root = tmp()
   const r = await run(['--root', root, 'doctor', '--quick'], { procs: fakeProcs({}) })
   assert.equal(r.code, 1)
-  assert.match(r.out, /\[FAIL\] No settings file/)
+  assert.match(r.out, /\[FAIL\] mcmate has no settings file yet/)
   fs.writeFileSync(path.join(root, 'config.json'), `{ "token": "${SECRET_A}"`)
   const bad = await run(['--root', root, 'doctor', '--json'], { procs: fakeProcs({}) })
   assert.doesNotMatch(bad.out, new RegExp(SECRET_A))
@@ -385,7 +386,7 @@ test('setup --answers: hourly budget, owner permission, login plugin, Microsoft 
   const cfg = JSON.parse(fs.readFileSync(path.join(root, 'config.json'), 'utf8'))
   assert.deepEqual(cfg.budgets, { player: { maxCallsPerHour: 120, maxUsdPerHour: 1.5 } })
   assert.deepEqual(cfg.server.loginPlugin, { kind: 'authme', passwordEnv: 'MY_AUTHME_PASSWORD' })
-  assert.deepEqual(cfg.server.ownerPermission, { confirmed: true, confirmedAt: '2026-12-16T10:00:00.000Z', host: 'play.example.org' })
+  assert.deepEqual(cfg.server.ownerPermission, { confirmed: true, confirmedAt: '2026-12-16T10:00:00.000Z', host: 'play.example.org', port: 25565 }) // Görev 40 (E02): bound to host + port
   assert.deepEqual(cfg.server.microsoftLogin, { method: 'device-code', cacheDir: 'data/ms' })
   const env = fs.readFileSync(path.join(root, '.env'), 'utf8')
   assert.match(env, /^MY_AUTHME_PASSWORD=$/m, 'empty line to fill in; the password is never written')
@@ -421,34 +422,29 @@ test('setup --answers: hourly budget, owner permission, login plugin, Microsoft 
   }
 })
 
-test('setup (interactive): login plugin env name, owner permission typed, Microsoft sign-in offered', async () => {
+test('setup (interactive): login plugin env name, owner permission asked, Microsoft sign-in offered', async () => {
+  // Görev 39: lists; the permission is a yes/no list; hourly limits and variable names are advanced settings.
   const replies = [
-    'en', '1', '5', // language, player mode (API key list), ollama
-    '', // base url default
-    '', 'qwen3:8b', '', 'auto', // roles (C05: a gateway player needs a concrete model)
-    '200', '0.5', // budget
-    'mc.example.net', '', '', 'microsoft', // host, port, version, auth
-    'n', // sign in now? no
-    'y', 'MY_PW', // login plugin + env name
-    'mc.example.net', // permission confirmation
-    'Mate', '', '', 'n', 'n', // bot name, owner, friend done, discord, voice
-    '', // idle play
+    ENTER, 'ollama', ENTER, // language, local model, Ollama address (default)
+    'qwen3:8b', ENTER, // player model typed (Ollama not running: no list), advisor auto
+    'remote', 'mc.example.net', ENTER, ENTER, // address, version detect, Microsoft (default for a remote server)
+    false, // sign in right after saving? no
+    true, // allowed to play? yes
+    ENTER, 'Mate', ENTER, ENTER, // owner skipped, name in chat, no friends, idle play on
+    ENTER, true, // Discord no, advanced yes
+    true, ENTER, 'MY_PW', // password plugin? yes, password later, its variable name
+    '200', '0.5', ENTER, ENTER, // calls/hour, USD/hour, no daily limit, no other provider
+    ENTER, // save
   ]
-  const shown = []
-  const prompter = {
-    async ask(q, def) { shown.push(q); const a = replies.shift(); assert.notEqual(a, undefined, `unexpected question: ${q}`); return a === '' && def !== undefined ? String(def) : a },
-    async secret() { throw new Error('no secret is asked here') },
-    say(l) { shown.push(l) },
-    close() {},
-  }
-  const a = await askAnswers({ prompter, makeT: (l) => createI18n(l), initialLanguage: 'en', root: tmp() })
+  const ui = scriptedUi(replies)
+  const a = await askAnswers({ ui, makeT: (l) => createI18n(l), initialLanguage: 'en', root: tmp(), fetchImpl: () => { throw new TypeError('offline') } })
   assert.equal(replies.length, 0)
   assert.deepEqual(a.budget, { maxCallsPerHour: 200, maxUsdPerHour: 0.5 })
   assert.equal(a.microsoftLoginNow, false)
   assert.deepEqual(a.server.loginPlugin, { enabled: true, passwordEnv: 'MY_PW' })
   assert.equal(a.server.ownerPermission, true)
-  assert.ok(shown.some((l) => /server owner's permission/.test(l)))
-  assert.ok(shown.some((l) => /one-time code/.test(l)))
+  assert.match(ui.shown(), /Many servers ban bots/)
+  assert.match(ui.shown(), /separate Microsoft account for the bot/)
   const { config } = buildConfig(a, { now: () => new Date('2026-12-16T10:00:00.000Z') })
   assert.equal(config.server.ownerPermission.confirmedAt, '2026-12-16T10:00:00.000Z')
 })

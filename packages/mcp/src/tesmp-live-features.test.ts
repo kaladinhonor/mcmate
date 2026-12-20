@@ -276,7 +276,7 @@ test('event push: a dead supervisor URL fails silently', async () => {
 test('notifier: death, attacks, friends only, kicks, whispers, mentions, low health, durability and strangers', () => {
   const pushed: any[] = []
   let t = 100_000
-  const notifier = new GameEventNotifier({ friends: ['alice', 'bob', 'ownermc'], botName: () => 'McaiBot', push: (event) => pushed.push(event), now: () => t })
+  const notifier = new GameEventNotifier({ language: 'tr', friends: ['alice', 'bob', 'ownermc'], botName: () => 'McaiBot', push: (event) => pushed.push(event), now: () => t })
   notifier.markConnected(t)
   const ev = (type: string, subject?: string, payload: Record<string, unknown> = {}, position?: any) => notifier.handleEvent({ id: String(Math.random()), type, at: t, subject, payload, position })
   // Join grace after connecting (tab list fill).

@@ -41,22 +41,19 @@ export function format(template, vars = {}) {
 }
 
 /**
- * Picks the interface language: explicit value, then MCMATE_LANG, then the OS locale (tr* -> tr), else English.
+ * Picks the interface language: explicit value (--lang), then MCMATE_LANG, then the settings file's `language`, else
+ * English. Görev 38 EK: only an explicit choice gives another language; the operating system language
+ * (LANG, LC_*, the Windows display language) is not used, so a Turkish Windows without settings sees English.
  * Only languages with a locale file are returned.
  */
-export function detectLanguage({ explicit, env = process.env, configLanguage, systemLocale, dir = LOCALES_DIR } = {}) {
+export function detectLanguage({ explicit, env = process.env, configLanguage, dir = LOCALES_DIR } = {}) {
   const have = new Set(availableLanguages(dir))
   const norm = (v) => String(v || '').trim().toLowerCase().split(/[-_.]/)[0]
   for (const c of [explicit, env.MCMATE_LANG, configLanguage]) {
     const l = norm(c)
     if (l && have.has(l)) return l
   }
-  let sys = systemLocale
-  if (sys === undefined) {
-    try { sys = Intl.DateTimeFormat().resolvedOptions().locale } catch { sys = '' }
-  }
-  const l = norm(sys)
-  return have.has(l) ? l : DEFAULT_LANGUAGE
+  return DEFAULT_LANGUAGE
 }
 
 /** Returns a translator bound to one language: t(key, vars). */

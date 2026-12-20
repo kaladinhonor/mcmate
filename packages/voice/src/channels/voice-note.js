@@ -1,5 +1,5 @@
 // Voice note → text for chat channels (Telegram sends OGG/Opus). Uses the bridge's existing prism-media
-// OggDemuxer + @discordjs/opus decoder (no new dependency) and the shared STT engine.
+// OggDemuxer + the Opus decoder of prism-media (opusscript, or @discordjs/opus when a checkout still has it) and the shared STT engine.
 // EXPERIMENTAL: not yet verified with real Telegram audio (no real Telegram in tests); failures are caught by the
 // gateway and the message is dropped with a warning.
 import { Readable } from 'node:stream';

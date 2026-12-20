@@ -229,7 +229,6 @@ export async function cmdUpdate(ctx, { flags }) {
   if (kind === 'git') say('update.commandsIn', { dir: runDir })
   else say('update.commands')
   for (const c of commands) say('update.commandLine', { command: c })
-  if (kind === 'npm-global') say('update.voiceNote')
 
   if (!flags['--yes']) {
     if (!ctx.interactive || json) {

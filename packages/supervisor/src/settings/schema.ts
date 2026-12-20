@@ -135,8 +135,11 @@ const ServerSchema = z
       .optional(),
     /** Login plugin on the server (AuthMe and similar): only the NAME of the env var holding the bot's password. */
     loginPlugin: z.object({ kind: z.enum(['authme', 'other']).default('authme'), passwordEnv: envName }).strict().optional(),
-    /** The user confirmed they have the server owner's permission to run a bot there (setup wizard, timestamped). */
-    ownerPermission: z.object({ confirmed: z.literal(true), confirmedAt: nonEmpty, host: nonEmpty.optional() }).strict().optional(),
+    /**
+     * The user confirmed they have the server owner's permission to run a bot there (setup wizard, timestamped), for
+     * host + port (Görev 40: settings/connection.ts ownerPermissionStatus is the one rule that reads it).
+     */
+    ownerPermission: z.object({ confirmed: z.literal(true), confirmedAt: nonEmpty, host: nonEmpty.optional(), port: z.number().int().min(1).max(65535).optional() }).strict().optional(),
   })
   .strict()
 

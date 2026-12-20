@@ -101,6 +101,8 @@ test('B2 refresh process: ends right after the cache is written, even when the r
 // start now records the attempt before it starts the helper.
 test('B3 start: a second start right after the first does not start a second refresh (one request per 24 h)', async () => {
   const root = tmp()
+  // Görev 38 EK: `start` without a settings file stops (non-interactive) or offers the setup; this test starts.
+  fs.writeFileSync(path.join(root, 'config.json'), '{}')
   const a = await run(['--root', root, 'start'], { update: rel() })
   assert.equal(a.spawned.length, 1, 'the first start refreshes the missing cache')
   const b = await run(['--root', root, 'start'], { update: rel() })
@@ -120,5 +122,6 @@ test('B3 start: a second start right after the first does not start a second ref
 test('B4 locale: the Turkish voice native OK line says the modules can be loaded', async () => {
   const { createI18n } = await import('../i18n.mjs')
   const tr = createI18n('tr')
-  assert.equal(tr('doctor.voiceNative.ok', { modules: '@discordjs/opus' }), 'Ses: yerel modüller yüklenebiliyor (@discordjs/opus)')
+  // Görev 38: "ses modülleri" (opusscript is not a native module).
+  assert.equal(tr('doctor.voiceNative.ok', { modules: 'opusscript' }), 'Ses: ses modülleri yüklenebiliyor (opusscript)')
 })

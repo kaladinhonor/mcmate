@@ -2,7 +2,7 @@
   "$comment": "Single source of the mcmate harness plugins (Gorev 15). tools/plugin-build.mjs turns it into thin per-harness manifests under dist/plugin/<harness>/; tools/plugin-validate.mjs checks them. Skills live in plugin/skills/<name>/SKILL.md; the OpenCode server plugin in plugin/opencode/index.js. Görev 25: harnessClass is the one harness -> class table (1 = a harness plugin delivers events as prompts, 2 = mcmate drives the harness over ACP, 3 = the model polls wait_for_events); the build sets MCMATE_HARNESS_CLASS in the MCP env and, for class 1, uses promptClass1 and the <!-- mcmate:class1 --> blocks of the skills.",
   "name": "mcmate",
   "displayName": "mcmate",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Play Minecraft with an AI companion: the mcmate MCP server (bot body, skills, memory, game events) plus skills, commands and a background-service hook.",
   "shortDescription": "An AI companion that plays Minecraft with you",
   "author": { "name": "mcmate contributors" },

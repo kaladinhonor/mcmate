@@ -65,7 +65,7 @@ export function harnessVersion(command, { run = spawnSync, env = process.env, pl
 export const MIN_NODE_MAJOR = 24
 /** The voice bridge's @discordjs/voice needs this Node (packages/voice engines); C40-a / A34-4. */
 export const VOICE_MIN_NODE = '24.17.0'
-const versionAtLeast = (v, min) => {
+export const versionAtLeast = (v, min) => {
   const a = String(v).split('.').map(Number), b = min.split('.').map(Number)
   for (let i = 0; i < 3; i++) if ((a[i] || 0) !== b[i]) return (a[i] || 0) > b[i]
   return true
@@ -394,8 +394,13 @@ export function updateCheckLine(u) {
   return u.available ? { id: 'update', level: 'warn', key: 'doctor.update.available', vars } : { id: 'update', level: 'ok', key: 'doctor.update.current', vars }
 }
 
-/** Native modules of Discord voice and the local speech models (optional: without them voice stays off). */
-export const VOICE_NATIVE_MODULES = Object.freeze(['@discordjs/opus', 'sherpa-onnx-node'])
+/**
+ * Modules of Discord voice and the local speech models (without them voice stays off). Görev 38: Opus comes from
+ * opusscript (libopus compiled to WebAssembly, no install script) instead of @discordjs/opus, whose install script
+ * newer npm versions block and whose build tool pulled deprecated and vulnerable packages into every install.
+ * prism-media still prefers @discordjs/opus when a source checkout has it.
+ */
+export const VOICE_NATIVE_MODULES = Object.freeze(['opusscript', 'sherpa-onnx-node'])
 
 /** Folders the voice native modules are resolved from: the voice package of either layout, then the code folder. */
 export function voiceNativeBases(root, codeRoot = CHECKOUT, exists = fs.existsSync) {
@@ -439,8 +444,9 @@ export function probeNativeModules({ bases, modules = VOICE_NATIVE_MODULES, run 
 }
 
 /**
- * Görev 30 (contract §5): the voice native modules line. npm 11 and newer skip dependency install scripts by default,
- * so a global install may lack the @discordjs/opus binary; sherpa-onnx-node comes as an optional platform package.
+ * Görev 30 (contract §5): the voice modules line. Görev 38: no voice module needs an install script any more
+ * (opusscript is plain JS + WebAssembly; sherpa-onnx-node comes as an optional platform package), so a reinstall
+ * restores a missing one.
  * Missing: WARN when voice is configured (Discord voice on, or a `voice` section), else SKIP (information). Never FAIL:
  * mcmate runs without voice. `probe`: injectable () -> probeNativeModules() result.
  */
@@ -454,7 +460,7 @@ export function voiceNativeCheck({ cfg, root, kind, codeRoot = CHECKOUT, probe }
   const vars = {
     missing: missing.map((m) => m.name).join(', '),
     errors: missing.map((m) => `${m.name}: ${m.found ? m.error ?? 'error' : 'not installed'}`).join('; '),
-    hint: packaged ? 'npm i -g mcmate --allow-scripts=@discordjs/opus' : 'npm rebuild @discordjs/opus',
+    hint: packaged ? 'npm i -g mcmate' : 'npm install',
     dir: codeRoot,
   }
   if (used) return { id: 'voice.native', level: 'warn', key: packaged ? 'doctor.voiceNative.missing.packaged' : 'doctor.voiceNative.missing.source', vars }
@@ -636,7 +642,8 @@ export async function runDoctor({
         const vars = { spent: usd(s.spent), limit: usd(b.monthlyUsd), left: usd(s.left), player: usd(s.player), advisor: usd(s.advisor), today: usd(s.today), daily: s.dailyUsd === null ? '-' : usd(s.dailyUsd), onLimit: b.onLimit ?? 'pause', month: s.month, file: s.file }
         add('budget.month', s.left > 0 ? 'ok' : 'warn', s.left > 0 ? 'doctor.budget.month' : 'doctor.budget.exhausted', vars)
       }
-    } else add('budget.month', paid ? 'warn' : 'skip', paid ? 'doctor.budget.noneApiKey' : 'doctor.budget.none', {})
+    // Görev 39: no monthly limit is a choice the wizard offers ("No limit"), so it is an information line, not a warning.
+    } else add('budget.month', 'skip', paid ? 'doctor.budget.noneApiKey' : 'doctor.budget.none', {})
   }
 
   // A33-1: 0.1.0 has no external plugin loader; a plugins list in the settings is ignored.
@@ -678,7 +685,12 @@ export async function runDoctor({
       add('connection', 'ok', 'doctor.connection.ok', { host: plan.host, port: plan.port, profile: plan.ad })
     } catch (e) {
       const code = String(e?.code ?? '')
-      if (CONNECTION_REFUSALS.has(code)) { planned = true; add('connection', 'fail', 'doctor.connection.refused', { host: server.host ?? '-', code, reason: String(e?.message ?? e).slice(0, 200) }) }
+      // Görev 39: a missing owner permission gets its own plain line (the reason text of the plan asked for --real,
+      // which a recorded permission now implies).
+      // Görev 40 (E02): a permission recorded for another target, or without host + port, is named as such.
+      const perm = typeof connection.ownerPermissionStatus === 'function' ? connection.ownerPermissionStatus(server) : 'none'
+      if (CONNECTION_REFUSALS.has(code) && code !== 'NOT_STRICT' && (perm === 'unbound' || perm === 'mismatch')) { planned = true; add('connection', 'fail', perm === 'mismatch' ? 'doctor.permission.otherServer' : 'doctor.permission.reconfirm', { host: server.host ?? '-', port: server.port ?? 25565, code }) }
+      else if (CONNECTION_REFUSALS.has(code)) { planned = true; add('connection', 'fail', code === 'NOT_STRICT' ? 'doctor.connection.refused' : 'doctor.connection.needsPermission', { host: server.host ?? '-', code, reason: String(e?.message ?? e).slice(0, 200) }) }
       // Görev 26 (class 5): the other connection-plan refusals (forbidden account, in-game name not known yet, no
       // profile) used to vanish here; `mcmate start` would then stop with no doctor line to explain it. Warning only:
       // the supervisor's own check stays the gate. Errors without a plan code (profile file not there) keep the older
@@ -687,9 +699,10 @@ export async function runDoctor({
     }
   }
   if (!planned && server && !isLoopbackHostName(server.host)) {
+    // Without the compiled supervisor (no rule to load): only a record naming this host and port counts.
     const p = server.ownerPermission
-    const okPerm = p?.confirmed === true && (!p.host || p.host.toLowerCase() === String(server.host).toLowerCase())
-    add('permission', okPerm ? 'ok' : real ? 'fail' : 'warn', okPerm ? 'doctor.permission.ok' : 'doctor.permission.missing', { host: server.host, at: p?.confirmedAt ?? '-' })
+    const okPerm = p?.confirmed === true && String(p.host ?? '').toLowerCase() === String(server.host).toLowerCase() && Number(p.port) === Number(server.port ?? 25565)
+    add('permission', okPerm ? 'ok' : real ? 'fail' : 'warn', okPerm ? 'doctor.permission.ok' : p?.confirmed === true ? 'doctor.permission.reconfirm' : 'doctor.permission.missing', { host: server.host, port: server.port ?? 25565, at: p?.confirmedAt ?? '-' })
   }
 
   // Ports
