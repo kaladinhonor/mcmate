@@ -161,9 +161,9 @@ test('Görev 43 C: tracker — queued while lines come, over on the respawn to t
   assert.equal(tr2.current(), undefined)
 })
 
-test('Görev 43 C: a login may wait 60 min in a server queue by default (MCMATE_QUEUE_WAIT_MIN overrides)', async () => {
+test('Görev 43 C: a login may wait 30 min in a server queue by default (MCMATE_QUEUE_WAIT_MIN overrides)', async () => {
   const { queueWaitMs } = await import('./body/connection.js')
-  assert.equal(queueWaitMs({}), 60 * 60_000)
-  assert.equal(queueWaitMs({ MCMATE_QUEUE_WAIT_MIN: '30' }), 30 * 60_000)
-  assert.equal(queueWaitMs({ MCMATE_QUEUE_WAIT_MIN: 'x' }), 60 * 60_000)
+  assert.equal(queueWaitMs({}), 30 * 60_000)
+  assert.equal(queueWaitMs({ MCMATE_QUEUE_WAIT_MIN: '120' }), 120 * 60_000)
+  assert.equal(queueWaitMs({ MCMATE_QUEUE_WAIT_MIN: 'x' }), 30 * 60_000)
 })

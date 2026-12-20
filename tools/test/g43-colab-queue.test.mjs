@@ -1,10 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import { GAME_WATCH, queueText, queueEtaMin } from '../mcmate/colab-remote.mjs'
+import { GAME_WATCH, queueText, queueEtaMin, queueWaitMs } from '../mcmate/colab-remote.mjs'
 
-test('Görev 43 C: colab remote start waits up to 60 min while the bot is in a server queue', () => {
-  assert.equal(GAME_WATCH.queueWaitMs, 60 * 60_000)
+test('Görev 43 C: colab remote start waits up to 30 min (MCMATE_QUEUE_WAIT_MIN) while the bot is in a server queue', () => {
+  assert.equal(GAME_WATCH.queueWaitMs, 30 * 60_000)
+  assert.equal(queueWaitMs({}), 30 * 60_000)
+  assert.equal(queueWaitMs({ MCMATE_QUEUE_WAIT_MIN: '120' }), 120 * 60_000)
   assert.equal(GAME_WATCH.waitMs, 3 * 60_000)
   assert.equal(queueText({ position: 647, total: 711, etaSec: 647 }), '647/711')
   assert.equal(queueText({ position: 733 }), '733')

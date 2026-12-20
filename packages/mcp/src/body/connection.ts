@@ -26,10 +26,10 @@ export function serverLoginText(bot: Pick<Bot, 'on' | 'removeListener'>, listene
   return () => bot.removeListener('messagestr', h as any)
 }
 
-/** Görev 43 C: how long a login may wait in a server join queue (MCMATE_QUEUE_WAIT_MIN, default 60). */
+/** Görev 43 C: how long a login may wait in a server join queue (MCMATE_QUEUE_WAIT_MIN, default 30). */
 export function queueWaitMs(env: NodeJS.ProcessEnv = process.env): number {
   const min = Number(env.MCMATE_QUEUE_WAIT_MIN)
-  return (Number.isFinite(min) && min > 0 ? Math.min(min, 24 * 60) : 60) * 60_000
+  return (Number.isFinite(min) && min > 0 ? Math.min(min, 24 * 60) : 30) * 60_000
 }
 
 export async function connect(body: MineflayerBody): Promise<void> {
