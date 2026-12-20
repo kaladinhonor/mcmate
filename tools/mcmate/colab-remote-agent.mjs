@@ -16,15 +16,18 @@
 //                                     starts `mcmate colab run` detached (its own saves stay on the VM); the secrets
 //                                     file (NAME=value lines) is read into the bot's environment and deleted at once
 //   stop-bot [--wait-sec N]           SIGTERM to `colab run` (safe exit + its own last save), waits for the exit
-//   login                             Görev 41 EK2: the bot's Microsoft sign-in from bot.log: { state: 'none' | 'pending'
-//                                     (link, code, url, expires) | 'done' | 'failed' } (also part of wait and status)
+//   patches                           Codex 11 E09: the MCP patch check (checkPatches) of the installed code
+//   login                             Görev 41 EK2: the bot's Microsoft sign-in: { state: 'none' | 'pending' (link, code,
+//                                     url, expires) | 'done' | 'failed' } (also part of wait and status), read from the
+//                                     structured event file of this start (login.json; Codex 11 E06), not bot.log
 //
 // Work folder (default /content/mcmate-remote, --work): agent.json (acked list, pending delta, bot pid), outbox/,
 // bot.log, delta.lock (one delta at a time: a second one while the first runs answers { busy: true }).
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
-import { fileURLToPath } from 'node:url'
+import { randomUUID } from 'node:crypto'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { performance } from 'node:perf_hooks'
 import { buildDelta, ackFromSnapshot, notesPrefixes, isImportant, EMPTY_ACK } from './colab-delta.mjs'
 import { loadState, candidates, readVerified } from './colab-state-storage.mjs'
@@ -36,39 +39,11 @@ const HERE = path.dirname(fileURLToPath(import.meta.url))
 const DEFAULT_ROOT = path.resolve(HERE, '..', '..')
 export const DEFAULT_WORK = '/content/mcmate-remote'
 
-// ---------------------------------------------------------------- Microsoft sign-in in bot.log (Görev 41 EK2)
+// ---------------------------------------------------------------- Microsoft sign-in events (Görev 41 EK2, Codex 11 E06)
 
-const LOCALES = path.resolve(HERE, '..', '..', 'locales')
-const reEscape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-let loginPatterns
-/**
- * The sign-in lines of every catalog (the bot's language is its own setting): the device-code message as a regex
- * with its placeholders captured, and the plain prefixes of "signed in" and "did not finish".
- */
-function loginMarkers() {
-  if (loginPatterns) return loginPatterns
-  const codes = []
-  const done = []
-  const failed = []
-  let names = []
-  try { names = fs.readdirSync(LOCALES).filter((n) => n.endsWith('.json')) } catch { /* none */ }
-  for (const n of names) {
-    let cat
-    try { cat = JSON.parse(fs.readFileSync(path.join(LOCALES, n), 'utf8')) } catch { continue }
-    const tpl = cat['msLogin.code']
-    if (typeof tpl === 'string') {
-      const keys = []
-      const re = reEscape(tpl).replace(/\\\{(\w+)\\\}/g, (_, k) => { keys.push(k); return k === 'expires' ? '(.+?)' : '(\\S+?)' })
-      codes.push({ re: new RegExp(`${re}(?:\\r?\\n|$)`), keys })
-    }
-    const head = (k) => { const v = cat[k]; return typeof v === 'string' ? v.split('{')[0].trim() : '' }
-    if (head('msLogin.done').length >= 6) done.push(head('msLogin.done'))
-    for (const k of ['colab.msLoginFailed', 'msLogin.error.attempts', 'msLogin.error.noProfile']) if (head(k).length >= 6) failed.push(head(k))
-  }
-  loginPatterns = { codes, done, failed }
-  return loginPatterns
-}
-const LINK_RE = /https:\/\/(?:www\.)?microsoft\.com\/link\?otc=[A-Za-z0-9-]+/
+/** The structured sign-in event file in the work folder; ms-login.mjs writes it (MCMATE_LOGIN_EVENTS). */
+export const LOGIN_EVENTS_FILE = 'login.json'
+const LINK_RE = /^https:\/\/(?:www\.)?microsoft\.com\/link\?otc=[A-Za-z0-9-]+$/
 
 /** The VM's state folder 0700 and its snapshot files 0600 (best effort; Görev 41 EK2). */
 export function lockStateDir(stateDir) {
@@ -80,41 +55,22 @@ export function lockStateDir(stateDir) {
 }
 
 /**
- * The newest device-code prompt in <work>/bot.log and what followed it. Reads only the log (its last 256 KB), never
- * the token cache. → { state: 'none' } | { state: 'pending', link, code, url?, expires? } | { state: 'done' } | { state: 'failed' }
+ * Codex 11 E06: the sign-in state of THIS bot start, from the structured event file that ms-login writes
+ * (<work>/login.json, { run, state, link?, code?, url?, expires?, at }), never from free log text (a player's chat line
+ * or a diagnostic in bot.log could hold a Microsoft link). An event of another start (its run id is not `runId`) and a
+ * pending event whose link is not a microsoft.com/link device-code link count as no prompt.
+ * → { state: 'none' } | { state: 'pending', link, code, url?, expires? } | { state: 'done' } | { state: 'failed' }
  */
-export function loginState(work) {
-  let text
-  try {
-    const f = path.join(work, 'bot.log')
-    const size = fs.statSync(f).size
-    const fd = fs.openSync(f, 'r')
-    try {
-      const len = Math.min(size, 256 * 1024)
-      const buf = Buffer.alloc(len)
-      fs.readSync(fd, buf, 0, len, size - len)
-      text = buf.toString('utf8')
-    } finally { fs.closeSync(fd) }
-  } catch { return { state: 'none' } }
-  const lines = text.split(/\r?\n/)
-  let at = -1
-  for (let i = 0; i < lines.length; i++) if (LINK_RE.test(lines[i])) at = i
-  if (at < 0) return { state: 'none' }
-  const { codes, done, failed } = loginMarkers()
-  const after = lines.slice(at + 1)
-  if (after.some((l) => done.some((p) => l.includes(p)))) return { state: 'done' }
-  if (after.some((l) => failed.some((p) => l.includes(p)))) return { state: 'failed' }
-  const link = LINK_RE.exec(lines[at])[0]
-  const out = { state: 'pending', link, code: new URL(link).searchParams.get('otc') }
-  // the full message (it spans lines): the code and the address to type it at, when the page asks
-  const from = Math.max(0, at - 1)
-  const chunk = lines.slice(from, at + 4).join('\n')
-  for (const c of codes) {
-    const m = c.re.exec(chunk)
-    if (!m) continue
-    c.keys.forEach((k, i) => { if (k === 'code' || k === 'url' || k === 'expires') out[k] = m[i + 1] })
-    break
-  }
+export function loginState(work, runId) {
+  if (typeof runId !== 'string' || !runId) return { state: 'none' }
+  const ev = readJson(path.join(work, LOGIN_EVENTS_FILE), null)
+  if (!ev || typeof ev !== 'object' || ev.run !== runId) return { state: 'none' }
+  if (ev.state === 'done' || ev.state === 'failed') return { state: ev.state }
+  if (ev.state !== 'pending' || typeof ev.link !== 'string') return { state: 'none' }
+  const m = LINK_RE.exec(ev.link)
+  if (!m || m[0] !== ev.link) return { state: 'none' }
+  const out = { state: 'pending', link: ev.link, code: typeof ev.code === 'string' ? ev.code : new URL(ev.link).searchParams.get('otc') }
+  for (const k of ['url', 'expires']) if (typeof ev[k] === 'string') out[k] = ev[k]
   return out
 }
 
@@ -146,8 +102,12 @@ export async function healthProbe(root, timeoutMs = 3000) {
   const t0 = performance.now()
   try {
     const r = await fetch(`http://127.0.0.1:${port}/health`, { signal: AbortSignal.timeout(timeoutMs) })
-    await r.text()
-    return { ok: r.ok, ms: Math.round(performance.now() - t0) }
+    const text = await r.text()
+    // Codex 11 E09: the supervisor answers 200 also when it has problems (ok:false, sorunlar, a stopped MCP): the body
+    // decides. Only the fields the device reads go back (no model names, spend or identities).
+    let body = null
+    try { const j = JSON.parse(text); if (j && typeof j === 'object') body = { ok: j.ok === true, sorunlar: Array.isArray(j.sorunlar) ? j.sorunlar.map(String).slice(0, 20) : [], mcp: j.mcp && typeof j.mcp === 'object' ? { connected: j.mcp.connected ?? null, connectionState: j.mcp.connectionState ?? null } : null } } catch { /* not JSON */ }
+    return { ok: r.ok && body?.ok === true, httpOk: r.ok, ms: Math.round(performance.now() - t0), body }
   } catch (e) {
     return { ok: false, ms: null, error: e?.name === 'TimeoutError' ? 'timeout' : String(e?.message ?? e) }
   }
@@ -339,14 +299,14 @@ export async function runAgent(argv, { root = DEFAULT_ROOT, env = process.env, n
       const t0 = performance.now()
       const start = agent.watchSig ?? importantSignature(root, env)
       while (performance.now() - t0 < maxMs) {
-        if (importantSignature(root, env) !== start) return { ok: true, changed: true, waitedMs: Math.round(performance.now() - t0), bot: botInfo(agent), login: loginState(work) }
+        if (importantSignature(root, env) !== start) return { ok: true, changed: true, waitedMs: Math.round(performance.now() - t0), bot: botInfo(agent), login: loginState(work, agent.bot?.runId) }
         await new Promise((r) => setTimeout(r, pollMs))
       }
-      return { ok: true, changed: false, waitedMs: Math.round(performance.now() - t0), bot: botInfo(agent), login: loginState(work) }
+      return { ok: true, changed: false, waitedMs: Math.round(performance.now() - t0), bot: botInfo(agent), login: loginState(work, agent.bot?.runId) }
     }
     case 'status': {
       const health = await healthProbe(root)
-      return { ok: true, bot: botInfo(agent), login: loginState(work), health, ackedId: agent.acked?.id ?? '', ackedAt: agent.acked?.at ?? null, lastDeltaAt: agent.lastDeltaAt ?? null, pending: agent.pending ? agent.pending.id : null }
+      return { ok: true, bot: botInfo(agent), login: loginState(work, agent.bot?.runId), health, ackedId: agent.acked?.id ?? '', ackedAt: agent.acked?.at ?? null, lastDeltaAt: agent.lastDeltaAt ?? null, pending: agent.pending ? agent.pending.id : null }
     }
     case 'start-bot': {
       if (agent.bot && alive(agent.bot.pid)) {
@@ -364,18 +324,33 @@ export async function runAgent(argv, { root = DEFAULT_ROOT, env = process.env, n
       if (flags['--answers']) args.push('--answers', String(flags['--answers']))
       if (flags['--real']) args.push('--real')
       const log = fs.openSync(path.join(work, 'bot.log'), 'a')
-      const child = spawn(process.execPath, args, { cwd: root, env: { ...env, ...secrets }, stdio: ['ignore', log, log], detached: true })
+      // Codex 11 E06: the sign-in events of this start go to a file of their own, tagged with this start's run id.
+      const runId = randomUUID()
+      const events = path.join(work, LOGIN_EVENTS_FILE)
+      try { fs.rmSync(events, { force: true }) } catch { /* none */ }
+      const child = spawn(process.execPath, args, { cwd: root, env: { ...env, ...secrets, MCMATE_LOGIN_EVENTS: events, MCMATE_LOGIN_RUN: runId }, stdio: ['ignore', log, log], detached: true })
       for (const k of Object.keys(secrets)) secrets[k] = ''
       child.unref()
       fs.closeSync(log)
-      agent.bot = { pid: child.pid, startedAt: new Date(now()).toISOString() }
+      agent.bot = { pid: child.pid, startedAt: new Date(now()).toISOString(), runId }
       agent.sessionId = agent.sessionId || `remote-${now()}`
       agent.timezone = env.MCMATE_TIMEZONE ?? ''
       save()
       return { ok: true, pid: child.pid, secretNames: Object.keys(secrets).sort() }
     }
+    case 'patches': {
+      // Codex 11 E09: the MCP server's own patch check (packages/mcp/dist/patch-integrity.js), run right after the VM
+      // setup, before the bot starts. A missing checker is a failure too (the check is never skipped).
+      const mcp = path.join(root, 'packages', 'mcp')
+      let pi
+      try { pi = await import(pathToFileURL(path.join(mcp, 'dist', 'patch-integrity.js')).href) } catch (e) { return { ok: false, code: 'patch-check-missing', error: String(e?.message ?? e).slice(0, 500) } }
+      const list = pi.patchListFile(mcp)
+      let st
+      try { st = pi.checkPatches(pi.loadPatchList(list), mcp) } catch (e) { st = { ok: false, checked: 0, problems: [{ file: 'patch-list', status: 'unreadable' }], error: String(e?.message ?? e).slice(0, 300) } }
+      return { ok: st.ok === true, code: st.ok ? undefined : 'patches-mismatch', checked: st.checked, problems: st.problems }
+    }
     case 'login':
-      return { ok: true, ...loginState(work), bot: botInfo(agent) }
+      return { ok: true, ...loginState(work, agent.bot?.runId), bot: botInfo(agent) }
     case 'stop-bot': {
       const waitMs = Math.max(1, Number(flags['--wait-sec'] ?? 300)) * 1000
       const pid = agent.bot?.pid

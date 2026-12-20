@@ -412,7 +412,7 @@ function enoentSpawn() {
   return child
 }
 
-test('B2: makeColabRunner on win32: .cmd through cmd.exe, .exe directly, not found = the name as before', async () => {
+test('B2: makeColabRunner on win32: .cmd through cmd.exe, .exe directly, not found = cli-missing without a spawn (Codex 11 E07)', async () => {
   const a = tmp('runa')
   put(a, 'colab.cmd', '@echo off\n')
   const s1 = spawnSpy()
@@ -432,12 +432,11 @@ test('B2: makeColabRunner on win32: .cmd through cmd.exe, .exe directly, not fou
   assert.deepEqual(s2.calls[0].args, ['sessions'])
   assert.notEqual(s2.calls[0].opts.windowsVerbatimArguments, true)
 
-  // not found: the bare name goes to Node as before (no cmd.exe); Node's ENOENT is 'cli-missing'
+  // not found: Codex 11 E07: the bare name is NOT handed to Node (its own search could use the current folder):
+  // nothing is spawned and the result is 'cli-missing'
   const s3 = spawnSpy()
-  await makeColabRunner({ env: { PATH: tmp('empty') }, platform: 'win32', spawn: s3.fn })(['sessions'])
-  assert.equal(s3.calls[0].cmd, 'colab')
-  assert.deepEqual(s3.calls[0].args, ['sessions'])
-  const r3 = await makeColabRunner({ env: { PATH: tmp('empty') }, platform: 'win32', spawn: enoentSpawn })(['sessions'])
+  const r3 = await makeColabRunner({ env: { PATH: tmp('empty') }, platform: 'win32', spawn: s3.fn })(['sessions'])
+  assert.equal(s3.calls.length, 0)
   assert.equal(r3.error, 'ENOENT')
   assert.equal(classifyCliFailure(r3), 'cli-missing')
 
@@ -577,9 +576,6 @@ test('B3: `mcmate help colab`: "From this computer (recommended)" with the remot
 // Microsoft sign-in cache, notes, ledger, settings: a one-way copy, the device's own files untouched); (b) a device-code
 // sign-in that is still needed on the VM is shown in this terminal and waited for; `remote status` says so too.
 
-const EN = JSON.parse(fs.readFileSync(new URL('../../locales/en.json', import.meta.url), 'utf8'))
-const TR = JSON.parse(fs.readFileSync(new URL('../../locales/tr.json', import.meta.url), 'utf8'))
-const fill = (tpl, v) => tpl.replace(/\{(\w+)\}/g, (_, k) => v[k] ?? `{${k}}`)
 const MS_TOKEN = 'synthetic-ms-cache-token-4102'
 const OK_LEDGER = Object.freeze({ spend: () => null, voice: () => null })
 const LINK = 'https://www.microsoft.com/link?otc=ABCD1234'
@@ -760,29 +756,7 @@ test('EK2 b: `remote status` says when the bot waits for a sign-in (from the loo
   assert.equal(JSON.parse(j.join('\n')).login.state, 'pending')
 })
 
-test('EK2 b: the VM agent reads the sign-in state from bot.log in any language, never the cache', async () => {
-  const { loginState, runAgent: agentRun } = await import('../mcmate/colab-remote-agent.mjs')
-  const work = tmp('work')
-  const log = path.join(work, 'bot.log')
-  assert.deepEqual(loginState(work), { state: 'none' }, 'no log')
-  fs.writeFileSync(log, `${fill(TR['colab.msLoginNeeded'], { dir: '/content/mcmate/data/ms-cache' })}\n${fill(TR['msLogin.start'], { dir: '/content/mcmate/data/ms-cache' })}\n`)
-  assert.equal(loginState(work).state, 'none', 'no link yet')
-  fs.appendFileSync(log, `${fill(TR['msLogin.code'], { link: LINK, url: 'https://www.microsoft.com/link', code: 'ABCD1234', expires: '12:30' })}\n`)
-  const p = loginState(work)
-  assert.equal(p.state, 'pending')
-  assert.equal(p.link, LINK)
-  assert.equal(p.code, 'ABCD1234')
-  assert.equal(p.url, 'https://www.microsoft.com/link')
-  fs.appendFileSync(log, `${fill(EN['msLogin.retry'], { attempt: 1, message: 'timeout' })}\n${fill(EN['msLogin.code'], { link: 'https://www.microsoft.com/link?otc=NEWCODE9', url: 'https://www.microsoft.com/link', code: 'NEWCODE9', expires: '12:45' })}\n`)
-  assert.equal(loginState(work).code, 'NEWCODE9', 'the newest code')
-  fs.appendFileSync(log, `${fill(TR['msLogin.done'], { name: 'Mate', dir: '/content/mcmate/data/ms-cache' })}\n`)
-  assert.deepEqual(loginState(work), { state: 'done' })
-  fs.writeFileSync(log, `${fill(EN['msLogin.code'], { link: LINK, url: 'u', code: 'ABCD1234', expires: 'x' })}\n${EN['colab.msLoginFailed']}\n`)
-  assert.deepEqual(loginState(work), { state: 'failed' })
-  const r = await agentRun(['login', '--work', work], { root: tmp('agentroot') })
-  assert.equal(r.ok, true)
-  assert.equal(r.state, 'failed')
-})
+// Codex 11 E06 (Görev 42): the sign-in state is no longer read from bot.log; see g42-codex11.test.mjs (E06).
 
 test('EK2 a: the VM agent tightens its state folder on init (a small snapshot arrives as a single upload)', { skip: POSIX ? false : 'file modes are POSIX only' }, async () => {
   const { lockStateDir } = await import('../mcmate/colab-remote-agent.mjs')

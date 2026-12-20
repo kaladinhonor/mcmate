@@ -8,7 +8,9 @@
 //                                     also what 0.2.1 picked (Node finds .exe/.com only). Other PATHEXT entries (.ps1,
 //                                     .vbs, .js ...) are never picked for a bare name. A name with its extension or with
 //                                     a folder part is checked as given. The current folder is NOT searched (cmd.exe
-//                                     would, a program started by mcmate must not pick up a file from there).
+//                                     would, a program started by mcmate must not pick up a file from there), and
+//                                     neither is a relative PATH entry (`.`, `bin`, `\\x` without a drive; Codex 11
+//                                     E07): only absolute folders (C:\..., \\server\share\...).
 //   cmdShimCommand(file, args, env)   what to spawn for a .cmd/.bat: `cmd.exe /d /s /c "<line>"` with
 //                                     windowsVerbatimArguments, every argument quoted for the program's argv parser and
 //                                     every cmd meta character escaped with ^ twice: once for `cmd /c`, once for the
@@ -31,6 +33,11 @@ export function envGet(env, name) {
   return k === undefined ? undefined : env[k]
 }
 
+/**
+ * An absolute folder: a drive letter with a separator, or a UNC path. (The search runs for real only on Windows; on
+ * another host, where tests run it, that host's absolute folders count too.)
+ */
+const isAbsDir = (d) => /^[A-Za-z]:[\\/]/.test(d) || /^[\\/]{2}[^\\/]/.test(d) || (process.platform !== 'win32' && path.posix.isAbsolute(d))
 const isFile = (f) => { try { return fs.statSync(f).isFile() } catch { return false } }
 
 /** → { file, shell } (shell: a .cmd/.bat that needs cmd.exe) or null when nothing is found. */
@@ -41,7 +48,7 @@ export function resolveWindowsCommand(name, env = {}, { exists = isFile, delimit
   const ext = path.extname(n).toLowerCase()
   const explicit = Boolean(ext && exts.includes(ext))
   const hasDir = /[\\/]/.test(n) || path.win32.isAbsolute(n)
-  const dirs = hasDir ? [''] : String(envGet(env, 'PATH') ?? '').split(delimiter).map((d) => d.trim().replace(/^"(.*)"$/, '$1')).filter(Boolean)
+  const dirs = hasDir ? [''] : String(envGet(env, 'PATH') ?? '').split(delimiter).map((d) => d.trim().replace(/^"(.*)"$/, '$1')).filter(isAbsDir)
   const shellOf = (f) => /\.(cmd|bat)$/i.test(f)
   // explicit extension: as given, in PATH order
   const passes = explicit ? [[null]] : [exts.filter((e) => e === '.exe' || e === '.com'), exts.filter((e) => e === '.cmd' || e === '.bat')]

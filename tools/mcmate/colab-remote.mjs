@@ -42,6 +42,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import zlib from 'node:zlib'
 import { performance } from 'node:perf_hooks'
+import { createRequire } from 'node:module'
 import { UsageError, subGroupLines } from '../cli-args.mjs'
 import { childEnv } from '../child-env.mjs'
 import { loadInstallEnv, readConfig } from './config-store.mjs'
@@ -51,7 +52,7 @@ import { packTar } from './tar-lite.mjs'
 import { mergeDelta, listId } from './colab-delta.mjs'
 import { CODE_ROOT, installKind, isPackagedKind } from '../install-kind.mjs'
 import { loadState, candidates, readVerified } from './colab-state-storage.mjs'
-import { relInside, stripBom, DEFAULT_KEEP, SNAPSHOT_DIR, MANIFEST_FILE, MANIFEST_BAK_FILE } from './colab-state-plan.mjs'
+import { relInside, stripBom, DEFAULT_KEEP, SNAPSHOT_DIR, MANIFEST_FILE, MANIFEST_BAK_FILE, snapshotName } from './colab-state-plan.mjs'
 import { collectEntries, writeSnapshot } from './colab-state-save.mjs'
 import { RESULT_PREFIX } from './colab-remote-agent.mjs'
 import { resolveWindowsCommand, cmdShimCommand } from './win-command.mjs'
@@ -138,10 +139,12 @@ export function makeColabRunner(ctx) {
   const bin = ctx.env.MCMATE_COLAB_CLI || 'colab'
   const env = { ...childEnv('helper', ctx.env, { platform: ctx.platform }), PYTHONIOENCODING: 'utf-8', NO_COLOR: '1', COLUMNS: '200', TERM: 'dumb' }
   // Görev 41 B2: on Windows the CLI is looked up through PATH + PATHEXT; a .cmd/.bat runs through cmd.exe with every
-  // argument escaped (win-command.mjs), an .exe/.com directly. Not found: the name goes to Node as before (it still
-  // finds what the search cannot see, e.g. an app execution alias; otherwise ENOENT = 'cli-missing').
+  // argument escaped (win-command.mjs), an .exe/.com directly. Codex 11 E07: only the full path found in an absolute
+  // PATH folder (or the path given in MCMATE_COLAB_CLI) is run; nothing found = 'cli-missing' without a spawn (the
+  // bare name is never handed to Node, whose own search could pick up a file from the current folder).
   const win = (ctx.platform ?? process.platform) === 'win32'
-  const found = (win && resolveWindowsCommand(bin, ctx.env)) || { file: bin, shell: false }
+  const found = win ? resolveWindowsCommand(bin, ctx.env) : { file: bin, shell: false }
+  if (!found) return async () => ({ code: null, stdout: '', stderr: '', error: 'ENOENT' })
   return (args, { timeoutMs = 600_000, killGraceMs = 15_000 } = {}) => new Promise((resolve) => {
     let child
     try {
@@ -191,6 +194,19 @@ export function parseSessions(stdout) {
 }
 
 const shortText = (r) => `${r.stderr || ''}${r.stdout || ''}`.trim().split(/\r?\n/).slice(-4).join(' | ').slice(0, 400)
+
+/**
+ * Codex 11 (other checks): a ctx whose out/err mask the known secret values (`values`, a Set filled as they become
+ * known) before anything is printed: the Colab CLI's own error text is shown to the user and may echo one.
+ */
+export function maskingCtx(ctx, values) {
+  const mask = (line) => {
+    let s = String(line)
+    for (const v of values) if (typeof v === 'string' && v.length >= 6) s = s.split(v).join('***')
+    return s
+  }
+  return { ...ctx, out: (l) => ctx.out(mask(l)), err: (l) => ctx.err(mask(l)) }
+}
 
 function cliError(ctx, r, step) {
   const kind = classifyCliFailure(r)
@@ -445,13 +461,18 @@ export function newestValid(stateDir) {
   return null
 }
 
-/** Config object used for the key list: the one inside the snapshot, else the local config file. */
-function configFor(ctx, snap) {
+/**
+ * The settings the VM's bot will run with (Codex 11 E04), for the key list and the sign-in kind: `colab run` keeps
+ * a config restored from the snapshot and writes one from the answers file only when there is none. So: the config
+ * inside the snapshot, else the answers file, else the local config file (the one uploaded without a snapshot).
+ */
+function effectiveConfig(ctx, snap, answers) {
   const localRel = relInside(ctx.root, ctx.configFile)
   if (snap) {
     const e = snap.entries.find((x) => x.path === localRel) ?? snap.entries.find((x) => /^config(\.local)?\.json$/.test(x.path))
     if (e) { try { return JSON.parse(stripBom(e.data.toString('utf8'))) } catch { /* below */ } }
   }
+  if (answers) return { ...answers.answers }
   try { return readConfig(ctx.configFile) } catch { return null }
 }
 
@@ -530,9 +551,13 @@ export function answersForVm(answers) {
 export function packInstall(codeRoot, { kind = 'source' } = {}) {
   const packaged = isPackagedKind(kind)
   let bundled = new Set()
+  // Codex 11 E09: the package folders of the patched files as they really resolve (a patched dependency of a bundled
+  // module, e.g. prismarine-physics, is hoisted next to it but is not in bundleDependencies).
+  const patched = packaged ? patchedPackageDirs(codeRoot) : { dirs: [], problems: [] }
   if (packaged) {
     try { bundled = new Set(JSON.parse(stripBom(fs.readFileSync(path.join(codeRoot, 'package.json'), 'utf8'))).bundleDependencies ?? []) } catch { /* none */ }
   }
+  const onPatchedPath = (rel) => patched.dirs.some((d) => d === rel || d.startsWith(`${rel}/`) || rel.startsWith(`${d}/`))
   const ownDeny = packaged ? new Set([...CODE_DENY_DIRS].filter((d) => d !== 'dist' && d !== 'node_modules')) : CODE_DENY_DIRS
   const allowed = (rel) => {
     const parts = rel.split('/')
@@ -547,6 +572,7 @@ export function packInstall(codeRoot, { kind = 'source' } = {}) {
     if (packaged && parts[0] === 'node_modules') {
       if (parts.length === 1) return true
       const top = parts[1].startsWith('@') ? (parts.length === 2 ? null : `${parts[1]}/${parts[2]}`) : parts[1]
+      if (onPatchedPath(rel)) return true
       return top === null ? [...bundled].some((b) => b.startsWith(`${parts[1]}/`)) : bundled.has(top)
     }
     return !(name === 'node_modules' || ownDeny.has(name) || name === '.git' || name.startsWith('.tmp'))
@@ -563,11 +589,45 @@ export function packInstall(codeRoot, { kind = 'source' } = {}) {
     }
   }
   walk(codeRoot, '')
-  return { buf: zlib.gzipSync(packTar(entries)), files: entries.length, paths: entries.map((e) => e.path) }
+  return { buf: zlib.gzipSync(packTar(entries)), files: entries.length, paths: entries.map((e) => e.path), patchedDirs: patched.dirs, patchProblems: patched.problems }
 }
 
-/** What a code upload lacks to run on the VM ([] = complete). Checked before a machine is opened (Görev 35 E07). */
-export function codePackProblems(kind, paths) {
+/**
+ * Codex 11 E09: every target of packages/mcp/vendor-patches.json of an installed package, resolved the way the MCP
+ * server resolves it (patch-integrity.ts: from packages/mcp, `kimden` first), checked against its patched sha256 on
+ * this device. → { dirs: package folders relative to codeRoot (posix), problems: ['<pkg>/<file>: <why>'] }
+ */
+export function patchedPackageDirs(codeRoot) {
+  const mcp = path.join(codeRoot, 'packages', 'mcp')
+  let list
+  try { list = JSON.parse(stripBom(fs.readFileSync(path.join(mcp, 'vendor-patches.json'), 'utf8'))).yamalar } catch { list = null }
+  if (!Array.isArray(list) || !list.length) return { dirs: [], problems: ['packages/mcp/vendor-patches.json: unreadable'] }
+  const dirs = new Set()
+  const problems = []
+  const req = createRequire(path.join(mcp, 'package.json'))
+  for (const y of list) {
+    const label = `${y?.paket}/${y?.dosya}`
+    let dir
+    try {
+      const from = y.kimden ? createRequire(req.resolve(`${y.kimden}/package.json`)) : req
+      dir = path.dirname(from.resolve(`${y.paket}/package.json`))
+    } catch { problems.push(`${label}: not found`); continue }
+    const rel = path.relative(codeRoot, dir).split(path.sep).join('/')
+    if (!rel || rel.startsWith('../') || rel === '..' || path.isAbsolute(rel) || !rel.startsWith('node_modules/')) { problems.push(`${label}: resolves outside the install (${dir})`); continue }
+    dirs.add(rel)
+    let h = null
+    try { h = crypto.createHash('sha256').update(fs.readFileSync(path.join(dir, y.dosya))).digest('hex') } catch { /* missing */ }
+    if (h === null) problems.push(`${label}: missing`)
+    else if (h !== y.yamali) problems.push(`${label}: not the patched file here (sha256 ${h.slice(0, 12)})`)
+  }
+  return { dirs: [...dirs].sort(), problems }
+}
+
+/**
+ * What a code upload lacks to run on the VM ([] = complete). Checked before a machine is opened (Görev 35 E07).
+ * `patchProblems` (packInstall, installed package): patched files that are not right on this device (Codex 11 E09).
+ */
+export function codePackProblems(kind, paths, patchProblems = []) {
   const have = new Set(paths)
   const missing = ['package.json', 'tools/cli.mjs', 'tools/mcmate/colab-remote-agent.mjs'].filter((p) => !have.has(p))
   if (isPackagedKind(kind)) {
@@ -576,6 +636,7 @@ export function codePackProblems(kind, paths) {
     if (!have.has('package-lock.json') && !have.has('npm-shrinkwrap.json')) missing.push('package-lock.json')
     if (!paths.some((p) => /^packages\/[^/]+\/package\.json$/.test(p))) missing.push('packages/*/package.json')
   }
+  if (isPackagedKind(kind)) missing.push(...patchProblems)
   return missing
 }
 
@@ -653,11 +714,12 @@ export function isSeedRel(rel, { withConfig = true, configRel = null } = {}) {
 const SEED_SECRET = /^(data\/ms-cache\/|secrets\/)/
 
 /**
- * One-way seed: snapshot 1 of the device's state folder, made from this install's own files (read only: no restore
- * marker, nothing written in the install except the usual temporary SQLite/ledger stage, removed again). Sign-in
- * caches and logins get mode 0600 inside the archive. → { ok, paths } | { ok: false, code, error }
+ * One-way seed: snapshot 1, made from this install's own files (read only: no restore marker, nothing written in the
+ * install except the usual temporary SQLite/ledger stage, removed again) into `seedDir`, a folder of this start only
+ * (Codex 11 E01): the device's state folder gets it only when the start succeeded (commitSeed). Sign-in caches and
+ * logins get mode 0600 inside the archive. → { ok, paths, bytes } | { ok: false, code, error }
  */
-export async function seedFromDevice(ctx, o, { withConfig = true, timezone = '' } = {}) {
+export async function seedFromDevice(ctx, o, seedDir, { withConfig = true, timezone = '' } = {}) {
   const warnings = []
   const env = ctx.configExplicit ? { ...ctx.env, MCMATE_CONFIG: ctx.configExplicit } : ctx.env
   const configRel = relInside(ctx.root, ctx.configFile)
@@ -665,16 +727,87 @@ export async function seedFromDevice(ctx, o, { withConfig = true, timezone = '' 
   if (!got.ok) return { ok: false, code: got.code, error: got.error }
   if (!got.entries.length) return { ok: false, code: 'empty', error: 'no state files on this device' }
   const entries = got.entries.map((e) => (SEED_SECRET.test(e.path) ? { ...e, mode: 0o600 } : e))
-  fs.mkdirSync(path.join(o.stateDir, SNAPSHOT_DIR), { recursive: true })
-  const r = writeSnapshot({ stateDir: o.stateDir, state: loadState(o.stateDir), entries, budgeted: got.plan.budgeted, seq: 1, savedAt: new Date(nowMs(ctx)).toISOString(), sessionId: 'device-seed', reason: 'seed', keep: o.keep ?? DEFAULT_KEEP, timezone, installRoot: ctx.root, warnings })
-  if (!r.ok) { dropSeed(o.stateDir); return { ok: false, code: r.code ?? 'write-failed', error: r.error } }
-  return { ok: true, paths: entries.map((e) => e.path) }
+  fs.mkdirSync(path.join(seedDir, SNAPSHOT_DIR), { recursive: true, mode: 0o700 })
+  const r = writeSnapshot({ stateDir: seedDir, state: loadState(seedDir), entries, budgeted: got.plan.budgeted, seq: 1, savedAt: new Date(nowMs(ctx)).toISOString(), sessionId: 'device-seed', reason: 'seed', keep: o.keep ?? DEFAULT_KEEP, timezone, installRoot: ctx.root, warnings })
+  if (!r.ok) return { ok: false, code: r.code ?? 'write-failed', error: r.error }
+  let bytes = 0
+  try { bytes = fs.statSync(path.join(seedDir, SNAPSHOT_DIR, snapshotName(1))).size } catch { /* shown as 0 */ }
+  return { ok: true, paths: entries.map((e) => e.path), bytes }
 }
 
-/** Removes a seed made by a start that then failed (the folder had no record before it). */
-function dropSeed(stateDir) {
-  for (const n of [MANIFEST_FILE, MANIFEST_BAK_FILE]) { try { fs.rmSync(path.join(stateDir, n), { force: true }) } catch { /* gone */ } }
-  try { fs.rmSync(path.join(stateDir, SNAPSHOT_DIR), { recursive: true, force: true }) } catch { /* gone */ }
+/**
+ * The start lock of a state folder (Codex 11 E01): one `colab remote start` at a time per state folder. → { release }
+ * or { heldBy: pid } while a live process holds it (the lock of a dead process is taken over). The lock names this
+ * call by a random token as well, so a second start in the same process is refused too.
+ */
+export function takeStartLock(o) {
+  const f = path.join(o.remoteDir, 'start.lock')
+  fs.mkdirSync(o.remoteDir, { recursive: true })
+  const mine = `${process.pid} ${crypto.randomBytes(8).toString('hex')}`
+  for (let i = 0; i < 2; i++) {
+    try {
+      const fd = fs.openSync(f, 'wx', 0o600)
+      try { fs.writeSync(fd, mine) } finally { fs.closeSync(fd) }
+      return { release: () => { try { if (fs.readFileSync(f, 'utf8') === mine) fs.rmSync(f, { force: true }) } catch { /* gone */ } } }
+    } catch (e) {
+      if (e.code !== 'EEXIST') throw e
+      let pid = NaN
+      try { pid = Number(fs.readFileSync(f, 'utf8').trim().split(/\s+/)[0]) } catch { /* unreadable: stale */ }
+      if (pidAlive(pid)) return { heldBy: pid }
+      try { fs.rmSync(f, { force: true }) } catch { /* taken meanwhile */ }
+    }
+  }
+  return { heldBy: null }
+}
+
+/**
+ * Moves the seed of a successful start into the device's state folder (Codex 11 E01). Only when the folder still has
+ * no record: a record written meanwhile by someone else (a newer generation) is never touched, the seed is then not
+ * kept (the sync loop's first transfer finds no matching base and makes a full one). The moved archive and manifest
+ * are read back; if they do not read back as the newest valid snapshot, exactly the files moved here (same checksum)
+ * are removed again. → 'kept' | 'record-exists' | 'failed'
+ */
+export function commitSeed(stateDir, seedDir, snap) {
+  if (!noRecord(stateDir)) return 'record-exists'
+  const file = snap.cand.file
+  const from = path.join(seedDir, SNAPSHOT_DIR, file)
+  const to = path.join(stateDir, SNAPSHOT_DIR, file)
+  const manFrom = path.join(seedDir, MANIFEST_FILE)
+  const manTo = path.join(stateDir, MANIFEST_FILE)
+  let archiveSha
+  let manBody
+  try {
+    archiveSha = crypto.createHash('sha256').update(fs.readFileSync(from)).digest('hex')
+    manBody = fs.readFileSync(manFrom)
+    fs.mkdirSync(path.join(stateDir, SNAPSHOT_DIR), { recursive: true })
+    if (fs.existsSync(to)) return 'record-exists'
+    fs.renameSync(from, to)
+    if (fs.existsSync(manTo)) { undoSeedFiles(to, archiveSha, null, null); return 'record-exists' }
+    const tmp = `${manTo}.${process.pid}.seed.tmp`
+    fs.writeFileSync(tmp, manBody)
+    fs.renameSync(tmp, manTo)
+  } catch {
+    undoSeedFiles(to, archiveSha, manTo, manBody)
+    return 'failed'
+  }
+  const nv = newestValid(stateDir)
+  if (nv && nv.cand.seq === snap.cand.seq && listId(nv.meta.files) === listId(snap.meta.files)) return 'kept'
+  undoSeedFiles(to, archiveSha, manTo, manBody)
+  return 'failed'
+}
+
+/** Removes a moved seed archive / manifest only when the file is still exactly what this start put there. */
+function undoSeedFiles(archive, archiveSha, manifest, manBody) {
+  const same = (f, test) => { try { return test(fs.readFileSync(f)) } catch { return false } }
+  if (archive && archiveSha && same(archive, (b) => crypto.createHash('sha256').update(b).digest('hex') === archiveSha)) { try { fs.rmSync(archive, { force: true }) } catch { /* gone */ } }
+  if (manifest && manBody && same(manifest, (b) => b.equals(manBody))) { try { fs.rmSync(manifest, { force: true }) } catch { /* gone */ } }
+}
+
+/** Removes the private seed folders of this state folder (the caller holds the start lock: none is in use). */
+function dropSeedDirs(o) {
+  let names = []
+  try { names = fs.readdirSync(o.remoteDir).filter((n) => /^seed-/.test(n)) } catch { return }
+  for (const n of names) { try { fs.rmSync(path.join(o.remoteDir, n), { recursive: true, force: true }) } catch { /* best effort */ } }
 }
 
 /** The kinds of state in a seed, as words for one line. */
@@ -694,7 +827,7 @@ export const LOGIN_WATCH = Object.freeze({ detectMs: 120_000, waitMs: 15 * 60_00
 /**
  * After the bot started: reads the sign-in state on the VM (agent `login`, from bot.log) until there is no prompt
  * for detectMs, or the sign-in is done / failed, or waitMs passed. A prompt is printed here once per link.
- * → 'none' | 'done' | 'pending' (still waiting) | 'failed'
+ * → 'none' | 'done' | 'pending' (still waiting) | 'failed' | 'bot-exited' (the agent reports the bot process stopped)
  */
 async function watchLogin(ctx, remote) {
   const { t } = ctx
@@ -702,6 +835,8 @@ async function watchLogin(ctx, remote) {
   let shown = null
   for (;;) {
     const r = await remote.agent(['login', '--work', VM.work], { timeoutSec: 60, retries: 1 })
+    // Codex 11 E05: the bot process is gone (the agent says so): no sign-in is coming, the start fails.
+    if (r?.ok && r.bot && r.bot.running === false) return 'bot-exited'
     const st = r?.ok ? r.state : 'unknown'
     if (st === 'done') { if (shown) ctx.out(t('colabRemote.msLoginDone')); return 'done' }
     if (st === 'failed') return 'failed'
@@ -710,6 +845,37 @@ async function watchLogin(ctx, remote) {
       if (nowMs(ctx) - t0 >= LOGIN_WATCH.waitMs) { ctx.err(t('colabRemote.msLoginStillWaiting', { link: shown })); return 'pending' }
     } else if (nowMs(ctx) - t0 >= LOGIN_WATCH.detectMs) return 'none'
     await (ctx.sleep ?? sleep)(LOGIN_WATCH.pollMs)
+  }
+}
+
+/** How long `start` waits for the bot to be in the game (first poll of the MCP server, Microsoft sign-in done). */
+export const GAME_WATCH = Object.freeze({ waitMs: 3 * 60_000, pollMs: 5000 })
+
+/**
+ * Codex 11 E09: reads the supervisor's /health through the agent (`status`): mcp.connected, mcp.connectionState and
+ * sorunlar. → { result: 'connected' | 'stopped' (a stopped_* MCP state: it does not recover by itself) |
+ * 'bot-exited' | 'unverified' (no answer in time, no MCP, or an agent that does not report health), state?, problems? }
+ */
+async function watchGame(ctx, remote) {
+  const t0 = nowMs(ctx)
+  let last = {}
+  for (;;) {
+    const r = await remote.agent(['status', '--work', VM.work], { timeoutSec: 60, retries: 1 })
+    if (r?.ok) {
+      if (r.bot && r.bot.running === false) return { result: 'bot-exited' }
+      if (r.health === undefined) return { result: 'unverified', state: 'no-health' }
+      const b = r.health?.body
+      if (b) {
+        const cs = b.mcp?.connectionState
+        const stopped = (b.sorunlar ?? []).filter((x) => /^mcp_durdu:/.test(x))
+        if ((typeof cs === 'string' && cs.startsWith('stopped')) || stopped.length) return { result: 'stopped', state: typeof cs === 'string' && cs.startsWith('stopped') ? cs : stopped[0].slice('mcp_durdu:'.length), problems: b.sorunlar ?? [] }
+        if (b.mcp?.connected === true) return { result: 'connected', state: cs ?? null }
+        if (b.mcp === null) return { result: 'unverified', state: 'no-mcp' }
+        last = { state: cs ?? null, problems: b.sorunlar ?? [] }
+      } else last = { state: r.health?.error ?? 'no-answer' }
+    }
+    if (nowMs(ctx) - t0 >= GAME_WATCH.waitMs) return { result: 'unverified', ...last }
+    await (ctx.sleep ?? sleep)(GAME_WATCH.pollMs)
   }
 }
 
@@ -740,13 +906,60 @@ export async function cmdColabRemote(ctx, { positionals, flags }) {
 
 // ---------------------------------------------------------------- start
 
-async function remoteStart(ctx, o) {
+async function remoteStart(ctx0, o) {
+  const { t } = ctx0
+  fs.mkdirSync(o.remoteDir, { recursive: true })
+  // Codex 11 E01: one start at a time per state folder; a second one is refused before it touches anything.
+  const lock = takeStartLock(o)
+  if (!lock.release) { ctx0.err(t('colabRemote.startLocked', { dir: o.stateDir, pid: lock.heldBy ?? '-' })); return 1 }
+  // Codex 11 (other checks): known secret values never reach the terminal, e.g. inside a CLI error text.
+  const secretValues = new Set(Object.entries(ctx0.env ?? {}).filter(([k]) => /KEY|TOKEN|SECRET|PASSWORD/i.test(k)).map(([, v]) => String(v)))
+  const ctx = maskingCtx(ctx0, secretValues)
+  let r
+  try {
+    dropSeedDirs(o) // left by a start that ended abruptly (we hold the lock: none is in use)
+    r = await startMachine(ctx, o, secretValues)
+  } finally {
+    dropSeedDirs(o)
+    lock.release()
+  }
+  if (r !== 'started') return r
+  const F = files(o)
+  // 7. Sync loop.
+  if (o.foreground) return remoteSyncLoop(ctx, o, { foreground: true })
+  const codeRoot = ctx.codeRoot ?? CODE_ROOT
+  const logFd = fs.openSync(F.log, 'a')
+  // The installed CLI (code path) with this data root (Görev 35 E07: a global npm install has no tools/ in its root).
+  const child = ctx.spawn(process.execPath, [path.join(codeRoot, 'tools', 'cli.mjs'), '--root', ctx.root, 'colab', 'remote', 'sync', '--state-dir', o.stateDir], { cwd: ctx.root, env: childEnv('helper', ctx.env, { platform: ctx.platform }), stdio: ['ignore', logFd, logFd], detached: true, windowsHide: true })
+  child.unref?.()
+  fs.closeSync(logFd)
+  writeJson(F.remote, { ...readJson(F.remote), syncPid: child.pid })
+  ctx.out(t('colabRemote.syncStarted', { pid: child.pid, log: F.log }))
+  return 0
+}
+
+/**
+ * Stops our machine and checks the session list that it is gone (up to 3 looks, a second stop after the second).
+ * → { stopCode, gone } (Codex 11 E03: a stop whose result is not confirmed is never recorded as stopped).
+ */
+async function closeMachine(ctx, remote) {
+  const st = await remote.cli(['stop', '-s', remote.session], { timeoutMs: 300_000 })
+  let gone = false
+  for (let i = 0; i < 3 && !gone; i++) {
+    const s = await remote.sessions()
+    gone = s.ok && !s.list.some((x) => x.name === remote.session)
+    if (!gone) { await (ctx.sleep ?? sleep)(5000); if (i === 1) await remote.cli(['stop', '-s', remote.session], { timeoutMs: 300_000 }) }
+  }
+  return { stopCode: st.code, gone }
+}
+
+/** Steps 1-6 of a start, under the start lock. → 'started' or an exit code. */
+async function startMachine(ctx, o, secretValues) {
   const { t } = ctx
   const F = files(o)
   const T0 = performance.now()
   const timings = {}
   const lap = (k, s) => { timings[k] = Math.round((performance.now() - s) / 100) / 10 }
-  fs.mkdirSync(o.remoteDir, { recursive: true })
   const prev = readJson(F.remote)
   if (prev?.status === 'running' && (pidAlive(prev.syncPid) || prev.session)) {
     const r0 = new Remote(ctx, prev.session)
@@ -769,13 +982,12 @@ async function remoteStart(ctx, o) {
   let pk = null
   if (o.source === 'package') {
     pk = packInstall(codeRoot, { kind: packaged ? kind : 'source' })
-    const problems = codePackProblems(packaged ? kind : 'source', pk.paths)
+    const problems = codePackProblems(packaged ? kind : 'source', pk.paths, pk.patchProblems)
     if (problems.length) { ctx.err(t('colabRemote.codeIncomplete', { dir: codeRoot, files: pk.files, missing: problems.join(', ') })); return 2 }
   }
   let snap = newestValid(o.stateDir)
   if (snap) ctx.out(t('colabRemote.localSnapshot', { seq: snap.cand.seq, savedAt: snap.savedAt ?? '-', files: snap.entries.length }))
   else ctx.out(t('colabRemote.noLocalSnapshot', { dir: o.stateDir }))
-  const cfg = configFor(ctx, snap)
   let configUpload = null
   let answers = null
   if (o.answers) {
@@ -789,29 +1001,38 @@ async function remoteStart(ctx, o) {
       ctx.err(t(`setup.error.${e.code}`, e.vars))
       return 2
     }
+    for (const v of Object.values(answers.values)) secretValues.add(v)
   }
   if (!snap && !answers) {
     if (fs.existsSync(ctx.configFile) && relInside(ctx.root, ctx.configFile)) configUpload = relInside(ctx.root, ctx.configFile)
     else { ctx.err(t('colabRemote.noSettings', { dir: o.stateDir })); return 2 }
   }
   const installEnv = loadInstallEnv(ctx.root, ctx.env)
-  const names = neededSecretNames(cfg ?? (answers ? { ...answers.answers } : null))
-  const secretValue = (n) => installEnv[n] || answers?.values[n] || ''
-  const missing = names.filter((n) => !secretValue(n))
-  if (missing.length) { ctx.err(t('colabRemote.secretMissing', { names: missing.join(', ') })); return 2 }
 
   // Görev 41 EK2: first start here (no record in the state folder): this device's state goes to the VM once, as
   // snapshot 1 (Microsoft sign-in, notes, ledger, settings; see isSeedRel), so the bot does not start from nothing.
+  // Codex 11 E01/E02: made in a folder of this start only (remote/seed-*), uploaded from there, and moved into the
+  // state folder only when the whole start succeeded; any failure (before or after the machine opened) leaves the
+  // state folder as it was, and the next start seeds afresh from the device's current state.
   let seeded = false
+  let snapDir = o.stateDir
+  const seedDir = path.join(o.remoteDir, `seed-${process.pid}-${crypto.randomBytes(4).toString('hex')}`)
   if (!snap && noRecord(o.stateDir)) {
-    const sd = await seedFromDevice(ctx, o, { withConfig: !answers, timezone: installEnv.MCMATE_TIMEZONE ?? '' })
+    const sd = await seedFromDevice(ctx, o, seedDir, { withConfig: !answers, timezone: installEnv.MCMATE_TIMEZONE ?? '' })
     if (sd.ok) {
-      snap = newestValid(o.stateDir)
+      snap = newestValid(seedDir)
       seeded = Boolean(snap)
-      if (seeded) { configUpload = null; ctx.out(t('colabRemote.seeded', { files: sd.paths.length, what: seedKinds(t, sd.paths) })) }
+      if (seeded) { snapDir = seedDir; configUpload = null; ctx.out(t('colabRemote.seeded', { files: sd.paths.length, what: seedKinds(t, sd.paths), bytes: sd.bytes, size: sizeText(sd.bytes) })) }
     } else if (sd.code !== 'empty') ctx.err(t('colabRemote.seedFailed', { error: `${sd.code}: ${sd.error ?? '-'}` }))
   }
-  const microsoft = (answers ? answers.answers.server?.auth : cfg?.server?.auth) === 'microsoft'
+  // Codex 11 E04: keys and sign-in kind from the settings the VM's bot will really use.
+  const cfg = effectiveConfig(ctx, snap, answers)
+  const names = neededSecretNames(cfg)
+  const secretValue = (n) => installEnv[n] || answers?.values[n] || ''
+  for (const n of names) if (secretValue(n)) secretValues.add(String(secretValue(n)))
+  const missing = names.filter((n) => !secretValue(n))
+  if (missing.length) { ctx.err(t('colabRemote.secretMissing', { names: missing.join(', ') })); return 2 }
+  const microsoft = cfg?.server?.auth === 'microsoft'
 
   // 3. The machine.
   let s0 = performance.now()
@@ -823,19 +1044,18 @@ async function remoteStart(ctx, o) {
   writeJson(F.remote, info)
   let ok = false
   try {
-    // 4. Code and build.
+    // 4. Private folders first (Codex 11, other checks: 0700 before anything is uploaded), then code and build.
     s0 = performance.now()
+    const mkCode = `import os\nfor d in (${JSON.stringify(VM.work)}, ${JSON.stringify(VM.state)}, ${JSON.stringify(VM.state + '/snapshots')}):\n    os.makedirs(d, mode=0o700, exist_ok=True)\n    os.chmod(d, 0o700)\nprint("ok")\n`
+    const mk = await remote.exec(mkCode, { timeoutSec: 60 })
+    if (mk.code !== 0) {
+      const again = await remote.exec(mkCode, { timeoutSec: 60 })
+      if (again.code !== 0) { cliError(ctx, again, 'colab exec'); return 1 }
+    }
     if (o.source === 'package') {
       const tf = tmpFile(ctx, 'code.tgz', pk.buf, 0o644)
       ctx.out(t('colabRemote.uploadingCode', { files: pk.files, bytes: pk.buf.length }))
       info.codeBytes = pk.buf.length
-      // The bootstrap creates the work folder; the code archive goes there first (the CLI creates missing folders? not
-      // assumed: an exec makes the folder before the upload).
-      const mk = await remote.exec(`import os\nos.makedirs(${JSON.stringify(VM.work)}, exist_ok=True)\nprint("ok")\n`, { timeoutSec: 60 })
-      if (mk.code !== 0) {
-        const again = await remote.exec(`import os\nos.makedirs(${JSON.stringify(VM.work)}, exist_ok=True)\nprint("ok")\n`, { timeoutSec: 60 })
-        if (again.code !== 0) { cliError(ctx, again, 'colab exec'); tf.cleanup(); return 1 }
-      }
       // Görev 41 B1: in parts, with the progress bar of the setup (a plain line per update without a terminal).
       const bar = (await progressUi(ctx)).progress({ t })
       let up
@@ -850,14 +1070,23 @@ async function remoteStart(ctx, o) {
     ctx.out(t('colabRemote.building'))
     const bres = await remote.agent([], { script: bootstrapScript({ source: o.source === 'git' ? 'git' : packaged ? 'installed' : 'package', repo: o.repo, ref: o.ref }), timeoutSec: 300 })
     if (!bres?.ok) { ctx.err(t('colabRemote.buildFailed', { error: bres?.error ?? '-' })); return 1 }
+    // Codex 11 E09: the MCP server's own patch check on the installed code, before the bot can start; a mismatch
+    // (e.g. an unpatched copy fetched by npm on the VM) stops here with file and state, and the machine closes.
+    const pc = await remote.agent(['patches', '--work', VM.work], { timeoutSec: 120 })
+    if (!pc?.ok) {
+      const what = Array.isArray(pc?.problems) && pc.problems.length ? pc.problems.map((x) => `${x.file}=${x.status}`).join(', ') : `${pc?.code ?? '-'} ${pc?.error ?? ''}`.trim()
+      ctx.err(t('colabRemote.patchesMismatch', { problems: what, checked: pc?.checked ?? '-' }))
+      return 1
+    }
     lap('buildSec', s0)
     Object.assign(timings, { vmNodeSec: bres.timings?.nodeSec, vmCodeSec: bres.timings?.codeSec, vmBuildSec: bres.timings?.buildSec })
 
-    // 5. State: the newest valid local snapshot goes to the VM's state folder; the VM's `colab run` restores it.
+    // 5. State: the newest valid local snapshot (or this start's seed) goes to the VM's state folder; the VM's
+    // `colab run` restores it.
     s0 = performance.now()
     if (snap) {
       // a snapshot holds sign-in caches: joined with mode 0600 on the VM (Görev 41 EK2)
-      const up = await remote.upload(path.join(o.stateDir, 'snapshots', snap.cand.file), `${VM.state}/snapshots/${snap.cand.file}`, { secret: true })
+      const up = await remote.upload(path.join(snapDir, SNAPSHOT_DIR, snap.cand.file), `${VM.state}/snapshots/${snap.cand.file}`, { secret: true })
       if (up.code !== 0) { uploadFailed(ctx, up, snap.cand.file); return 1 }
     } else if (configUpload) {
       const up = await remote.upload(ctx.configFile, `${VM.app}/${configUpload}`)
@@ -901,35 +1130,45 @@ async function remoteStart(ctx, o) {
     if (microsoft) {
       const lw = await watchLogin(ctx, remote)
       if (lw === 'failed') { ctx.err(t('colabRemote.msLoginFailed')); return 1 }
+      if (lw === 'bot-exited') { ctx.err(t('colabRemote.botExited', { session: o.session })); return 1 }
       info.login = lw
     }
+    // Codex 11 E09: in the game only when the supervisor's /health says mcp.connected; a stopped MCP is a failure.
+    const gw = info.login === 'pending' ? { result: 'unverified', state: 'login-pending' } : await watchGame(ctx, remote)
+    if (gw.result === 'bot-exited') { ctx.err(t('colabRemote.botExited', { session: o.session })); return 1 }
+    if (gw.result === 'stopped') { ctx.err(t('colabRemote.gameStopped', { state: gw.state ?? '-', problems: (gw.problems ?? []).join(', ') || '-' })); return 1 }
+    if (gw.result === 'connected') ctx.out(t('colabRemote.gameConnected'))
+    else ctx.err(t('colabRemote.gameUnverified', { state: gw.state ?? '-', minutes: Math.round(GAME_WATCH.waitMs / 60_000) }))
+    info.game = gw.result
     lap('botStartSec', s0)
     timings.totalSec = Math.round((performance.now() - T0) / 100) / 10
+    // Codex 11 E01: the seed joins the device's state folder now, only if that folder still has no record.
+    if (seeded) {
+      const c = commitSeed(o.stateDir, seedDir, snap)
+      if (c !== 'kept') ctx.err(t('colabRemote.seedNotKept', { reason: c }))
+    }
     Object.assign(info, { status: 'running', timings, botPid: sres.pid, ackedSeq: init.ackedSeq ?? null })
     writeJson(F.remote, info)
     ok = true
   } finally {
     if (!ok) {
-      // A start that failed half way does not leave a paid machine behind.
+      // A start that failed half way does not leave a paid machine behind; Codex 11 E03: "stopped" only when the
+      // session list confirms it.
       ctx.err(t('colabRemote.closingAfterFailure', { session: o.session }))
-      await remote.cli(['stop', '-s', o.session], { timeoutMs: 180_000 })
-      writeJson(F.remote, { ...info, status: 'stopped', stoppedAt: new Date(nowMs(ctx)).toISOString(), failed: true })
-      if (seeded) dropSeed(o.stateDir)
+      const c = await closeMachine(ctx, remote)
+      writeJson(F.remote, { ...info, status: c.gone ? 'stopped' : 'stop-unconfirmed', stoppedAt: new Date(nowMs(ctx)).toISOString(), failed: true, stopCode: c.stopCode })
+      if (!c.gone) ctx.err(t('colabRemote.stopUnconfirmed', { session: o.session }))
     }
   }
   ctx.out(t('colabRemote.started', { session: o.session, sec: timings.totalSec, interval: Math.round(o.intervalMs / 1000) }))
   if (o.json) ctx.out(JSON.stringify({ ok: true, session: o.session, timings }, null, 2))
+  return 'started'
+}
 
-  // 7. Sync loop.
-  if (o.foreground) return remoteSyncLoop(ctx, o, { foreground: true })
-  const logFd = fs.openSync(F.log, 'a')
-  // The installed CLI (code path) with this data root (Görev 35 E07: a global npm install has no tools/ in its root).
-  const child = ctx.spawn(process.execPath, [path.join(codeRoot, 'tools', 'cli.mjs'), '--root', ctx.root, 'colab', 'remote', 'sync', '--state-dir', o.stateDir], { cwd: ctx.root, env: childEnv('helper', ctx.env, { platform: ctx.platform }), stdio: ['ignore', logFd, logFd], detached: true, windowsHide: true })
-  child.unref?.()
-  fs.closeSync(logFd)
-  writeJson(F.remote, { ...readJson(F.remote), syncPid: child.pid })
-  ctx.out(t('colabRemote.syncStarted', { pid: child.pid, log: F.log }))
-  return 0
+/** 1234567 → '1.2 MB' (for one line). */
+function sizeText(bytes) {
+  const n = Number(bytes) || 0
+  return n >= 1024 * 1024 ? `${(n / (1024 * 1024)).toFixed(1)} MB` : n >= 1024 ? `${Math.round(n / 1024)} KB` : `${n} B`
 }
 
 // ---------------------------------------------------------------- sync
@@ -1070,15 +1309,9 @@ async function stopSequence(ctx, o, remote, { keep, log, force = false }) {
   }
   const w = await remote.exec(`import os, shutil\nfor p in (${JSON.stringify(VM.secrets)}, ${JSON.stringify(VM.app + '/.env')}, ${JSON.stringify(VM.work + '/answers.json')}):\n    try: os.remove(p)\n    except FileNotFoundError: pass\nfor d in (${JSON.stringify(VM.app + '/data/ms-cache')}, ${JSON.stringify(VM.app + '/secrets')}):\n    shutil.rmtree(d, ignore_errors=True)\nprint("wiped")\n`, { timeoutSec: 60 })
   res.wiped = w.code === 0 && /wiped/.test(w.stdout)
-  const st = await remote.cli(['stop', '-s', remote.session], { timeoutMs: 300_000 })
-  res.stopCode = st.code
-  let gone = false
-  for (let i = 0; i < 3 && !gone; i++) {
-    const s = await remote.sessions()
-    gone = s.ok && !s.list.some((x) => x.name === remote.session)
-    if (!gone) { await (ctx.sleep ?? sleep)(5000); if (i === 1) await remote.cli(['stop', '-s', remote.session], { timeoutMs: 300_000 }) }
-  }
-  res.machineGone = gone
+  const c = await closeMachine(ctx, remote)
+  res.stopCode = c.stopCode
+  res.machineGone = c.gone
   return res
 }
 
