@@ -716,6 +716,8 @@
   "colabRemote.saveFailed": "Kopyalama başarısız ({code}): {error}. Bu cihazdaki en yeni geçerli kayıt değişmedi.",
   "colabRemote.stopped": "Durduruldu: bot oyundan çıktı, son durum bu cihazda {seq} numaralı kayıt, {session} makinesi kapandı.",
   "colabRemote.stopUnconfirmed": "{session} makinesinin kapandığı doğrulanamadı. `colab sessions` ile bak, `colab stop -s {session}` ile kapat.",
+  "colabRemote.sessionsUnreadable": "Colab oturum listesi okunamadı ya da tanınmadı; {session} makinesi açık kalmış olabilir ve ücret kesilmeye devam eder. Oturum adı kayıtta saklandı: `colab sessions` ile bak, `colab stop -s {session}` ile kapat.",
+  "colabRemote.gameQueueLeft": "Bot sunucunun giriş sırasından çıktı ama henüz oyunda değil (durum: {state}).",
   "colabRemote.finalSyncFailed": "Son kopyalama başarısız ({error}); bu cihazdaki en yeni geçerli kayıt bir öncekidir.",
   "colabRemote.codeIncomplete": "{dir} klasöründen gönderilecek kod eksik ({files} dosya; eksik: {missing}). Makine açılmadı. Bunu derlenmiş ya da derlenebilir koda sahip bir kurulumdan çalıştır (git klonu ya da `npm i -g mcmate`).",
   "colabRemote.answersInvalid": "Cevap dosyası bir JSON nesnesi değil: {file}",

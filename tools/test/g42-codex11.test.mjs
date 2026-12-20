@@ -2,7 +2,6 @@
 // Codex's steps on the old code (red), then the fix (green). A fake Colab CLI; no real machine is opened.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -17,7 +16,6 @@ const roots = []
 const tmp = (tag = 'x') => { const d = fs.mkdtempSync(path.join(os.tmpdir(), `g42-${tag}-`)); roots.push(d); return d }
 test.after(() => { for (const d of roots) fs.rmSync(d, { recursive: true, force: true }) })
 const put = (root, rel, content) => { const f = path.join(root, ...rel.split('/')); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, content); return f }
-const sha = (b) => crypto.createHash('sha256').update(b).digest('hex')
 const tt = (k, v) => `${k} ${JSON.stringify(v ?? {})}`
 const SESSION = 'g42-ours'
 const KEY = 'synthetic-provider-value-4201'

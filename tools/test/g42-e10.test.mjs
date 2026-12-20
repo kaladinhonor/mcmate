@@ -159,9 +159,12 @@ test('E10 (1): a git spec of a carried package on a carried package is pinned to
   assert.equal(checkBundle(vm).ok, false)
 })
 
+/** The lock lives in oss/overlay/scripts (private repository) or scripts/ (open-source tree). */
+const LOCK_FILE = [path.join(HERE, '..', '..', 'oss', 'overlay', 'scripts', 'vendor-stack.lock.json'), path.join(HERE, '..', '..', 'scripts', 'vendor-stack.lock.json')].find((f) => fs.existsSync(f))
+
 test('E10: VENDOR_STACK is the package list of scripts/vendor-stack.lock.json', async () => {
   const { VENDOR_STACK } = await import('../mcmate/bundle-stack.mjs')
-  const lock = JSON.parse(fs.readFileSync(path.join(HERE, '..', '..', 'oss', 'overlay', 'scripts', 'vendor-stack.lock.json'), 'utf8'))
+  const lock = JSON.parse(fs.readFileSync(LOCK_FILE, 'utf8'))
   assert.deepEqual([...VENDOR_STACK].sort(), lock.packages.map((p) => p.name).sort())
 })
 

@@ -716,6 +716,8 @@
   "colabRemote.saveFailed": "The copy failed ({code}): {error}. The newest valid snapshot on this device is unchanged.",
   "colabRemote.stopped": "Stopped: the bot left the game, the last state is snapshot {seq} on this device, and the machine {session} is closed.",
   "colabRemote.stopUnconfirmed": "The machine {session} could not be confirmed closed. Check with `colab sessions` and close it with `colab stop -s {session}`.",
+  "colabRemote.sessionsUnreadable": "The Colab session list could not be read or recognised; the machine {session} may still be open and billing. The session name is kept in the record: check with `colab sessions` and close it with `colab stop -s {session}`.",
+  "colabRemote.gameQueueLeft": "The bot left the server's join queue but is not in the game yet (state: {state}).",
   "colabRemote.finalSyncFailed": "The last copy failed ({error}); the newest valid snapshot on this device is the one before it.",
   "colabRemote.codeIncomplete": "The code to send from {dir} is incomplete ({files} files; missing: {missing}). No machine was opened. Run this from an install with built or buildable code (a git checkout, or `npm i -g mcmate`).",
   "colabRemote.answersInvalid": "The answers file is not a JSON object: {file}",

@@ -38,6 +38,8 @@ export function envGet(env, name) {
  * another host, where tests run it, that host's absolute folders count too.)
  */
 const isAbsDir = (d) => /^[A-Za-z]:[\\/]/.test(d) || /^[\\/]{2}[^\\/]/.test(d) || (process.platform !== 'win32' && path.posix.isAbsolute(d))
+/** Join in the style of the folder: a drive/UNC folder takes Windows separators even when the host is not Windows (tests). */
+const joinDir = (d, n) => (/^[A-Za-z]:[\\/]/.test(d) || /^[\\/]{2}[^\\/]/.test(d) ? path.win32.join(d, n) : path.join(d, n))
 const isFile = (f) => { try { return fs.statSync(f).isFile() } catch { return false } }
 
 /** → { file, shell } (shell: a .cmd/.bat that needs cmd.exe) or null when nothing is found. */
@@ -54,7 +56,7 @@ export function resolveWindowsCommand(name, env = {}, { exists = isFile, delimit
   const passes = explicit ? [[null]] : [exts.filter((e) => e === '.exe' || e === '.com'), exts.filter((e) => e === '.cmd' || e === '.bat')]
   for (const pass of passes) {
     for (const d of dirs) {
-      const base = d ? path.join(d, n) : n
+      const base = d ? joinDir(d, n) : n
       for (const e of pass) { const f = e === null ? base : `${base}${e}`; if (exists(f)) return { file: f, shell: shellOf(f) } }
     }
   }

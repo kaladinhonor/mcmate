@@ -8,7 +8,7 @@ export interface McpDurum {
   activity: string | null
   connectionState?: string
   /** Görev 43: proxy join queue (connectionState 'queued'). */
-  queue?: { position: number; total?: number; etaSec?: number; text?: string } | null
+  queue?: { position: number; total?: number; etaSec?: number; text?: string; /** Görev 44: seconds since the last queue line (silence keeps `queued`). */ ageSec?: number } | null
   username?: string | null
   health?: number | null
   food?: number | null

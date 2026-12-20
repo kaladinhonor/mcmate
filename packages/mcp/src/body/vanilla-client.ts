@@ -11,6 +11,9 @@
 //    answer times the player out. The bot never edits the text: it answers exactly like a player who closes the editor.
 // C. Proxy join queue. "Sıraya alındın. Sıran: 733" / "Sıran: 647/711 - Tahmini süre: 10 dk 47 sn" in a waiting
 //    world: the bot is connected but not in the game yet. Tracked so status reports `queued` instead of in-game.
+//    Görev 44: a queue line is accepted only as a WHOLE system line (never "<Ali> Sıran: 12") and only before the first
+//    real `spawn`; the queue ends on exactly two events: the real `spawn` and the end of the connection (end / kick).
+//    Silence and a `respawn` are no proof of being in the game.
 
 /** Idempotent: changes only the two SpawnInfo fields of a 26.x protocol object. Returns the number of fields changed. */
 export function fixSpawnInfoProtocol(protocol: any): number {
@@ -101,9 +104,34 @@ export interface SignClient {
 
 const posKey = (p: { x: number; y: number; z: number }): string => `${p.x},${p.y},${p.z}`
 
+/** Görev 44 B2: a human needs time to type; only a sign nobody edits is closed unchanged after this long. */
+export const SIGN_IDLE_CLOSE_MS = 10_000
+
+/** Uninstall function of the sign editor; `claim` is called when the bot writes that sign itself. */
+export type SignEditorHandle = (() => void) & {
+  /** The bot answers this sign itself (bot.updateSign): drops the pending automatic close. True if one was pending. */
+  claim(location: { x: number; y: number; z: number }): boolean
+}
+
 /**
- * B. Returns an uninstall function. `closeDelayMs`: the next client tick after the sign block is gone (vanilla closes
- * the screen in SignEditScreen.tick); `idleCloseMs`: a sign that stays is closed unchanged, like pressing Done.
+ * Görev 44 B2: wraps `bot.updateSign` so that a sign the bot writes itself is not answered a second time (with the old
+ * text) by the automatic close. The claim happens after the call went out; a call that throws claims nothing.
+ */
+export function claimOnUpdateSign(bot: { updateSign?: (...args: any[]) => any }, editor: Pick<SignEditorHandle, 'claim'>): boolean {
+  const original = bot.updateSign
+  if (typeof original !== 'function') return false
+  bot.updateSign = function (this: unknown, block: any, ...rest: any[]) {
+    const result = original.call(bot, block, ...rest)
+    try { if (block?.position) editor.claim(block.position) } catch { /* best effort */ }
+    return result
+  }
+  return true
+}
+
+/**
+ * B. Returns an uninstall function (with `claim`, see SignEditorHandle). `closeDelayMs`: the next client tick after the
+ * sign block is gone (vanilla closes the screen in SignEditScreen.tick); `idleCloseMs` (default 10 s): a sign that
+ * stays is closed unchanged, like pressing Done. Görev 44: the bot's own bot.updateSign cancels that pending close.
  */
 export function installVanillaSignEditor(client: SignClient, opts: {
   translate?: (key: string) => string | undefined
@@ -111,10 +139,10 @@ export function installVanillaSignEditor(client: SignClient, opts: {
   closeDelayMs?: number
   idleCloseMs?: number
   timers?: { set: (fn: () => void, ms: number) => unknown; clear: (h: unknown) => void }
-} = {}): () => void {
+} = {}): SignEditorHandle {
   const timers = opts.timers ?? { set: (fn, ms) => setTimeout(fn, ms), clear: (h) => clearTimeout(h as any) }
   const closeDelayMs = opts.closeDelayMs ?? 50
-  const idleCloseMs = opts.idleCloseMs ?? 1500
+  const idleCloseMs = opts.idleCloseMs ?? SIGN_IDLE_CLOSE_MS
   const texts = new Map<string, any>()
   let open: { location: { x: number; y: number; z: number }; key: string; front: boolean; timer?: unknown } | null = null
 
@@ -151,16 +179,23 @@ export function installVanillaSignEditor(client: SignClient, opts: {
     if (open.timer !== undefined) timers.clear(open.timer)
     open.timer = timers.set(() => { if (open?.key === key) close('removed') }, closeDelayMs)
   }
+  const claim = (location: { x: number; y: number; z: number }): boolean => {
+    if (!open || posKey(location) !== open.key) return false
+    if (open.timer !== undefined) timers.clear(open.timer)
+    open = null
+    return true
+  }
   client.on('tile_entity_data', onTile)
   client.on('open_sign_entity', onOpen)
   client.on('block_change', onBlock)
-  return () => {
+  const uninstall = (): void => {
     if (open?.timer !== undefined) timers.clear(open.timer)
     open = null
     client.removeListener('tile_entity_data', onTile)
     client.removeListener('open_sign_entity', onOpen)
     client.removeListener('block_change', onBlock)
   }
+  return Object.assign(uninstall, { claim })
 }
 
 /** A sign line may be an NBT component (simplified object), a JSON string or plain text. */
@@ -177,13 +212,20 @@ function parseLine(line: unknown): Component {
 
 export interface QueueInfo { position: number; total?: number; etaSec?: number; at: number; text: string }
 
+/**
+ * Görev 44 D3: the known queue formats, each matched against the WHOLE line (`^...$`). A player's chat line that merely
+ * contains such a phrase ("<Ali> Sıran: 12", "[Discord] Ali: Sıran: 5/9", "Ali » sıran: 3") is not a queue line.
+ * Group 1 = position, 2 = total, 3 = what follows the position (checked below: only the server's own time estimate).
+ */
+const QUEUE_TAIL = String.raw`(?:\s*[-–—|,;(]\s*(.+?)\)?)?`
 const QUEUE_PATTERNS: readonly RegExp[] = [
-  /s[ıi]ran\s*:?\s*(\d+)(?:\s*\/\s*(\d+))?/i,
-  /s[ıi]rada(?:ki)?\s+(?:yerin|konumun)?\s*:?\s*(\d+)(?:\s*\/\s*(\d+))?/i,
-  /position\s+in\s+(?:the\s+)?queue\s*(?:is)?\s*:?\s*#?(\d+)(?:\s*(?:\/|of)\s*(\d+))?/i,
-  /queue\s+position\s*:?\s*#?(\d+)(?:\s*(?:\/|of)\s*(\d+))?/i,
-  /you\s+are\s+(?:now\s+)?#?(\d+)(?:\s*(?:\/|of)\s*(\d+))?\s+in\s+(?:the\s+)?queue/i
+  new RegExp(String.raw`^(?:s[ıi]raya\s+al[ıi]nd[ıi]n[.!]?\s+)?s[ıi]ran\s*:?\s*(\d+)(?:\s*\/\s*(\d+))?${QUEUE_TAIL}$`, 'i'),
+  new RegExp(String.raw`^s[ıi]rada(?:ki)?\s+(?:yerin|konumun)\s*:?\s*(\d+)(?:\s*\/\s*(\d+))?${QUEUE_TAIL}$`, 'i'),
+  new RegExp(String.raw`^position\s+in\s+(?:the\s+)?queue\s*(?:is)?\s*:?\s*#?(\d+)(?:\s*(?:\/|of)\s*(\d+))?${QUEUE_TAIL}$`, 'i'),
+  new RegExp(String.raw`^queue\s+position\s*:?\s*#?(\d+)(?:\s*(?:\/|of)\s*(\d+))?${QUEUE_TAIL}$`, 'i'),
+  new RegExp(String.raw`^you\s+are\s+(?:now\s+)?#?(\d+)(?:\s*(?:\/|of)\s*(\d+))?\s+in\s+(?:the\s+)?queue[.!]?${QUEUE_TAIL}$`, 'i')
 ]
+const QUEUE_ETA = /^(?:tahmini\s+s[üu]re|eta|estimated(?:\s+time)?|kalan\s+s[üu]re)\s*:?\s*(.+)$/i
 
 /** Seconds from "12 dk 2 sn", "1 sa 3 dk", "10m 47s", "5 min", "2 hours". */
 export function parseDuration(text: string): number | undefined {
@@ -201,9 +243,9 @@ export function parseDuration(text: string): number | undefined {
   return found ? total : undefined
 }
 
-/** A queue line from the server (system chat / action bar), or undefined. */
+/** A queue line from the server (system chat / action bar), or undefined. The whole line must be a known queue format. */
 export function parseQueueMessage(text: string, now = Date.now()): QueueInfo | undefined {
-  const t = String(text ?? '').replace(/§./g, '').trim()
+  const t = String(text ?? '').replace(/§./g, '').replace(/\s+/g, ' ').trim()
   if (!t || t.length > 300) return undefined
   if (!/s[ıi]ra|queue/i.test(t)) return undefined
   for (const re of QUEUE_PATTERNS) {
@@ -211,38 +253,77 @@ export function parseQueueMessage(text: string, now = Date.now()): QueueInfo | u
     if (!m) continue
     const position = Number(m[1])
     if (!Number.isFinite(position) || position < 0) continue
+    let etaSec: number | undefined
+    if (m[3] !== undefined) {
+      const eta = QUEUE_ETA.exec(m[3].trim())
+      if (!eta) continue // something else after the number: not the server's queue line
+      etaSec = parseDuration(eta[1] ?? '')
+    }
     const total = m[2] !== undefined ? Number(m[2]) : undefined
-    const etaPart = /(?:tahmini\s+s[üu]re|eta|estimated(?:\s+time)?|kalan\s+s[üu]re)\s*:?\s*(.+)$/i.exec(t)
-    const etaSec = etaPart ? parseDuration(etaPart[1] ?? "") : undefined
     return { position, ...(total !== undefined ? { total } : {}), ...(etaSec !== undefined ? { etaSec } : {}), at: now, text: t }
   }
   return undefined
 }
 
 /**
- * C. Tracks the queue on one connection. Queued while queue lines keep coming; over when the proxy moves the player
- * on (a respawn after the last queue line) or when no line came for `staleMs`.
+ * C. Tracks the queue on one connection. Görev 44 D3/D4: queue lines count only before the first real `spawn`; the queue
+ * ends on exactly two events, `onSpawn()` (mineflayer's `spawn`) and `onEnd()` (end / kick). A respawn, and silence of any
+ * length, do not end it: the last queue line stays, with its age (`ageSec`), until one of the two events.
  */
 export class QueueTracker {
   private info: QueueInfo | undefined
-  constructor(private readonly staleMs = 90_000, private readonly now: () => number = Date.now) {}
+  private entered = false
+  constructor(private readonly now: () => number = Date.now) {}
   onText(text: string): QueueInfo | undefined {
+    if (this.entered) return undefined
     const q = parseQueueMessage(text, this.now())
     if (q) this.info = q
     return q
   }
-  onRespawn(): boolean {
-    if (!this.info) return false
-    // A respawn within a moment of a queue line is the queue world itself; later it is the move to the server.
-    if (this.now() - this.info.at < 2_000) return false
+  /** The real spawn: the player is in the game. True if a queue was shown until now. */
+  onSpawn(): boolean {
+    const was = this.info !== undefined
+    this.entered = true
     this.info = undefined
-    return true
+    return was
   }
-  current(): QueueInfo | undefined {
-    if (this.info && this.now() - this.info.at > this.staleMs) this.info = undefined
-    return this.info
+  /** The connection ended (end / kick): nothing of this queue is valid any more. */
+  onEnd(): void {
+    this.entered = true
+    this.info = undefined
   }
-  clear(): void { this.info = undefined }
+  current(): (QueueInfo & { ageSec: number }) | undefined {
+    if (!this.info) return undefined
+    return { ...this.info, ageSec: Math.max(0, Math.round((this.now() - this.info.at) / 1000)) }
+  }
+  clear(): void { this.onEnd() }
+}
+
+export interface QueueBot {
+  on(event: string, listener: (...args: any[]) => void): unknown
+  once(event: string, listener: (...args: any[]) => void): unknown
+}
+
+/**
+ * Görev 44 D4: wires a QueueTracker to one bot. System / action-bar text (never player chat) feeds it; the real `spawn`
+ * and the end of the connection (`end`, `kicked`) end it. `onEnd` lets the owner drop its reference (body.serverQueue).
+ */
+export function trackServerQueue(bot: QueueBot, queue: QueueTracker, hooks: { log?: (line: string) => void; onEnd?: () => void } = {}): void {
+  bot.on('messagestr', (message: string, position?: string) => {
+    if (position === 'chat') return
+    const q = queue.onText(message)
+    if (q) hooks.log?.(`server queue ${queueSummary(q)}`)
+  })
+  bot.once('spawn', () => { if (queue.onSpawn()) hooks.log?.('server queue over: spawned in the game') })
+  let ended = false
+  const end = (): void => {
+    if (ended) return
+    ended = true
+    queue.onEnd()
+    hooks.onEnd?.()
+  }
+  bot.once('end', end)
+  bot.once('kicked', end)
 }
 
 /** "Sunucu sırası: 647/711, ~11 dk" style summary for status lines. */

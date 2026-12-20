@@ -40,7 +40,7 @@ export interface StatusBody {
   time: { epochMs: number; timeOfDay: number | null; dayPhase: string | null }
   connectionState?: string
   /** Görev 43: proxy join queue while waiting to enter the server (connectionState 'queued', connected false). */
-  queue?: { position: number; total?: number; etaSec?: number; text: string } | null
+  queue?: { position: number; total?: number; etaSec?: number; text: string; /** Görev 44: seconds since the last queue line (silence keeps `queued`). */ ageSec?: number } | null
   /** Optional (supervisor uses when present): sky light at the head, 0 = under rock. */
   skyLight?: number | null
   /** Optional: first progressionAdvice lines (status-compact.ts). */

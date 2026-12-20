@@ -27,6 +27,20 @@ export async function stopJobAndSkills(ctx: Pick<McpContext, 'stopBackgroundJob'
   return aborted
 }
 
+/**
+ * Görev 44 D4: the join queue shown in /status. Priority: a kick / stopped state > the real spawn (connected) > queued.
+ * The tracker is cleared by the real `spawn` and by the end of the connection, so it is empty then; a stopped state is
+ * checked here too, so an old tracker can never hide it. Silence does not end the queue: `ageSec` says how old the last
+ * queue line is.
+ */
+export function activeServerQueue(ctx: Pick<McpContext, 'connectionState' | 'rawBody'>): { position: number; total?: number; etaSec?: number; text: string; ageSec: number } | undefined {
+  const state = String(ctx.connectionState ?? '')
+  if (state.startsWith('stopped') || state === 'connected') return undefined
+  const q = (ctx.rawBody as any)?.serverQueue?.current?.()
+  if (!q) return undefined
+  return { position: q.position, total: q.total, etaSec: q.etaSec, text: String(q.text).slice(0, 160), ageSec: q.ageSec ?? 0 }
+}
+
 export function createSafeQuitAndStatus(ctx: McpContext) {
   const safeQuit = singleFlight(async (maxWaitSec: number, origin: string): Promise<SafeQuitResult> => {
     if (ctx.safeQuitResult) return { ...ctx.safeQuitResult, bekledMs: 0 }
@@ -68,9 +82,9 @@ export function createSafeQuitAndStatus(ctx: McpContext) {
   // Görev 18: the same body feeds the plugin-mode state report to the event hub (idle nudge).
   const statusBody = (): StatusBody => {
     const at = Date.now()
-    // Görev 43 C: in a proxy queue (also before the first spawn) the bot has a world but is not in the game yet.
-    const q = (ctx.rawBody as any).serverQueue?.current?.()
-    if (q) return { connected: false, username: ctx.rawBody.username() ?? null, health: null, food: null, position: null, dimension: null, activity: null, inventorySummary: [], nearbyPlayers: [], time: { epochMs: at, timeOfDay: null, dayPhase: null }, connectionState: 'queued', queue: { position: q.position, total: q.total, etaSec: q.etaSec, text: String(q.text).slice(0, 160) } }
+    // Görev 43 C / 44 D4: in a proxy queue (also before the first spawn) the bot has a world but is not in the game yet.
+    const q = activeServerQueue(ctx)
+    if (q) return { connected: false, username: ctx.rawBody.username() ?? null, health: null, food: null, position: null, dimension: null, activity: null, inventorySummary: [], nearbyPlayers: [], time: { epochMs: at, timeOfDay: null, dayPhase: null }, connectionState: 'queued', queue: q }
     let status: ReturnType<typeof ctx.rawBody.quickStatus> | undefined
     try { status = ctx.rawBody.quickStatus() } catch { status = undefined }
     if (!status) {

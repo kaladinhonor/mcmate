@@ -143,27 +143,31 @@ test('Görev 43 C: queue lines (TR/EN) and durations', () => {
   assert.equal(queueSummary({ position: 647, total: 711, etaSec: 647 }), '647/711, ~11 dk')
 })
 
-test('Görev 43 C: tracker — queued while lines come, over on the respawn to the server or when stale', () => {
+test('Görev 43 C (Görev 44 D4): tracker — queued while lines come, over on the real spawn only (not on a respawn, not on silence)', () => {
   let now = 0
-  const tr2 = new QueueTracker(90_000, () => now)
-  assert.equal(tr2.onRespawn(), false)
+  const tr2 = new QueueTracker(() => now)
   tr2.onText('Sıraya alındın. Sıran: 733')
-  now += 500
-  assert.equal(tr2.onRespawn(), false) // the waiting world's own respawn
   now += 16_000
   tr2.onText('Sıran: 725/737 - Tahmini süre: 12 dk 5 sn')
   assert.equal(tr2.current()?.position, 725)
-  now += 10_000
-  assert.equal(tr2.onRespawn(), true)
+  now += 10 * 60_000 // silence of any length: still queued, with the age of the last line
+  assert.equal(tr2.current()?.position, 725)
+  assert.equal(tr2.current()?.ageSec, 600)
+  assert.equal(tr2.onSpawn(), true)
   assert.equal(tr2.current(), undefined)
-  tr2.onText('Sıran: 5/9')
-  now += 91_000
+  assert.equal(tr2.onText('Sıran: 5/9'), undefined, 'a queue line after the first spawn is no queue')
   assert.equal(tr2.current(), undefined)
 })
 
-test('Görev 43 C: a login may wait 30 min in a server queue by default (MCMATE_QUEUE_WAIT_MIN overrides)', async () => {
+test('Görev 43 C (Görev 44 D1): a login may wait 120 min in a server queue by default (MCMATE_QUEUE_WAIT_MIN overrides, whole minutes, at most 1440)', async () => {
   const { queueWaitMs } = await import('./body/connection.js')
-  assert.equal(queueWaitMs({}), 30 * 60_000)
+  assert.equal(queueWaitMs({}), 120 * 60_000)
+  assert.equal(queueWaitMs({ MCMATE_QUEUE_WAIT_MIN: '5' }), 5 * 60_000)
+  assert.equal(queueWaitMs({ MCMATE_QUEUE_WAIT_MIN: '60' }), 60 * 60_000)
   assert.equal(queueWaitMs({ MCMATE_QUEUE_WAIT_MIN: '120' }), 120 * 60_000)
-  assert.equal(queueWaitMs({ MCMATE_QUEUE_WAIT_MIN: 'x' }), 30 * 60_000)
+  assert.equal(queueWaitMs({ MCMATE_QUEUE_WAIT_MIN: 'x' }), 120 * 60_000)
+  assert.equal(queueWaitMs({ MCMATE_QUEUE_WAIT_MIN: '0' }), 120 * 60_000)
+  assert.equal(queueWaitMs({ MCMATE_QUEUE_WAIT_MIN: '1600' }), 1440 * 60_000)
+  assert.equal(queueWaitMs({ MCMATE_QUEUE_WAIT_MIN: '0.4' }), 60_000, 'a fraction is a whole minute, at least 1 (the VM gets the same number)')
+  assert.equal(queueWaitMs({ MCMATE_QUEUE_WAIT_MIN: '2.6' }), 3 * 60_000)
 })
