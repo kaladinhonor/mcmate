@@ -230,10 +230,32 @@ export function inspectSessions(stdout) {
   return { state: empty ? 'empty' : 'unreadable', list: [] }
 }
 
-/** True only for a readable answer (empty or a list) that does not name `session`. */
-export function sessionGone(s, session) {
-  return Boolean(s?.ok && (s.state === 'empty' || s.state === 'list') && !s.list.some((x) => x.name === session))
+/**
+ * Görev 46 (Codex 14 B): is this list entry OUR machine? By name, or (when the endpoint id of the machine we opened is
+ * known) by endpoint: a machine this device has no local name for is listed as `[?] endpoint | ...` (google-colab-cli
+ * 0.8.1), so the name alone can miss it.
+ */
+export const isOurSession = (x, session, endpoint) => x.name === session || Boolean(endpoint && x.endpoint === endpoint)
+
+/**
+ * Görev 46 (Codex 14 B): 'present' = a readable list shows our machine, 'absent' = a readable list shows it is not there
+ * (and cannot hide it under a nameless entry), 'unknown' = the list is unreadable, or it holds a nameless `[?]` entry
+ * while the endpoint of our machine is not known (that entry may be ours: the close is then never certain).
+ */
+export function sessionPresence(s, session, endpoint) {
+  if (!s?.ok || !(s.state === 'empty' || s.state === 'list')) return 'unknown'
+  if (s.list.some((x) => isOurSession(x, session, endpoint))) return 'present'
+  if (!endpoint && s.list.some((x) => x.name === '?')) return 'unknown'
+  return 'absent'
 }
+
+/** True only for a readable answer (empty or a list) that shows `session` (and its endpoint, when known) is not there. */
+export function sessionGone(s, session, endpoint) {
+  return sessionPresence(s, session, endpoint) === 'absent'
+}
+
+/** `s.state`, or 'unnamed' for a readable list whose nameless entry could be our machine (no endpoint known). */
+const listState = (s, session, endpoint) => (s?.ok && s.state === 'list' && sessionPresence(s, session, endpoint) === 'unknown' ? 'unnamed' : s?.state)
 
 /**
  * Görev 45 (Codex 13 #3): the session list, asked again (up to `extraTries` more times, 2 s apart) while the answer is
@@ -386,9 +408,11 @@ function tmpFile(ctx, name, data, mode = 0o600) {
 }
 
 export class Remote {
-  constructor(ctx, session) {
+  constructor(ctx, session, endpoint = null) {
     this.ctx = ctx
     this.session = session
+    // Görev 46 (Codex 14 B): the endpoint id of the machine that was opened (null while it is not known).
+    this.endpoint = endpoint || null
     this.run = makeColabRunner(ctx)
   }
   cli(args, opts) { return this.run(args, opts) }
@@ -1076,8 +1100,8 @@ export async function closeMachine(ctx, remote) {
   for (let i = 0; i < 3 && !gone; i++) {
     // Görev 44 D2 / 45: an empty, unrecognised, contradictory or incomplete answer is asked again; it never counts as "gone".
     const s = await readSessions(ctx, remote)
-    sessionsState = s.state
-    gone = sessionGone(s, remote.session)
+    sessionsState = listState(s, remote.session, remote.endpoint)
+    gone = sessionGone(s, remote.session, remote.endpoint)
     if (!gone) { await (ctx.sleep ?? sleep)(5000); if (i === 1) await remote.cli(['stop', '-s', remote.session], { timeoutMs: 300_000 }) }
   }
   // The session name is kept whenever the close is not confirmed (the user needs it to close the machine by hand).
@@ -1088,6 +1112,35 @@ export async function closeMachine(ctx, remote) {
 function warnStopUnconfirmed(ctx, session, state) {
   ctx.err(ctx.t('colabRemote.stopUnconfirmed', { session }))
   if (state === 'unreadable') ctx.err(ctx.t('colabRemote.sessionsUnreadable', { session }))
+  if (state === 'unnamed') ctx.err(ctx.t('colabRemote.sessionUnnamed', { session }))
+}
+
+/**
+ * Görev 46 (Codex 14 D): the record after a stop that ran to the end. A machine that is really gone clears `keptOpen` and
+ * `unconfirmedSession` (they only described the earlier, failed attempt) and keeps that attempt as `previousUnconfirmed`;
+ * a close that is still not confirmed has no `keptOpen` any more (the machine was told to stop) but names the session.
+ */
+function closedRecord(rec, res, at) {
+  const out = { ...(rec ?? {}) }
+  delete out.keptOpen
+  delete out.unconfirmedSession
+  if (res.machineGone) {
+    if (rec?.unconfirmedSession) out.previousUnconfirmed = { session: rec.unconfirmedSession, at: rec.lastStopAttempt?.at ?? rec.stoppedAt ?? null }
+    return { ...out, status: 'stopped', stoppedAt: at, stop: res }
+  }
+  return { ...out, status: 'stop-unconfirmed', stoppedAt: at, stop: res, unconfirmedSession: res.unconfirmedSession ?? rec?.session }
+}
+
+/**
+ * Görev 46 (Codex 14 A): a start-bot call that did not return a positive result (a lost connection after the command was
+ * sent, an agent error). True only when the bot certainly never ran: the call never reached the VM (no Colab CLI, not signed
+ * in), or the agent's status says no bot was ever started (no pid) and the supervisor does not answer. Anything else
+ * (no answer to the status either) means the bot may be running and writing: the failed start then saves like a stop.
+ */
+async function botNeverRan(remote, sres) {
+  if (sres?.code === 'transport' && (sres.kind === 'cli-missing' || sres.kind === 'not-signed-in')) return true
+  const st = await remote.agent(['status', '--work', VM.work], { timeoutSec: 60 })
+  return Boolean(st?.ok && st.bot && st.bot.pid == null && st.bot.running === false && st.health?.ms == null)
 }
 
 /** Görev 45: the record of a session whose close was never confirmed, saved in a file of its own (never overwritten). */
@@ -1139,10 +1192,17 @@ async function startMachine(ctx, o, secretValues) {
   const timings = {}
   const lap = (k, s) => { timings[k] = Math.round((performance.now() - s) / 100) / 10 }
   const prev = readJson(F.remote)
-  if (prev?.status === 'running' && (pidAlive(prev.syncPid) || prev.session)) {
-    const r0 = new Remote(ctx, prev.session)
-    const s = await r0.sessions()
-    if (s.ok && s.list.some((x) => x.name === prev.session)) { ctx.err(t('colabRemote.alreadyRunning', { session: prev.session, dir: o.stateDir })); return 1 }
+  if (prev?.status === 'running' && prev.session) {
+    // Görev 46 (Codex 14 C): a running record is replaced only when the list shows that machine is gone. Listed: already
+    // running. Not readable (or a nameless entry that may be it): like an unconfirmed close, no new machine and the old
+    // record stays; --force starts anyway and keeps the old record in a file of its own.
+    const s0 = await readSessions(ctx, new Remote(ctx, prev.session, prev.endpoint))
+    const here = sessionPresence(s0, prev.session, prev.endpoint)
+    if (here === 'present') { ctx.err(t('colabRemote.alreadyRunning', { session: prev.session, dir: o.stateDir })); return 1 }
+    if (here === 'unknown') {
+      if (!o.force) { ctx.err(t('colabRemote.prevUnresolved', { session: prev.session, state: listState(s0, prev.session, prev.endpoint) ?? 'failed', dir: o.stateDir })); return 1 }
+      ctx.err(t('colabRemote.prevUnresolvedForced', { session: prev.session, file: archiveUnresolved(o, prev) }))
+    }
   }
   const remote = new Remote(ctx, o.session)
 
@@ -1153,8 +1213,8 @@ async function startMachine(ctx, o, secretValues) {
   // cannot say it is gone (unreadable, or it is still listed) no new machine is opened and the old record stays as it is;
   // --force starts anyway and keeps the old record in a file of its own.
   const unresolved = prev?.status === 'stop-unconfirmed' && prev.session ? prev : null
-  if (unresolved && !sessionGone(s, unresolved.session)) {
-    if (!o.force) { ctx.err(t('colabRemote.prevUnresolved', { session: unresolved.session, state: s.state, dir: o.stateDir })); return 1 }
+  if (unresolved && !sessionGone(s, unresolved.session, unresolved.endpoint)) {
+    if (!o.force) { ctx.err(t('colabRemote.prevUnresolved', { session: unresolved.session, state: listState(s, unresolved.session, unresolved.endpoint), dir: o.stateDir })); return 1 }
     ctx.err(t('colabRemote.prevUnresolvedForced', { session: unresolved.session, file: archiveUnresolved(o, unresolved) }))
   }
   if (s.list.some((x) => x.name === o.session)) { ctx.err(t('colabRemote.sessionExists', { session: o.session })); return 1 }
@@ -1226,7 +1286,12 @@ async function startMachine(ctx, o, secretValues) {
   const nr = await remote.cli(['new', '-s', o.session, ...(o.highMem ? ['--high-mem'] : [])], { timeoutMs: 600_000 })
   if (nr.code !== 0) { cliError(ctx, nr, 'colab new'); return 1 }
   lap('machineSec', s0)
-  const info = { status: 'starting', session: o.session, highMem: o.highMem, startedAt: new Date(nowMs(ctx)).toISOString(), intervalMs: o.intervalMs, keep: o.keep, source: o.source }
+  // Görev 46 (Codex 14 B): which machine this is. The session list names it by endpoint; later closes, syncs and status
+  // checks compare that id as well as the name. A list that cannot say leaves it null (closes are then never certain
+  // while a nameless entry is listed).
+  const made = await readSessions(ctx, remote, { extraTries: 1 })
+  remote.endpoint = (made.ok ? made.list.find((x) => x.name === o.session)?.endpoint : null) || null
+  const info = { status: 'starting', session: o.session, endpoint: remote.endpoint, highMem: o.highMem, startedAt: new Date(nowMs(ctx)).toISOString(), intervalMs: o.intervalMs, keep: o.keep, source: o.source }
   writeJson(F.remote, info)
   let ok = false
   // Görev 45: true once the bot was started on the VM (from then on a failed start saves the VM's state before it closes it).
@@ -1322,7 +1387,13 @@ async function startMachine(ctx, o, secretValues) {
     let sres = await remote.agent(startArgs, { script: agentScript(startArgs).replace('import json, subprocess', `import json, os, subprocess\n${tz ? `os.environ["MCMATE_TIMEZONE"] = ${JSON.stringify(tz)}\n` : ''}os.environ["MCMATE_QUEUE_WAIT_MIN"] = ${JSON.stringify(String(queueWaitMin({ ...installEnv, ...ctx.env })))}`) })
     // A repeated call after a lost connection finds the bot already started by the first one.
     if (!sres?.ok && sres?.code === 'already-running' && sres.retried) sres = { ok: true, pid: sres.pid, secretNames: names }
-    if (!sres?.ok) { ctx.err(t('colabRemote.agentFailed', { step: 'start-bot', error: sres?.error ?? '-' })); return 1 }
+    if (!sres?.ok) {
+      ctx.err(t('colabRemote.agentFailed', { step: 'start-bot', error: sres?.error ?? '-' }))
+      // Görev 46 (Codex 14 A): the call may have been SENT and its answer lost (the VM then runs a bot that writes notes and
+      // ledgers). Only a bot that certainly never ran lets this start close the machine directly.
+      if (!(await botNeverRan(remote, sres))) { botStarted = true; ctx.err(t('colabRemote.startBotUnknown', { session: o.session })) }
+      return 1
+    }
     botStarted = true
     ctx.out(t('colabRemote.botStarted', { pid: sres.pid, keys: (sres.secretNames ?? []).join(', ') || '-' }))
     // Görev 41 EK2: a device-code sign-in the bot still needs is shown here and waited for (it was only in bot.log).
@@ -1502,7 +1573,7 @@ async function stopSequence(ctx, o, remote, { keep, log, force = false }) {
       // session list says (empty, unreadable, unrecognized), nothing is wiped and no stop is sent without --force.
       const s = await remote.sessions()
       res.keptOpen = true
-      if (!s.ok || !s.list.some((x) => x.name === remote.session)) res.sessionUnknown = true
+      if (!s.ok || !s.list.some((x) => isOurSession(x, remote.session, remote.endpoint))) res.sessionUnknown = true
       log(`machine kept open (bot stopped: ${res.botStopped}, last save verified: ${res.saved}${res.sessionUnknown ? ', session not listed or list unreadable' : ''})`)
       return res
     }
@@ -1533,7 +1604,7 @@ export async function remoteSyncLoop(ctx, o, { foreground = false } = {}) {
   const F = files(o)
   const info = readJson(F.remote)
   if (!info?.session) { ctx.err(ctx.t('colabRemote.notStarted', { dir: o.stateDir })); return 1 }
-  const remote = new Remote(ctx, info.session)
+  const remote = new Remote(ctx, info.session, info.endpoint)
   const keep = info.keep ?? DEFAULT_KEEP
   const log = (m) => ctx.out(`[${new Date(nowMs(ctx)).toISOString()}] ${m}`)
   const counts = { syncs: 0, important: 0, skippedNoChange: 0, skippedOverlap: 0, failures: 0, consecutiveFailures: 0 }
@@ -1590,7 +1661,7 @@ export async function remoteSyncLoop(ctx, o, { foreground = false } = {}) {
           stopReq = null
           continue
         }
-        writeJson(F.remote, { ...readJson(F.remote), status: res.machineGone ? 'stopped' : 'stop-unconfirmed', stoppedAt: new Date(nowMs(ctx)).toISOString(), stop: res })
+        writeJson(F.remote, closedRecord(readJson(F.remote), res, new Date(nowMs(ctx)).toISOString()))
         if (stopReq.id !== 'signal') answerRequest(F, stopReq.id, res)
         status(res.machineGone ? 'stopped' : 'stop-unconfirmed')
         log(`stopped: ${JSON.stringify(res)}`)
@@ -1604,7 +1675,7 @@ export async function remoteSyncLoop(ctx, o, { foreground = false } = {}) {
         counts.consecutiveFailures++
         log(`wait failed: ${w.code} ${w.error}`)
         const s = await remote.sessions()
-        if (sessionGone(s, info.session)) {
+        if (sessionGone(s, info.session, info.endpoint)) {
           log('the machine is gone; the newest valid local snapshot is kept')
           writeJson(F.remote, { ...readJson(F.remote), status: 'lost', lostAt: new Date(nowMs(ctx)).toISOString() })
           status('lost')
@@ -1636,14 +1707,15 @@ async function remoteStatus(ctx, o) {
   const snap = newestValid(o.stateDir)
   let machine = null
   if (info?.session) {
-    const s = await new Remote(ctx, info.session).sessions()
-    machine = s.ok && s.state !== 'unreadable' ? s.list.some((x) => x.name === info.session) : null
+    const s = await new Remote(ctx, info.session, info.endpoint).sessions()
+    const here = sessionPresence(s, info.session, info.endpoint)
+    machine = here === 'unknown' ? null : here === 'present'
   }
   const loopAlive = Boolean(st && pidAlive(st.pid) && info?.status === 'running')
   // Görev 41 EK2: is the bot waiting for a Microsoft sign-in? From the loop's status file, else asked on the VM.
   let login = loopAlive ? (st.login ?? null) : null
   if (!loopAlive && machine === true && info?.status === 'running') {
-    const r = await new Remote(ctx, info.session).agent(['login', '--work', VM.work], { timeoutSec: 60, retries: 0 })
+    const r = await new Remote(ctx, info.session, info.endpoint).agent(['login', '--work', VM.work], { timeoutSec: 60, retries: 0 })
     if (r?.ok && typeof r.state === 'string') login = { state: r.state, ...(r.link ? { link: r.link, code: r.code ?? null, url: r.url ?? null } : {}) }
   }
   const out = { session: info?.session ?? null, status: info?.status ?? 'never-started', machine, syncLoop: loopAlive, bot: st?.bot ?? null, login, counts: st?.counts ?? null, last: st?.last ?? null, newestLocal: snap ? { seq: snap.cand.seq, savedAt: snap.savedAt } : null, timings: info?.timings ?? null }
@@ -1682,7 +1754,7 @@ async function remoteSave(ctx, o) {
   if (!info?.session || info.status !== 'running') { ctx.err(t('colabRemote.notRunning', { dir: o.stateDir })); return 1 }
   let r = await viaLoop(ctx, o, 'save', 15 * 60_000)
   if (r?.timeout) { ctx.err(t('colabRemote.loopTimeout')); return 1 }
-  r = r ? r.handled : await verifiedSave(ctx, o, new Remote(ctx, info.session), { reason: 'manual', keep: info.keep ?? DEFAULT_KEEP })
+  r = r ? r.handled : await verifiedSave(ctx, o, new Remote(ctx, info.session, info.endpoint), { reason: 'manual', keep: info.keep ?? DEFAULT_KEEP })
   if (o.json) ctx.out(JSON.stringify(r, null, 2))
   const ok = Boolean(r?.ok && r.verified)
   if (ok) ctx.out(r.skipped ? t('colabRemote.saveNoChange') : t('colabRemote.saved', { seq: r.seq, bytes: r.bytes, changed: r.changed }))
@@ -1702,9 +1774,9 @@ async function remoteStop(ctx, o) {
   if (res?.timeout) { ctx.err(t('colabRemote.loopTimeout')); return 1 }
   if (res) res = res.handled
   else {
-    res = await stopSequence(ctx, o, new Remote(ctx, info.session), { keep: info.keep ?? DEFAULT_KEEP, log: (m) => ctx.out(m), force })
+    res = await stopSequence(ctx, o, new Remote(ctx, info.session, info.endpoint), { keep: info.keep ?? DEFAULT_KEEP, log: (m) => ctx.out(m), force })
     if (res.keptOpen) writeJson(F.remote, { ...info, lastStopAttempt: { at: new Date(nowMs(ctx)).toISOString(), botStopped: res.botStopped, saved: res.saved } })
-    else writeJson(F.remote, { ...info, status: res.machineGone ? 'stopped' : 'stop-unconfirmed', stoppedAt: new Date(nowMs(ctx)).toISOString(), stop: res })
+    else writeJson(F.remote, closedRecord(info, res, new Date(nowMs(ctx)).toISOString()))
   }
   if (o.json) ctx.out(JSON.stringify(res, null, 2))
   const nl = newestLocal(o.stateDir)
