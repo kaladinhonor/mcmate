@@ -96,10 +96,10 @@ function writeJson(f, v) {
 }
 const alive = (pid) => { if (!Number.isInteger(pid) || pid <= 0) return false; try { process.kill(pid, 0); return true } catch (e) { return e.code === 'EPERM' } }
 
-/** Görev 43: only the numbers of a server join queue go back to the device (no server text). */
+/** Görev 43 / 45: only the numbers of a server join queue go back to the device (no server text): place, total, the server's estimate and the age of the last queue line (silence keeps `queued`). */
 export function queueFields(q) {
   if (!q || typeof q !== 'object' || !Number.isFinite(q.position)) return null
-  return { position: q.position, ...(Number.isFinite(q.total) ? { total: q.total } : {}), ...(Number.isFinite(q.etaSec) ? { etaSec: q.etaSec } : {}) }
+  return { position: q.position, ...(Number.isFinite(q.total) ? { total: q.total } : {}), ...(Number.isFinite(q.etaSec) ? { etaSec: q.etaSec } : {}), ...(Number.isFinite(q.ageSec) ? { ageSec: q.ageSec } : {}) }
 }
 
 /** Supervisor health round trip (ms) — the bot's responsiveness at this moment; null when it does not answer. */

@@ -4,7 +4,7 @@ import type { Bot } from 'mineflayer'
 import { Vec3 as McVec3 } from 'vec3'
 import { randomUUID } from 'node:crypto'
 import { installOwnVelocityFix } from '../own-velocity-fix.js'
-import { applyVanillaProtocolFixes, claimOnUpdateSign, installVanillaSignEditor, QueueTracker, trackServerQueue } from './vanilla-client.js'
+import { applyVanillaProtocolFixes, installSignClaimWhenReady, installVanillaSignEditor, QueueTracker, trackServerQueue } from './vanilla-client.js'
 import { createRequire } from 'node:module'
 import { MeleeController } from '../melee-controller.js'
 import { countsForDensity, manMadeBlockIds } from '../block-protection.js'
@@ -157,7 +157,8 @@ export async function connect(body: MineflayerBody): Promise<void> {
   // (bot.updateSign) is its own answer: the pending automatic close of that sign is cancelled.
   let signsAnswered = 0
   const signEditor = installVanillaSignEditor((bot as any)._client, { onSent: () => { if (++signsAnswered === 1) console.error('[mcp-conn] sign editor closed unchanged (vanilla behaviour)') } })
-  claimOnUpdateSign(bot as any, signEditor)
+  // Görev 45: bot.updateSign does not exist yet (mineflayer loads its plugins on the next tick): wrapped once they are ready.
+  installSignClaimWhenReady(bot as any, signEditor)
   // GÃ¶rev 43 C: a proxy join queue in a waiting world is not the game yet. GÃ¶rev 44 D4: it ends only with the real `spawn`
   // or with the end of the connection (end / kick), which also drops body.serverQueue; never by a respawn or by silence.
   const queue = new QueueTracker()
@@ -289,6 +290,8 @@ export async function connect(body: MineflayerBody): Promise<void> {
 export function resetBotState(body: MineflayerBody): void {
   try { (body.strictGuards as StrictGuardHandle | undefined)?.uninstall() } catch { /* best effort */ }
   body.strictGuards = undefined
+  // Görev 45: the real-spawn signal of the connection that is being reset (/status connected needs it).
+  body.hasSpawned = false
   body.densityIds = undefined
   body.closingDoor = false
   body.doorsToClose.clear()

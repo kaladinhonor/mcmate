@@ -153,7 +153,9 @@ test('E09 (3): HTTP 200 with ok:false and mcp_durdu:stopped_patches_missing is a
   assert.equal(await d.start(), 1)
   assert.ok(d.err.some((l) => l.startsWith('colabRemote.gameStopped') && l.includes('stopped_patches_missing')), d.err.join('\n'))
   assert.ok(!d.out.some((l) => l.startsWith('colabRemote.gameConnected')), d.out.join('\n'))
-  assert.ok(vm.ops().includes('stop'))
+  // Görev 45 (Codex 13 #2): the bot had started; without a verified last record the machine stays open (shown to the user).
+  assert.ok(!vm.ops().includes('stop'))
+  assert.ok(d.err.some((l) => l.startsWith('colabRemote.failureKeptOpen')), d.err.join('\n'))
 })
 
 test('E09 (3): "in the game" only with mcp.connected true', async () => {

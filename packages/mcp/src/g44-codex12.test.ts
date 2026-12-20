@@ -174,8 +174,9 @@ test('D4 /status: kick or stopped state > real spawn (connected) > queued; an ol
   assert.equal(s.queue, undefined)
   assert.equal(s.connected, false)
   assert.equal(activeServerQueue(ctx), undefined)
-  // the real spawn: connected
-  ctx.connectionState = 'reconnecting'
+  // the real spawn (Görev 45 item 4: connected needs the body's spawn signal AND connectionState 'connected')
+  ctx.connectionState = 'connected'
+  rawBody.hasSpawned = true
   queue.onSpawn()
   rawBody.quickStatus = () => ({ health: 20, food: 20, position: { x: 1, y: 64, z: 2 }, dimension: 'overworld', inventory: [], nearby: { visiblePlayers: [] }, timeOfDay: 1000, dayPhase: 'day', skyLight: 15, activeAction: null })
   s = await statusOf(ctx)

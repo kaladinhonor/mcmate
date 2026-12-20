@@ -65,6 +65,7 @@ export class MineflayerBody implements Body {
   breakSafetyMovementProfile?: InstanceType<typeof Movements>
   cachedRegistrySnapshot?: { version: string; blocks: string[]; items: string[]; entities: string[] }
   lifeState: 'connecting' | 'alive' | 'respawning' = 'connecting'
+  /** The real `spawn` of the current connection (set in body/events.ts, cleared when the connection ends or is reset). /status `connected` needs it. */
   hasSpawned = false
   deathSequence = 0
   lastEatAt?: number

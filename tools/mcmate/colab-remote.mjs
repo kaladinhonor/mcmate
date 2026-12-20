@@ -71,7 +71,7 @@ export const VM = Object.freeze({
 export const NODE_VERSION = '24.24.0'
 export const DEFAULTS = Object.freeze({ session: 'mcmate', intervalMs: 5 * 60_000, maxHours: 11.5, waitSliceSec: 25, stopWaitSec: 300 })
 export const REMOTE_FLAGS = Object.freeze({
-  start: ['--state-dir', '--session', '--high-mem', '--interval', '--source', '--repo', '--ref', '--answers', '--real', '--max-hours', '--foreground', '--keep', '--json'],
+  start: ['--state-dir', '--session', '--high-mem', '--interval', '--source', '--repo', '--ref', '--answers', '--real', '--max-hours', '--foreground', '--keep', '--json', '--force'],
   status: ['--state-dir', '--json'],
   stop: ['--state-dir', '--force', '--json'],
   save: ['--state-dir', '--json'],
@@ -107,7 +107,7 @@ export function remoteOptions(sub, flags, env, cwd, root) {
   const dirRaw = flags['--state-dir'] ?? env.MCMATE_COLAB_STATE_DIR
   const stateDir = dirRaw && String(dirRaw).trim() ? path.resolve(cwd, String(dirRaw).trim()) : path.join(root, 'data', 'colab-remote')
   const o = { stateDir, remoteDir: path.join(stateDir, 'remote'), json: Boolean(flags['--json']) }
-  if (sub === 'stop') o.force = Boolean(flags['--force'])
+  if (sub === 'stop' || sub === 'start') o.force = Boolean(flags['--force'])
   if (sub === 'start') {
     o.session = String(flags['--session'] ?? DEFAULTS.session)
     if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/.test(o.session)) throw new UsageError('colabRemote.badSession', { value: o.session })
@@ -184,22 +184,31 @@ export function classifyCliFailure(r) {
   return 'failed'
 }
 
-/** Names of the active sessions from `colab sessions` (lines like "[name] endpoint"). */
+/**
+ * Görev 45 (Codex 13 #3): the one real session line of `colab sessions`. Source: google-colab-cli 0.8.1,
+ * colab_cli/commands/session.py `_format_session_line` (read from the installed package):
+ *   `[name] endpoint | Hardware: X | Shape: Y | Variant: Z`   (`colab status` adds ` | Status: W`)
+ * The name is "?" for a server-side assignment this device has no record of; older builds print only the Hardware part.
+ * The WHOLE line must have this shape: `[WARNING] Service unavailable` and any other bracketed text is not a session.
+ */
+const SESSION_LINE = /^\[([^\]]+)\]\s+(\S+)\s+\|\s+Hardware:\s*\S.*$/
+
+/** Names of the active sessions from `colab sessions` (lines like "[name] endpoint | Hardware: CPU ..."). */
 export function parseSessions(stdout) {
   const out = []
   for (const line of String(stdout ?? '').split(/\r?\n/)) {
-    const m = /^\s*\[([^\]]+)\]\s+(\S+)/.exec(line)
-    if (m && m[1] !== 'colab') out.push({ name: m[1], endpoint: m[2] })
+    const m = SESSION_LINE.exec(line.trim())
+    if (m) out.push({ name: m[1], endpoint: m[2] })
   }
   return out
 }
 
 /**
- * Görev 44 D2 (Codex 12 E03): what `colab sessions` printed, three ways apart:
+ * Görev 44 D2 / Görev 45 #3: what `colab sessions` printed, three ways apart:
  * 'empty' = the CLI said so explicitly ("[colab] No active sessions found on server."), 'list' = recognised session
- * lines (and nothing else but the CLI's own "[colab] ..." lines), 'unreadable' = empty output or any text that is neither
- * (an unknown line next to a list counts too: the session we look for could be in it). Only the first two may confirm that
- * a machine is gone.
+ * lines (and nothing else but the CLI's own "[colab] ..." lines), 'unreadable' = empty output, any text that is neither
+ * (a `[WARNING] ...` line, an unknown line next to a list: the session we look for could be in it) and a contradiction
+ * ("no active sessions" together with session lines). Only the first two may confirm that a machine is gone.
  */
 export function inspectSessions(stdout) {
   const text = String(stdout ?? '').replace(/^\uFEFF/, '').replace(/\u001b\[[0-9;]*m/g, '')
@@ -209,13 +218,14 @@ export function inspectSessions(stdout) {
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim()
     if (!line) continue
-    const m = /^\[([^\]]+)\]\s+(\S+)/.exec(line)
-    if (m && m[1] !== 'colab') { list.push({ name: m[1], endpoint: m[2] }); continue }
-    if (/^\[colab\]\s+No active sessions found/i.test(line)) { empty = true; continue }
-    if (/^\[colab\]/i.test(line)) continue
+    const m = SESSION_LINE.exec(line)
+    if (m) { list.push({ name: m[1], endpoint: m[2] }); continue }
+    if (/^\[colab\]\s+No active sessions found on server\.?$/i.test(line)) { empty = true; continue }
+    if (/^\[colab\]\s+(?!Error)/i.test(line)) continue // the CLI's own notices
     unknown++
   }
   if (unknown) return { state: 'unreadable', list }
+  if (empty && list.length) return { state: 'unreadable', list }
   if (list.length) return { state: 'list', list }
   return { state: empty ? 'empty' : 'unreadable', list: [] }
 }
@@ -223,6 +233,19 @@ export function inspectSessions(stdout) {
 /** True only for a readable answer (empty or a list) that does not name `session`. */
 export function sessionGone(s, session) {
   return Boolean(s?.ok && (s.state === 'empty' || s.state === 'list') && !s.list.some((x) => x.name === session))
+}
+
+/**
+ * Görev 45 (Codex 13 #3): the session list, asked again (up to `extraTries` more times, 2 s apart) while the answer is
+ * empty, unrecognised or contradictory. A failed command (ok: false) is returned as it is.
+ */
+export async function readSessions(ctx, remote, { extraTries = 2 } = {}) {
+  let s = await remote.sessions()
+  for (let i = 0; i < extraTries && s.ok && s.state === 'unreadable'; i++) {
+    await (ctx.sleep ?? sleep)(2000)
+    s = await remote.sessions()
+  }
+  return s
 }
 
 const shortText = (r) => `${r.stderr || ''}${r.stdout || ''}`.trim().split(/\r?\n/).slice(-4).join(' | ').slice(0, 400)
@@ -896,7 +919,7 @@ async function watchLogin(ctx, remote) {
 /** How long `start` waits for the bot to be in the game (first poll of the MCP server, Microsoft sign-in done). */
 // queueGraceMs: the CLI watches a little past the bot's own queue limit, so it sees the bot's stopped_queue_timeout
 // (and closes the machine) instead of giving up at the same moment and leaving an idle machine open (real-Colab run).
-export const GAME_WATCH = Object.freeze({ waitMs: 3 * 60_000, pollMs: 5000, queueWaitMs: 120 * 60_000, queueShowEveryMs: 60_000, queueGraceMs: 3 * 60_000 })
+export const GAME_WATCH = Object.freeze({ waitMs: 3 * 60_000, pollMs: 5000, queueWaitMs: 120 * 60_000, queueShowEveryMs: 60_000, queueGraceMs: 3 * 60_000, queueStaleSec: 60 })
 
 /**
  * Görev 43 / 44 D1: MCMATE_QUEUE_WAIT_MIN as ONE whole number of minutes (from the environment or the install .env), the
@@ -927,16 +950,18 @@ export function queueEtaMin(q) { return typeof q?.etaSec === 'number' ? String(M
  * sorunlar. → { result: 'connected' | 'stopped' (a stopped_* MCP state: it does not recover by itself) |
  * 'bot-exited' | 'unverified' (no answer in time, no MCP, or an agent that does not report health), state?, problems? }
  */
-async function watchGame(ctx, remote, queueLimitMs = GAME_WATCH.queueWaitMs, startedAtMs = nowMs(ctx)) {
+async function watchGame(ctx, remote, queueLimitMs = GAME_WATCH.queueWaitMs) {
   // Görev 44 D1: what the CLI waits on screen is not the bot's connection lifetime. The bot keeps its connection until its
-  // own hard limit (MCMATE_QUEUE_WAIT_MIN, QUEUE_TIMEOUT -> stopped_queue_timeout); the CLI watches up to the same limit,
-  // counted from before the bot was started (so it is never later than the bot's), then says "not verified (queued)" and
-  // leaves the machine open. Nothing here closes the bot's connection.
-  const t0 = startedAtMs
+  // own hard limit (MCMATE_QUEUE_WAIT_MIN, QUEUE_TIMEOUT -> stopped_queue_timeout); the CLI watches the queue up to the same
+  // limit plus a grace, then says "not verified (queued)" and leaves the machine open. Nothing here closes the bot's connection.
+  // Görev 45 (Codex 13 #1): the clocks start HERE, after the Microsoft sign-in wait (up to 15 min) and not before the bot was
+  // started: the queue clock at the first `queued` sighting, the plain wait at the start of this watch. A long sign-in can no
+  // longer use up the queue watch (the bot's own limit only starts running once it is in the queue).
+  const t0 = nowMs(ctx)
   let last = {}
   // Görev 43: a server join queue (proxy waiting world) extends the wait to the queue limit; the
   // server's own time estimate is not trusted (12 min shown, ~34 min measured).
-  let queued = false
+  let queuedSince = null
   // Görev 44 D5: the first queue info at once, then at most one current summary a minute, state changes at once.
   let wasQueued = false
   let shownAt = null
@@ -950,15 +975,19 @@ async function watchGame(ctx, remote, queueLimitMs = GAME_WATCH.queueWaitMs, sta
         const cs = b.mcp?.connectionState
         const stopped = (b.sorunlar ?? []).filter((x) => /^mcp_durdu:/.test(x))
         if ((typeof cs === 'string' && cs.startsWith('stopped')) || stopped.length) return { result: 'stopped', state: typeof cs === 'string' && cs.startsWith('stopped') ? cs : stopped[0].slice('mcp_durdu:'.length), problems: b.sorunlar ?? [] }
-        if (b.mcp?.connected === true) return { result: 'connected', state: cs ?? null }
+        // Görev 45 (Codex 13 #4): in the game = the MCP reports a real spawn (connected) AND its connection state says connected.
+        if (b.mcp?.connected === true && cs === 'connected') return { result: 'connected', state: cs }
         // A `queued` state alone extends the wait (an older agent sends no queue numbers).
         const qt = cs === 'queued' ? (queueText(b.mcp?.queue) ?? '?') : null
         if (qt) {
-          queued = true
           const at = nowMs(ctx)
+          if (queuedSince === null) queuedSince = at
           if (!wasQueued || shownAt === null || at - shownAt >= GAME_WATCH.queueShowEveryMs) {
             shownAt = at
-            ctx.out(ctx.t('colabRemote.gameQueued', { queue: qt, eta: queueEtaMin(b.mcp?.queue), minutes: Math.round(queueLimitMs / 60_000) }))
+            // Görev 45 (#6): a queue line that is old says so (silence does not end a queue, it only makes the numbers stale).
+            const age = b.mcp?.queue?.ageSec
+            const ageNote = Number.isFinite(age) && age > GAME_WATCH.queueStaleSec ? ctx.t('colabRemote.queueAgeNote', { age: Math.round(age) }) : ''
+            ctx.out(ctx.t('colabRemote.gameQueued', { queue: qt, eta: queueEtaMin(b.mcp?.queue), minutes: Math.round(queueLimitMs / 60_000), ageNote }))
           }
           wasQueued = true
         } else if (wasQueued) {
@@ -971,7 +1000,8 @@ async function watchGame(ctx, remote, queueLimitMs = GAME_WATCH.queueWaitMs, sta
         last = { state: cs ?? null, problems: b.sorunlar ?? [] }
       } else last = { state: r.health?.error ?? 'no-answer' }
     }
-    if (nowMs(ctx) - t0 >= (queued ? queueLimitMs + GAME_WATCH.queueGraceMs : GAME_WATCH.waitMs)) return { result: 'unverified', ...last, ...(queued ? { queued: true } : {}) }
+    const deadline = queuedSince !== null ? queuedSince + queueLimitMs + GAME_WATCH.queueGraceMs : t0 + GAME_WATCH.waitMs
+    if (nowMs(ctx) >= deadline) return { result: 'unverified', ...last, ...(queuedSince !== null ? { queued: true } : {}) }
     await (ctx.sleep ?? sleep)(GAME_WATCH.pollMs)
   }
 }
@@ -1044,9 +1074,8 @@ export async function closeMachine(ctx, remote) {
   let gone = false
   let sessionsState = 'unchecked'
   for (let i = 0; i < 3 && !gone; i++) {
-    let s = await remote.sessions()
-    // Görev 44 D2: an empty, unrecognised or incomplete answer is asked once more at once; it never counts as "gone".
-    if (s.ok && s.state === 'unreadable') s = await remote.sessions()
+    // Görev 44 D2 / 45: an empty, unrecognised, contradictory or incomplete answer is asked again; it never counts as "gone".
+    const s = await readSessions(ctx, remote)
     sessionsState = s.state
     gone = sessionGone(s, remote.session)
     if (!gone) { await (ctx.sleep ?? sleep)(5000); if (i === 1) await remote.cli(['stop', '-s', remote.session], { timeoutMs: 300_000 }) }
@@ -1059,6 +1088,47 @@ export async function closeMachine(ctx, remote) {
 function warnStopUnconfirmed(ctx, session, state) {
   ctx.err(ctx.t('colabRemote.stopUnconfirmed', { session }))
   if (state === 'unreadable') ctx.err(ctx.t('colabRemote.sessionsUnreadable', { session }))
+}
+
+/** Görev 45: the record of a session whose close was never confirmed, saved in a file of its own (never overwritten). */
+function archiveUnresolved(o, prev) {
+  const base = `unresolved-${String(prev.session).replace(/[^A-Za-z0-9_-]/g, '_')}`
+  let f = path.join(o.remoteDir, `${base}.json`)
+  for (let i = 2; fs.existsSync(f); i++) f = path.join(o.remoteDir, `${base}-${i}.json`)
+  writeJson(f, prev)
+  return f
+}
+
+/**
+ * Görev 45 (Codex 13 #2): a start that fails AFTER the bot was started on the VM (the game stopped, the bot exited, a queue
+ * timeout, a failed sign-in) closes the machine the way `remote stop` does: stop the bot, take and verify the last record,
+ * and only then wipe and close. The VM may hold changes (sign-in cache, spend ledger, notes) that exist nowhere else. A last
+ * record that cannot be verified leaves the machine OPEN, with the session name and the recovery step on screen and in the
+ * record. A start that failed before the bot existed is not handled here (nothing on the VM is worth saving).
+ */
+async function closeAfterBotFailure(ctx, o, remote, info) {
+  const { t } = ctx
+  const F = files(o)
+  ctx.err(t('colabRemote.failureSaving', { session: o.session }))
+  const log = (m) => { try { fs.appendFileSync(F.log, `[${new Date(nowMs(ctx)).toISOString()}] ${m}\n`) } catch { /* best effort */ } }
+  let res
+  try {
+    res = await stopSequence(ctx, o, remote, { keep: o.keep, log, force: false })
+  } catch (e) {
+    const error = String(e?.message ?? e)
+    res = { session: o.session, botStopped: false, saved: false, keptOpen: true, error, lastSync: { error } }
+  }
+  const nl = newestLocal(o.stateDir)
+  const base = { ...info, stoppedAt: new Date(nowMs(ctx)).toISOString(), failed: true, stop: res }
+  if (res.keptOpen) {
+    writeJson(F.remote, { ...base, status: 'stop-unconfirmed', keptOpen: true, unconfirmedSession: o.session, lastStopAttempt: { at: base.stoppedAt, botStopped: res.botStopped, saved: res.saved } })
+    ctx.err(t('colabRemote.failureKeptOpen', { session: o.session, cause: res.botStopped ? 'last-save' : 'bot', error: res.lastSync?.error ?? res.bot?.error ?? res.error ?? '-', seq: nl?.seq ?? '-' }))
+    if (res.sessionUnknown) ctx.err(t('colabRemote.stopSessionUnknown', { session: o.session }))
+    return
+  }
+  writeJson(F.remote, { ...base, status: res.machineGone ? 'stopped' : 'stop-unconfirmed', stopCode: res.stopCode, sessionsState: res.sessionsState, ...(res.machineGone ? {} : { unconfirmedSession: o.session }) })
+  if (res.machineGone) ctx.out(t('colabRemote.failureSaved', { session: o.session, seq: res.lastSync?.seq ?? nl?.seq ?? '-' }))
+  else warnStopUnconfirmed(ctx, o.session, res.sessionsState)
 }
 
 /** Steps 1-6 of a start, under the start lock. → 'started' or an exit code. */
@@ -1077,8 +1147,16 @@ async function startMachine(ctx, o, secretValues) {
   const remote = new Remote(ctx, o.session)
 
   // 1. Colab CLI installed and signed in; our session name free (other sessions are only listed, never touched).
-  const s = await remote.sessions()
+  const s = await readSessions(ctx, remote)
   if (!s.ok) { cliError(ctx, s.r, 'colab sessions'); return 1 }
+  // Görev 45 (Codex 13 #3): an earlier session whose close was never confirmed may still be open and billing. While the list
+  // cannot say it is gone (unreadable, or it is still listed) no new machine is opened and the old record stays as it is;
+  // --force starts anyway and keeps the old record in a file of its own.
+  const unresolved = prev?.status === 'stop-unconfirmed' && prev.session ? prev : null
+  if (unresolved && !sessionGone(s, unresolved.session)) {
+    if (!o.force) { ctx.err(t('colabRemote.prevUnresolved', { session: unresolved.session, state: s.state, dir: o.stateDir })); return 1 }
+    ctx.err(t('colabRemote.prevUnresolvedForced', { session: unresolved.session, file: archiveUnresolved(o, unresolved) }))
+  }
   if (s.list.some((x) => x.name === o.session)) { ctx.err(t('colabRemote.sessionExists', { session: o.session })); return 1 }
   if (s.list.length) ctx.out(t('colabRemote.otherSessions', { count: s.list.length }))
 
@@ -1151,6 +1229,8 @@ async function startMachine(ctx, o, secretValues) {
   const info = { status: 'starting', session: o.session, highMem: o.highMem, startedAt: new Date(nowMs(ctx)).toISOString(), intervalMs: o.intervalMs, keep: o.keep, source: o.source }
   writeJson(F.remote, info)
   let ok = false
+  // Görev 45: true once the bot was started on the VM (from then on a failed start saves the VM's state before it closes it).
+  let botStarted = false
   try {
     // 4. Private folders first (Codex 11, other checks: 0700 before anything is uploaded), then code and build.
     s0 = performance.now()
@@ -1239,11 +1319,11 @@ async function startMachine(ctx, o, secretValues) {
       startArgs.push('--secrets', VM.secrets)
     }
     const tz = installEnv.MCMATE_TIMEZONE
-    const watchStartedAt = nowMs(ctx)
     let sres = await remote.agent(startArgs, { script: agentScript(startArgs).replace('import json, subprocess', `import json, os, subprocess\n${tz ? `os.environ["MCMATE_TIMEZONE"] = ${JSON.stringify(tz)}\n` : ''}os.environ["MCMATE_QUEUE_WAIT_MIN"] = ${JSON.stringify(String(queueWaitMin({ ...installEnv, ...ctx.env })))}`) })
     // A repeated call after a lost connection finds the bot already started by the first one.
     if (!sres?.ok && sres?.code === 'already-running' && sres.retried) sres = { ok: true, pid: sres.pid, secretNames: names }
     if (!sres?.ok) { ctx.err(t('colabRemote.agentFailed', { step: 'start-bot', error: sres?.error ?? '-' })); return 1 }
+    botStarted = true
     ctx.out(t('colabRemote.botStarted', { pid: sres.pid, keys: (sres.secretNames ?? []).join(', ') || '-' }))
     // Görev 41 EK2: a device-code sign-in the bot still needs is shown here and waited for (it was only in bot.log).
     if (microsoft) {
@@ -1253,7 +1333,7 @@ async function startMachine(ctx, o, secretValues) {
       info.login = lw
     }
     // Codex 11 E09: in the game only when the supervisor's /health says mcp.connected; a stopped MCP is a failure.
-    const gw = info.login === 'pending' ? { result: 'unverified', state: 'login-pending' } : await watchGame(ctx, remote, queueWaitMs({ ...installEnv, ...ctx.env }), watchStartedAt)
+    const gw = info.login === 'pending' ? { result: 'unverified', state: 'login-pending' } : await watchGame(ctx, remote, queueWaitMs({ ...installEnv, ...ctx.env }))
     if (gw.result === 'bot-exited') { ctx.err(t('colabRemote.botExited', { session: o.session })); return 1 }
     if (gw.result === 'stopped') { ctx.err(t('colabRemote.gameStopped', { state: gw.state ?? '-', problems: (gw.problems ?? []).join(', ') || '-' })); return 1 }
     if (gw.result === 'connected') ctx.out(t('colabRemote.gameConnected'))
@@ -1270,9 +1350,11 @@ async function startMachine(ctx, o, secretValues) {
     writeJson(F.remote, info)
     ok = true
   } finally {
-    if (!ok) {
-      // A start that failed half way does not leave a paid machine behind; Codex 11 E03: "stopped" only when the
-      // session list confirms it.
+    if (!ok && botStarted) {
+      await closeAfterBotFailure(ctx, o, remote, info)
+    } else if (!ok) {
+      // A start that failed half way (before the bot existed) does not leave a paid machine behind; Codex 11 E03: "stopped"
+      // only when the session list confirms it.
       ctx.err(t('colabRemote.closingAfterFailure', { session: o.session }))
       const c = await closeMachine(ctx, remote)
       writeJson(F.remote, { ...info, status: c.gone ? 'stopped' : 'stop-unconfirmed', stoppedAt: new Date(nowMs(ctx)).toISOString(), failed: true, stopCode: c.stopCode, sessionsState: c.sessionsState, ...(c.gone ? {} : { unconfirmedSession: o.session }) })

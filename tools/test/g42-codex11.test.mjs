@@ -220,7 +220,10 @@ test('E05: the agent reports the bot process stopped while a Microsoft sign-in i
   assert.equal(await start(d), 1)
   assert.ok(d.err.some((l) => l.startsWith('colabRemote.botExited')), d.err.join('\n'))
   assert.ok(!d.out.some((l) => l.startsWith('colabRemote.started')), d.out.join('\n'))
-  assert.ok(vm.of('stop').length >= 1, 'our machine is closed')
+  // Görev 45 (Codex 13 #2): the bot had started, so the machine is closed only with a verified last record; this fake VM
+  // cannot give one, so the machine stays OPEN and the user is told the session name and the recovery step.
+  assert.equal(vm.of('stop').length, 0, 'not closed without a verified last record')
+  assert.ok(d.err.some((l) => l.startsWith('colabRemote.failureKeptOpen') && l.includes(SESSION)), d.err.join('\n'))
 })
 
 // ------------------------------------------------------------------------------------------------ E06

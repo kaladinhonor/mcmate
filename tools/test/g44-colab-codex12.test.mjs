@@ -184,7 +184,7 @@ test('D2: the session list parser tells empty, a list and unreadable apart', () 
   assert.equal(inspectSessions('unrecognized output\n').state, 'unreadable')
   assert.equal(inspectSessions(`${NO_ACTIVE}unrecognized output\n`).state, 'unreadable')
   assert.equal(inspectSessions('[a] m-1 | Hardware: CPU\nsomething else\n').state, 'unreadable', 'an unknown line next to a list: the session may be in it')
-  assert.equal(inspectSessions('[colab] Checking...\n[a] m-1 | x\n').state, 'list', 'the CLI\'s own lines are fine')
+  assert.equal(inspectSessions('[colab] Checking...\n[a] m-1 | Hardware: CPU\n').state, 'list', 'the CLI\'s own lines are fine')
   assert.equal(inspectSessions('\uFEFF[colab] No active sessions found on server.\n').state, 'empty')
   assert.deepEqual(parseSessions(NO_ACTIVE), [])
   assert.equal(sessionGone({ ok: true, state: 'empty', list: [] }, 's'), true)
@@ -237,10 +237,24 @@ test('D2: a readable list that still names the session is not a confirmed close,
   assert.deepEqual([b.gone, b.sessionsState], [false, 'failed'])
 })
 
-test('G44 (real Colab): the CLI watches past the bot queue limit, so it sees stopped_queue_timeout and closes the machine', () => {
+test('G44 (real Colab) / G45 #1: the CLI watches past the bot queue limit, so it sees stopped_queue_timeout and starts the safe close', async () => {
   assert.ok(GAME_WATCH.queueGraceMs >= 60_000, 'grace covers the bot 20 s timer plus polling')
-  const src = fs.readFileSync(new URL('../mcmate/colab-remote.mjs', import.meta.url), 'utf8')
-  assert.match(src, /queued \? queueLimitMs \+ GAME_WATCH\.queueGraceMs/)
+  // Behaviour, not source text (Codex 13): limit 1 min, the bot is queued from its start and stops itself 65 s after it.
+  let d
+  let begin = null
+  const vm = fakeVm({
+    startBot: () => { begin = d.clock.ms; return ok({ ok: true, pid: 77, secretNames: [] }) },
+    status: () => {
+      if (begin === null) return null
+      return d.clock.ms - begin >= 65_000
+        ? health({ connected: false, connectionState: 'stopped_queue_timeout' })
+        : health({ connected: false, connectionState: 'queued', queue: { position: 400, total: 700, etaSec: 600, ageSec: 3 } })
+    }
+  })
+  d = device(vm, { env: { ANTHROPIC_API_KEY: KEY, MCMATE_QUEUE_WAIT_MIN: '1' } })
+  assert.equal(await start(d), 1, d.err.join('\n'))
+  assert.ok(d.err.some((l) => l.startsWith('colabRemote.gameStopped') && l.includes('stopped_queue_timeout')), d.err.join('\n'))
+  assert.ok(vm.calls.some((c) => c.agent?.[0] === 'stop-bot'), 'the safe close started: the bot is stopped first')
 })
 
 test('G44 (real Colab): the stopped_queue_timeout game message says what to do, not "a human is needed"', () => {

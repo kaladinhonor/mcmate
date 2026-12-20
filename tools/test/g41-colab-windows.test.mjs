@@ -721,12 +721,16 @@ test('EK2 b: a sign-in that is not done in time: the start says the bot keeps wa
   assert.ok(d.err.concat(d.out).some((l) => l.startsWith('colabRemote.msLoginStillWaiting')), d.out.join('\n'))
 })
 
-test('EK2 b: a sign-in that failed on the VM: an error, exit 1, our machine is closed', async () => {
+test('EK2 b: a sign-in that failed on the VM: an error, exit 1, the bot is stopped and the last record is tried before the machine is closed', async () => {
   const vm = fakeVm2({ logins: [{ state: 'pending', link: LINK, code: 'ABCD1234' }, { state: 'failed' }] })
   const d = deviceWithState(vm, { auth: 'microsoft' })
   assert.equal(await start(d), 1)
   assert.ok(d.err.some((l) => l.startsWith('colabRemote.msLoginFailed')), d.err.join('\n'))
-  assert.deepEqual(vm.of('stop').map((c) => c.args), [['stop', '-s', SESSION]])
+  // Görev 45 (Codex 13 #2): the bot had started, so the close is the safe one (bot, verified last record, then the machine).
+  // This fake VM has no verifiable record: the machine stays OPEN and the user is told (g45 tests the verified close).
+  assert.equal(vm.agentCalls('stop-bot').length, 1)
+  assert.deepEqual(vm.of('stop').map((c) => c.args), [])
+  assert.ok(d.err.some((l) => l.startsWith('colabRemote.failureKeptOpen') && l.includes(SESSION)), d.err.join('\n'))
 })
 
 test('EK2 b: `remote status` says when the bot waits for a sign-in (from the loop, or asked on the VM)', async () => {

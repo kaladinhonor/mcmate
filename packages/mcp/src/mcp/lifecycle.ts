@@ -90,6 +90,10 @@ export function createSafeQuitAndStatus(ctx: McpContext) {
     if (!status) {
       return { connected: false, username: ctx.rawBody.username() ?? null, health: null, food: null, position: null, dimension: null, activity: null, inventorySummary: [], nearbyPlayers: [], time: { epochMs: at, timeOfDay: null, dayPhase: null }, connectionState: ctx.connectionState }
     }
+    // Görev 45 item 4: a readable world is not enough (the bot is reachable before the spawn, and stays readable while
+    // `reconnecting`): connected = the real spawn of this connection AND connectionState 'connected'.
+    const spawned = (ctx.rawBody as { hasSpawned?: boolean }).hasSpawned === true
+    const connected = spawned && ctx.connectionState === 'connected'
     const counts = new Map<string, number>()
     for (const item of status.inventory) counts.set(item.name, (counts.get(item.name) ?? 0) + item.count)
     const job = ctx.backgroundJob?.state === 'running' ? ctx.backgroundJob : undefined
@@ -100,7 +104,7 @@ export function createSafeQuitAndStatus(ctx: McpContext) {
     // P10: the ended job's leftover primitive is not shown as work (job end == idle, same moment as the push).
     const settling = leftoverAction({ jobRunning: Boolean(job), lastJobEndedAt: ended?.endedAt, activeAction: status.activeAction as any })
     return {
-      connected: true,
+      connected,
       username: ctx.rawBody.username() ?? null,
       health: round(status.health),
       food: status.food,

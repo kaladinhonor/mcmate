@@ -120,12 +120,40 @@ export type SignEditorHandle = (() => void) & {
 export function claimOnUpdateSign(bot: { updateSign?: (...args: any[]) => any }, editor: Pick<SignEditorHandle, 'claim'>): boolean {
   const original = bot.updateSign
   if (typeof original !== 'function') return false
-  bot.updateSign = function (this: unknown, block: any, ...rest: any[]) {
+  if ((original as any).__mcaiSignClaim) return true // already wrapped: never claim twice
+  const wrapped = function (this: unknown, block: any, ...rest: any[]) {
     const result = original.call(bot, block, ...rest)
     try { if (block?.position) editor.claim(block.position) } catch { /* best effort */ }
     return result
   }
+  ;(wrapped as any).__mcaiSignClaim = true
+  bot.updateSign = wrapped
   return true
+}
+
+/**
+ * Görev 45 item 5: mineflayer loads its plugins on the tick after createBot (`inject_allowed`, lib/loader.js), and
+ * blocks.js only then defines `bot.updateSign`; wrapping at createBot time found nothing (claim count stayed 0). So:
+ * wrap at once if `updateSign` is already there, otherwise when the plugins are ready (`inject_allowed`, listened to
+ * after mineflayer's own plugin loader, so its plugins are injected by then). If it is still missing, retry a few times
+ * (`opts.maxRetries`, default 5, `opts.retryMs` apart, default 0 = next timer tick) and then leave the bot alone.
+ * Installed at most once per bot.
+ */
+export function installSignClaimWhenReady(
+  bot: { updateSign?: (...args: any[]) => any; once?: (event: string, listener: () => void) => unknown },
+  editor: Pick<SignEditorHandle, 'claim'>,
+  opts: { retryMs?: number; maxRetries?: number } = {}
+): void {
+  const retryMs = opts.retryMs ?? 0
+  const maxRetries = opts.maxRetries ?? 5
+  const attempt = (retriesLeft: number): void => {
+    if (claimOnUpdateSign(bot, editor)) return
+    if (retriesLeft <= 0) return
+    const timer: any = setTimeout(() => attempt(retriesLeft - 1), retryMs)
+    timer.unref?.()
+  }
+  if (typeof bot.updateSign === 'function') { attempt(0); return }
+  bot.once?.('inject_allowed', () => attempt(maxRetries))
 }
 
 /**
