@@ -386,7 +386,7 @@ test('setup --answers: hourly budget, owner permission, login plugin, Microsoft 
   const cfg = JSON.parse(fs.readFileSync(path.join(root, 'config.json'), 'utf8'))
   assert.deepEqual(cfg.budgets, { player: { maxCallsPerHour: 120, maxUsdPerHour: 1.5 } })
   assert.deepEqual(cfg.server.loginPlugin, { kind: 'authme', passwordEnv: 'MY_AUTHME_PASSWORD' })
-  assert.deepEqual(cfg.server.ownerPermission, { confirmed: true, confirmedAt: '2026-12-16T10:00:00.000Z', host: 'play.example.org' })
+  assert.deepEqual(cfg.server.ownerPermission, { confirmed: true, confirmedAt: '2026-12-16T10:00:00.000Z', host: 'play.example.org', port: 25565 }) // Görev 40 (E02): bound to host + port
   assert.deepEqual(cfg.server.microsoftLogin, { method: 'device-code', cacheDir: 'data/ms' })
   const env = fs.readFileSync(path.join(root, '.env'), 'utf8')
   assert.match(env, /^MY_AUTHME_PASSWORD=$/m, 'empty line to fill in; the password is never written')

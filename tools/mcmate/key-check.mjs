@@ -1,6 +1,7 @@
 // Görev 39: what the setup wizard knows about keys, without a model call.
 //   maskSecret      "sk-ant-…abcd": the only form a key is ever shown in
 //   looksLikeKey    a pasted key in the wrong field (the variable-name field of the advanced settings)
+//   mayBeKey        the same, or a value that starts like a key (masking while typing)
 //   looksLikeKeyName the key's NAME from the provider's console ("mcmate-agent") pasted where the key belongs
 //   checkKey        the provider's model list (free: no tokens are used): does the key work, and which models it offers
 // A key never appears in an error, a log line or a return value.
@@ -25,8 +26,20 @@ export function looksLikeKey(value) {
   const v = String(value ?? '').trim()
   if (v.length < 20 || /\s/.test(v)) return false
   if (KEY_SHAPES.some((r) => r.test(v))) return true
+  // Görev 40 (Codex 9 E01): a variable name made of short words joined by "_" (My_Provider_Key_Number_2) is a name,
+  // not an opaque secret, even when it is long and mixes letters and digits.
+  if (/^[A-Za-z][A-Za-z0-9]*(_[A-Za-z0-9]+){2,}$/.test(v) && v.split('_').every((w) => w.length <= 12)) return false
   // Discord bot tokens and other opaque secrets: long, letters and digits mixed, dots/dashes allowed.
   return v.length >= 32 && /[a-z]/.test(v) && /[A-Z]/.test(v) && /\d/.test(v) && /^[\w.-]+$/.test(v)
+}
+
+/** Known key prefixes: a value that starts with one is masked from there on while it is typed (Görev 40, E01). */
+const KEY_STARTS = ['sk-', 'AIza', 'gsk_', 'xai-']
+
+/** True while a value being typed into a NAME field may be a key: shaped like one, or starts like one. */
+export function mayBeKey(value) {
+  const v = String(value ?? '').trim()
+  return looksLikeKey(v) || KEY_STARTS.some((p) => v.startsWith(p))
 }
 
 /**

@@ -687,7 +687,10 @@ export async function runDoctor({
       const code = String(e?.code ?? '')
       // Görev 39: a missing owner permission gets its own plain line (the reason text of the plan asked for --real,
       // which a recorded permission now implies).
-      if (CONNECTION_REFUSALS.has(code)) { planned = true; add('connection', 'fail', code === 'NOT_STRICT' ? 'doctor.connection.refused' : 'doctor.connection.needsPermission', { host: server.host ?? '-', code, reason: String(e?.message ?? e).slice(0, 200) }) }
+      // Görev 40 (E02): a permission recorded for another target, or without host + port, is named as such.
+      const perm = typeof connection.ownerPermissionStatus === 'function' ? connection.ownerPermissionStatus(server) : 'none'
+      if (CONNECTION_REFUSALS.has(code) && code !== 'NOT_STRICT' && (perm === 'unbound' || perm === 'mismatch')) { planned = true; add('connection', 'fail', perm === 'mismatch' ? 'doctor.permission.otherServer' : 'doctor.permission.reconfirm', { host: server.host ?? '-', port: server.port ?? 25565, code }) }
+      else if (CONNECTION_REFUSALS.has(code)) { planned = true; add('connection', 'fail', code === 'NOT_STRICT' ? 'doctor.connection.refused' : 'doctor.connection.needsPermission', { host: server.host ?? '-', code, reason: String(e?.message ?? e).slice(0, 200) }) }
       // Görev 26 (class 5): the other connection-plan refusals (forbidden account, in-game name not known yet, no
       // profile) used to vanish here; `mcmate start` would then stop with no doctor line to explain it. Warning only:
       // the supervisor's own check stays the gate. Errors without a plan code (profile file not there) keep the older
@@ -696,9 +699,10 @@ export async function runDoctor({
     }
   }
   if (!planned && server && !isLoopbackHostName(server.host)) {
+    // Without the compiled supervisor (no rule to load): only a record naming this host and port counts.
     const p = server.ownerPermission
-    const okPerm = p?.confirmed === true && (!p.host || p.host.toLowerCase() === String(server.host).toLowerCase())
-    add('permission', okPerm ? 'ok' : real ? 'fail' : 'warn', okPerm ? 'doctor.permission.ok' : 'doctor.permission.missing', { host: server.host, at: p?.confirmedAt ?? '-' })
+    const okPerm = p?.confirmed === true && String(p.host ?? '').toLowerCase() === String(server.host).toLowerCase() && Number(p.port) === Number(server.port ?? 25565)
+    add('permission', okPerm ? 'ok' : real ? 'fail' : 'warn', okPerm ? 'doctor.permission.ok' : p?.confirmed === true ? 'doctor.permission.reconfirm' : 'doctor.permission.missing', { host: server.host, port: server.port ?? 25565, at: p?.confirmedAt ?? '-' })
   }
 
   // Ports

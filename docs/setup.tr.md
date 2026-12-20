@@ -158,7 +158,7 @@ Aşağıdaki, Windows'ta Microsoft hesaplı ve uzak sunuculu kısa bir kurulumdu
    - **Premium (Microsoft hesabı)**: sihirbaz kaydettikten hemen sonra giriş yapmayı ve tarayıcıyı açmayı önerir. Kod bağlantısı bunu destekleyen terminallerde tıklanabilir (bkz. [Microsoft girişi](#microsoft-girişi)).
    - **Çevrimdışı (offline)**: hesap gerekmez. Sihirbaz botun adını ve sunucuda şifre eklentisi (`/register`, `/login`) olup olmadığını sorar. Varsa aşağıdaki "Giriş eklentisi" maddesine bak.
    - **Giriş eklentisi**: sihirbaz şifreyi asla sormaz. Doldurman için `.env` dosyasına boş bir satır ekler. mcmate bu ayarı henüz uygulamıyor: MCP sunucusu giriş şifresini yalnız profilindeki `SERVER_LOGIN_PASSWORD_FILE` ile adı verilen dosyadan okur (bkz. [Henüz uygulanmayan ayarlar](#henüz-uygulanmayan-ayarlar)).
-   - **Sahibin izni**: kendi makinende olmayan bir sunucu için sihirbaz sunucu sahibinin botlara izin verip vermediğini sorar. Evet zaman damgasıyla kaydedilir (`server.ownerPermission`); böylece `mcmate start` o sunucu için `--real` istemez. Hayır, botun o sunucuya girmeyeceği anlamına gelir.
+   - **Sahibin izni**: kendi makinende olmayan bir sunucu için sihirbaz sunucu sahibinin botlara izin verip vermediğini sorar. Evet, o adres ve port için zaman damgasıyla kaydedilir (`server.ownerPermission`); böylece `mcmate start` o sunucu için `--real` istemez. Adresi ya da portu sonra değiştirirsen izin kendiliğinden geçerli olmaz: `mcmate setup`'ı yeniden çalıştır (ya da kayıtlı izin eski ayarlardaki gibi port içermiyorsa bir kez `--real` ile başlat). Hayır, botun o sunucuya girmeyeceği anlamına gelir.
 5. **Sen ve bot**: Minecraft adın (bot bu hesapla asla bağlanmaz), rolleriyle arkadaşların ve kimse bota iş vermediğinde botun ne yapacağı: kendi başına oynar (önerilen, `autonomy.enabled`) ya da mesaj bekler. Kendi başına oynamak daha çok model çağrısı demektir; sınırlar yine geçerlidir. Sonradan kapatmak için: `mcmate config set autonomy.enabled false` ya da cevap dosyasında `"autonomy": false`.
 6. **Ekstralar** (hepsi isteğe bağlı):
    - **Discord botu**: bot token'ını yapıştırırsın (gizli). Sunucu ve kanal kimlikleri, tek satırlık bir "kimlik nasıl kopyalanır" yardımıyla gelir.
@@ -211,7 +211,7 @@ Betikler ve testler için cevapları bir JSON dosyasına yaz:
 }
 ```
 
-Giriş eklentili, Microsoft hesaplı ve sahibinin izni olan bir sunucu için `server` alanını şöyle genişlet (`ownerPermission` `true` ya da yeniden yazılmış sunucu adresidir; `microsoftLoginNow` ayarlar yazıldıktan hemen sonra cihaz kodu girişini başlatır):
+Giriş eklentili, Microsoft hesaplı ve sahibinin izni olan bir sunucu için `server` alanını şöyle genişlet (`ownerPermission` `true` ya da yeniden yazılmış sunucu adresidir ve bu adres ile port için kaydedilir; başka bir sunucuyu belirten izin nesnesi reddedilir; `microsoftLoginNow` ayarlar yazıldıktan hemen sonra cihaz kodu girişini başlatır):
 
 ```json
 {

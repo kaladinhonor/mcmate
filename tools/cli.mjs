@@ -24,6 +24,12 @@ export { GLOBAL_FLAGS, COMMANDS, levenshtein, suggest, parseArgs, parseCommandAr
  * Runs one CLI invocation; returns the exit code (0 ok, 1 failure, 2 usage error).
  * `io` is injectable for tests: out/err, env, cwd, platform, home, spawnSync, runCommand, prompter, now, interactive.
  */
+/** CI set to anything but '', '0' or 'false' (GitHub Actions, GitLab, … set CI=true). */
+export function isCi(env = process.env) {
+  const v = String(env?.CI ?? '').trim().toLowerCase()
+  return v !== '' && v !== '0' && v !== 'false'
+}
+
 export async function main(argv, io = {}) {
   const env = io.env ?? process.env
   const outLines = io.out ?? ((s) => process.stdout.write(`${s}\n`))
@@ -81,7 +87,10 @@ export async function main(argv, io = {}) {
     voiceSpawn: io.voiceSpawn,
     stdin: io.stdin ?? process.stdin,
     stdoutStream: io.stdoutStream ?? process.stdout,
-    interactive: io.interactive ?? Boolean(process.stdin.isTTY),
+    // Görev 40 (Codex 9 E04): questions only on a terminal and never in CI (a CI runner may give a pseudo-terminal
+    // as stdin). `promptable` (the first-run offer of a bare `mcmate` / `start`) also needs stdout on a terminal.
+    interactive: io.interactive ?? (Boolean((io.stdin ?? process.stdin).isTTY) && !isCi(env)),
+    promptable: io.promptable ?? io.interactive ?? (Boolean((io.stdin ?? process.stdin).isTTY) && Boolean((io.stdoutStream ?? process.stdout).isTTY) && !isCi(env)),
     now: io.now ?? (() => new Date()),
     localesDir: io.localesDir,
     // Open-source layout helpers (all injectable for tests).

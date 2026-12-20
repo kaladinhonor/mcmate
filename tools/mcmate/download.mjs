@@ -29,7 +29,29 @@ export async function downloadFile({ url, dest, size, sha256, fetchImpl = global
   if (!res.ok || !res.body) throw new DownloadError('http', `${path.basename(dest)}: HTTP ${res.status}`)
   const total = Number(res.headers.get('content-length')) || size || 0
   const hash = crypto.createHash('sha256')
+  // Görev 40 (Codex 9 E03): the write stream's own errors (EISDIR when `.part` is a folder, a full disk, …) are caught
+  // here instead of crashing the process; the temp file is removed only after the stream has closed (it is opened
+  // asynchronously, so an early removal would leave an empty `.part` behind).
   const out = fs.createWriteStream(part)
+  let writeError = null
+  out.on('error', (e) => { writeError = e })
+  const closed = new Promise((r) => { if (out.closed) r(); else out.once('close', r) })
+  let reader = null
+  const fail = async (e) => {
+    try { reader?.cancel().catch(() => {}) } catch {}
+    out.destroy()
+    await closed
+    try { if (fs.statSync(part).isFile()) fs.rmSync(part, { force: true }) } catch {}
+    if (e instanceof DownloadError) return e
+    if (writeError) return new DownloadError('write', `${path.basename(dest)}: could not write the file (${writeError.code ?? writeError.name ?? 'error'})`)
+    return new DownloadError('network', `${path.basename(dest)}: the download stopped (${e?.name ?? 'error'})`)
+  }
+  const waitDrain = () => new Promise((resolve, reject) => {
+    const ok = () => { out.off('error', bad); resolve() }
+    const bad = (e) => { out.off('drain', ok); reject(e) }
+    out.once('drain', ok)
+    out.once('error', bad)
+  })
   const started = Date.now()
   let done = 0
   let last = 0
@@ -41,20 +63,22 @@ export async function downloadFile({ url, dest, size, sha256, fetchImpl = global
     onProgress({ done: base + done, total: grandTotal ?? total, rate: done / secs })
   }
   try {
-    const reader = res.body.getReader()
+    reader = res.body.getReader()
     for (;;) {
+      if (writeError) throw writeError
       const { done: end, value } = await reader.read()
       if (end) break
       done += value.length
       hash.update(value)
-      if (!out.write(value)) await new Promise((r) => out.once('drain', r))
+      if (!out.write(value)) await waitDrain()
       report(false)
     }
-    await new Promise((resolve, reject) => out.end((e) => (e ? reject(e) : resolve())))
+    if (writeError) throw writeError
+    await new Promise((resolve, reject) => { out.once('error', reject); out.end((e) => (e || writeError ? reject(e ?? writeError) : resolve())) })
+    await closed
+    if (writeError) throw writeError
   } catch (e) {
-    out.destroy()
-    try { fs.rmSync(part, { force: true }) } catch {}
-    throw e instanceof DownloadError ? e : new DownloadError('network', `${path.basename(dest)}: the download stopped (${e?.name ?? 'error'})`)
+    throw await fail(e)
   }
   report(true)
   const digest = hash.digest('hex')

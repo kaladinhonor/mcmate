@@ -24,6 +24,10 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 
 - `mcmate doctor` is plainer: having no monthly limit is an info line, not a warning, and the messages say what to do.
 - `mcmate setup --answers file.json` keeps the same format; older answers files still work.
+- The owner's permission is saved for the server's address **and port**. `mcmate start` treats it as `--real` only for exactly that server; a permission saved without a port (older settings) or for another address or port is not used by itself, and `mcmate doctor` and `mcmate start` say to confirm it again (`mcmate setup`, or `--real`). An answers file whose permission names another server is refused instead of being moved to the new one.
+- In CI (`CI` set) or when the output is not a terminal, `mcmate` without a command and `mcmate start` no longer ask the first-run question; they print what to run instead. Questions in other commands (`setup`, `login`, `voice install`, `update`) also need a terminal and no `CI`.
+- Ctrl+C in a question after the settings were saved (Microsoft sign-in, opening the browser, voice set-up) exits with 130 and one line, for example "Settings saved; sign-in skipped. Later: mcmate login --microsoft", instead of an error.
+- A failed download no longer leaves an empty `.part` file, and a download whose temporary file cannot be written (for example a folder with that name) is reported as an error instead of stopping the program.
 - Voice: Opus now comes from `opusscript` (libopus compiled to WebAssembly) instead of `@discordjs/opus`. No dependency of mcmate needs an install script any more (mcmate itself never had one), and `--allow-scripts=@discordjs/opus` is no longer needed. Decoding 60 s of 48 kHz stereo audio takes 0.35 % of real time instead of 0.26 %; encoding takes 1.32 % instead of 1.24 %. Same codec, same sound quality. The only native voice module left is the optional `sherpa-onnx-node`, a prebuilt package without an install script.
 - The update check asks again after an upgrade instead of showing an older "latest" for up to a day. It used to say "up to date (latest: 0.0.1)" right after installing 0.2.0.
 - `mcmate update` no longer prints the allow-scripts voice note.
@@ -36,6 +40,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 ### Security
 
 - The bundled Minecraft stack now carries uuid 11.1.1 instead of 8.3.2, 9.0.1 and 10.0.0 (advisory GHSA-w5hq-g745-h8pq). Only `uuid.v4()` is used by `@azure/msal-node`, `yggdrasil` and `minecrafthawkeye`; we checked. This removes the moderate `npm audit` chain uuid, @azure/msal-node, prismarine-auth, minecraft-protocol, mineflayer, yggdrasil and minecrafthawkeye.
+- An API key typed or pasted into a variable-name field of the advanced settings is recognised before the name check (a Google `AIza…` key is also a valid variable name): the wizard offers to save it as the key, it never becomes the name in the summary, `config.json` or `.env`, and no error or warning repeats the value. The plain line prompts mask such a field from the first character, and `--answers` refuses a key in `apiKeyEnv`, `tokenEnv` or `passwordEnv` without printing it.
 - Removing `@discordjs/opus` also removes these `npm audit` findings: tar (critical), `@discordjs/node-pre-gyp`, `@discordjs/opus`, prism-media, glob and rimraf (high and moderate).
 
 ## [0.2.0] - 2026-12-19

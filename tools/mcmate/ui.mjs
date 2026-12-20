@@ -10,6 +10,7 @@
 // Colours follow node:util styleText, which drops them for NO_COLOR, FORCE_COLOR=0 and non-terminal output.
 import readline from 'node:readline'
 import { styleText } from 'node:util'
+import { mayBeKey } from './key-check.mjs'
 
 /** Ctrl+C / Esc in a prompt. */
 export class UiCancelled extends Error {
@@ -233,7 +234,8 @@ function maskedTextPrompt({ p, core, input, output, message, defaultValue, maskI
   const bar = (c) => color(c, '│', output)
   const shown = (self, cursor) => {
     const raw = String(self.userInput ?? '')
-    if (raw && maskIf(raw)) return '•'.repeat(Math.min(raw.length, 40))
+    // Görev 40 (E01): also masked as soon as it starts like a key (AIza…, sk-…), not only once it is complete.
+    if (raw && (maskIf(raw) || mayBeKey(raw))) return '•'.repeat(Math.min(raw.length, 40))
     if (!raw && defaultValue) return color('dim', String(defaultValue), output)
     return cursor ? self.userInputWithCursor : raw
   }
@@ -313,9 +315,18 @@ function lineUi({ input, output, env }) {
         if (keys.no.includes(a) || a === 'hayır' || a === 'hayir') return false
       }
     },
-    async text({ message, defaultValue, validate }) {
+    async text({ message, defaultValue, validate, maskIf }) {
       for (;;) {
-        const a = (await question(`${message}${defaultValue !== undefined && defaultValue !== '' ? ` [${defaultValue}]` : ''}: `)).trim()
+        const q = `${message}${defaultValue !== undefined && defaultValue !== '' ? ` [${defaultValue}]` : ''}: `
+        let a
+        if (maskIf) {
+          // Görev 40 (Codex 9 E01): a name field where a key may be pasted by mistake. This line UI cannot redraw a
+          // line, so the field is masked from the first character (one '*' per character), like the password line.
+          output.write(q)
+          masked = true
+          typed = 0
+          try { a = (await question('')).trim() } finally { masked = false }
+        } else a = (await question(q)).trim()
         const v = a === '' && defaultValue !== undefined ? String(defaultValue) : a
         const err = validate ? validate(v) : undefined
         if (!err) return v

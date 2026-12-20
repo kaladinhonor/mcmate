@@ -139,7 +139,7 @@ This is a short run on Windows. The fake key was refused by Anthropic, and "Keep
    - **Premium (Microsoft account)**: the wizard offers to sign in right after saving and to open the browser. The code link is clickable in terminals that support it (see [Microsoft login](#microsoft-login)).
    - **Offline**: no account is needed. The wizard asks the bot's name and whether the server has a password plugin (`/register`, `/login`). If it has, see "Login plugin" below.
    - **Login plugin**: the wizard never asks for the password. It adds an empty line to `.env` for you to fill in. mcmate does not apply this setting yet: the MCP server reads the login password only from the file named by `SERVER_LOGIN_PASSWORD_FILE` in its profile (see [Settings that are not applied yet](#settings-that-are-not-applied-yet)).
-   - **Owner's permission**: for a server that is not on your own machine, the wizard asks whether the server owner allows bots. Yes is saved with a timestamp (`server.ownerPermission`), so `mcmate start` does not need `--real` for that server. No means the bot will not join it.
+   - **Owner's permission**: for a server that is not on your own machine, the wizard asks whether the server owner allows bots. Yes is saved with a timestamp for that address and port (`server.ownerPermission`), so `mcmate start` does not need `--real` for that server. If you later change the address or the port, the permission no longer applies by itself: run `mcmate setup` again (or start once with `--real` when the saved permission names no port, as in older settings). No means the bot will not join it.
 5. **You and the bot**: your Minecraft name (the bot never logs in with it), friends with their roles, and what the bot does when nobody gives it a task: it plays on its own (recommended, `autonomy.enabled`) or it waits for messages. Playing on its own costs more model calls; the limits still apply. To turn it off later: `mcmate config set autonomy.enabled false`, or `"autonomy": false` in an answers file.
 6. **Extras** (all optional):
    - **Discord bot**: you paste the bot token (hidden). The server and channel IDs come with a one-line "how to copy an ID" help.
@@ -192,7 +192,7 @@ For scripts and tests, put the answers in a JSON file:
 }
 ```
 
-For a server with a login plugin, a Microsoft account and the owner's permission, extend `server` like this (`ownerPermission` is `true` or the server address typed again; `microsoftLoginNow` starts the device-code login right after the settings are written):
+For a server with a login plugin, a Microsoft account and the owner's permission, extend `server` like this (`ownerPermission` is `true` or the server address typed again, and is saved for this address and port; a permission object that names another server is refused; `microsoftLoginNow` starts the device-code login right after the settings are written):
 
 ```json
 {

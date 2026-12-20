@@ -172,11 +172,12 @@ function eventPort(ctx) {
  * (permission recorded for exactly this host, public_strict rules, Microsoft account rules). The private launcher keeps
  * its own --gercek + permission file rule (this is not used there).
  */
-export function permissionImpliesReal(config) {
+export function permissionImpliesReal(config, connection = CONNECTION) {
   const s = config?.server
   if (!s || typeof s !== 'object' || !s.host || isLoopbackHostName(s.host)) return false
-  const p = s.ownerPermission
-  return p?.confirmed === true && (!p.host || String(p.host).toLowerCase() === String(s.host).toLowerCase())
+  // Görev 40 (Codex 9 E02): only a permission recorded for exactly this host AND port implies --real. The rule is the
+  // supervisor's (settings/connection.js ownerPermissionStatus); without the build nothing is implied.
+  return typeof connection?.ownerPermissionStatus === 'function' && connection.ownerPermissionStatus(s) === 'ok'
 }
 
 function impliedReal(ctx, flags) {
@@ -522,7 +523,23 @@ async function afterAnswers(ctx, { answers, flags, ui }) {
   }
   if (r.permissionMissing) say.warn(lt('setup.permission.missing', { host: r.config.server.host }))
   for (const id of r.logins) say.info(lt('setup.loginNext', { id }))
+  // Görev 40 (Codex 9 E05): Ctrl+C in a question after saving (Microsoft sign-in, open the browser, voice set-up) is a
+  // cancel, not an error: exit 130 and one line that says the settings are saved and which command does the rest.
+  let stage = null
+  try {
+    return await afterSave(ctx, { answers, flags, ui, r, lt, say, setStage: (s) => { stage = s } })
+  } catch (e) {
+    if (!(e instanceof UiCancelled) || !stage) throw e
+    const inv = invocationOf(ctx)
+    const cmd = { login: `${inv} login --microsoft`, voice: `${inv} voice install`, knowledge: `${inv} knowledge update` }[stage]
+    ctx.out(lt('setup.cancelledAfterSave', { what: lt(`setup.cancelledAfterSave.${stage}`), command: cmd }))
+    return 130
+  }
+}
+
+async function afterSave(ctx, { answers, flags, ui, r, lt, say, setStage }) {
   if (r.config.server?.auth === 'microsoft') {
+    setStage('login')
     if (answers.microsoftLoginNow === true) {
       const open = ui ? await ui.confirm({ message: lt('wiz.ms.openBrowser'), initialValue: true, yesLabel: lt('wiz.yes'), noLabel: lt('wiz.no') }) : false
       if (await microsoftLogin(ctx, lt, { link: ui?.link, open: open ? (u) => ctx.openUrl(u) : null }) !== 0) say.info(lt('setup.microsoftLater', { command: `${invocationOf(ctx)} login --microsoft` }))
@@ -532,14 +549,19 @@ async function afterAnswers(ctx, { answers, flags, ui }) {
   // In the framed wizard screen the list indentation of the plain text is dropped (the frame already indents).
   const plain = (l) => (ui ? l.trim() : l)
   say.info(`${lt('setup.downloads.title')}\n${plain(lt('setup.downloads.knowledge'))}`)
+  setStage('knowledge')
   if (flags['--skip-knowledge']) say.info(plain(lt('setup.downloads.skipped', { command: `${invocationOf(ctx)} knowledge update` })))
   else await knowledgeDownload(ctx, lt, r.config, [], ui)
   // Görev 39: local voice parts the user agreed to (model download with progress, speech output environment).
   if (ui && answers.voiceInstall === true) {
+    setStage('voice')
     try {
       const plan = await voicePlan({ config: r.config, root: ctx.root, env: loadInstallEnv(ctx.root, ctx.env), platform: ctx.platform, readiness: ctx.voiceReadiness })
       if (plan.checked) await runVoiceInstall({ plan, ui, t: lt, fetchImpl: ctx.fetch ?? globalThis.fetch, spawnImpl: ctx.voiceSpawn, python: ctx.voicePython, platform: ctx.platform, env: loadInstallEnv(ctx.root, ctx.env) })
-    } catch (e) { say.warn(lt('voice.install.failed', { reason: String(e?.message ?? e).slice(0, 160) })) }
+    } catch (e) {
+      if (e instanceof UiCancelled) throw e
+      say.warn(lt('voice.install.failed', { reason: String(e?.message ?? e).slice(0, 160) }))
+    }
   }
   const inv = invocationOf(ctx)
   const next = lt('setup.next', { start: `${inv} start`, doctor: `${inv} doctor` })

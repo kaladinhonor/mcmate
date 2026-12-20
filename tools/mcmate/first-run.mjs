@@ -40,7 +40,8 @@ export function invocationOf(ctx) {
 export async function firstRun(ctx, mode, runSetup) {
   if (fs.existsSync(ctx.configFile)) return null
   const { t } = ctx
-  if (!ctx.interactive) {
+  // Görev 40 (E04): asked only when stdin and stdout are terminals and CI is not set (ctx.promptable, cli.mjs).
+  if (!(ctx.promptable ?? ctx.interactive)) {
     if (mode === 'bare') return null
     ctx.err(t('firstRun.noConfig', { file: ctx.configFile, command: `${invocationOf(ctx)} setup` }))
     return 1

@@ -21,7 +21,7 @@ export interface ServerTarget {
   profile?: string
   username?: string
   microsoftLogin?: { cacheDir?: string }
-  ownerPermission?: { confirmed?: boolean; host?: string }
+  ownerPermission?: { confirmed?: boolean; host?: string; port?: number }
 }
 
 export interface ConnectionPlanInput {
@@ -65,6 +65,30 @@ export function isLoopbackHost(host: string | undefined): boolean {
 }
 
 /** Open-source layout applies settings.server; private only with MCMATE_SETTINGS_SERVER=1; MCMATE_PROFILE_ONLY=1 never. */
+/**
+ * Görev 40 (Codex 9 E02): the one rule for a recorded owner permission, used by the connection plan, `mcmate doctor`
+ * and `mcmate start` (the CLI loads this compiled file). The permission belongs to a target: host + port.
+ *   'ok'       confirmed for exactly this host and port: `mcmate start` may imply --real
+ *   'unbound'  confirmed, but the record does not name the whole target (older settings: no host or no port); an
+ *              explicit --real still connects, nothing is implied: confirm again (`mcmate setup` or `--real`)
+ *   'mismatch' confirmed for another host or port: never valid, not even with --real
+ *   'none'     not confirmed
+ * `port`: the port that will be used (default: server.port, else 25565).
+ */
+export type OwnerPermissionStatus = 'ok' | 'unbound' | 'mismatch' | 'none'
+export const DEFAULT_MC_PORT = 25565
+export function ownerPermissionStatus(server: ServerTarget | null | undefined, port?: number | string): OwnerPermissionStatus {
+  const p = server?.ownerPermission
+  if (!p || typeof p !== 'object' || p.confirmed !== true) return 'none'
+  const host = String(server?.host ?? '').trim().toLowerCase()
+  const usePort = Number(port ?? server?.port ?? DEFAULT_MC_PORT)
+  const hasHost = typeof p.host === 'string' && p.host.trim() !== ''
+  const hasPort = p.port !== undefined && p.port !== null
+  if (hasHost && String(p.host).trim().toLowerCase() !== host) return 'mismatch'
+  if (hasPort && Number(p.port) !== usePort) return 'mismatch'
+  return hasHost && hasPort ? 'ok' : 'unbound'
+}
+
 export function useSettingsServerDefault(oss: boolean, env: NodeJS.ProcessEnv = process.env): boolean {
   if (env.MCMATE_PROFILE_ONLY === '1') return false
   return oss || env.MCMATE_SETTINGS_SERVER === '1'
@@ -148,8 +172,12 @@ export function connectionPlan(i: ConnectionPlanInput): ConnectionPlan {
   let izinDosyasi: string | undefined
   if (remote) {
     if (!i.real) throw new ProfilHatasi(`REMOTE_NEEDS_REAL: ${host} is not a local server; start with --real`, 'REMOTE_NEEDS_REAL')
-    const p = srv.ownerPermission
-    if (!(p?.confirmed === true && (!p.host || p.host.toLowerCase() === host.toLowerCase())))
+    // Görev 40 (E02): explicit --real accepts a confirmed record that names this target or no full target (older
+    // settings); a record for another host or port never counts.
+    const perm = ownerPermissionStatus(srv, port)
+    if (perm === 'mismatch')
+      throw new ProfilHatasi(`OWNER_PERMISSION: the recorded owner permission is for another server, not ${host}:${port}; confirm again (mcmate setup)`, 'OWNER_PERMISSION')
+    if (perm === 'none')
       throw new ProfilHatasi(`OWNER_PERMISSION: the server owner's permission for ${host} is not recorded (mcmate setup)`, 'OWNER_PERMISSION')
     if (!i.approvalFile) throw new ProfilHatasi(`OWNER_PERMISSION: no settings file records the permission for ${host}`, 'OWNER_PERMISSION')
     if (rules !== 'public_strict') throw new ProfilHatasi(`NOT_STRICT: a remote server needs server.profile public_strict (or auto), not ${rules}`, 'NOT_STRICT')

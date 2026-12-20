@@ -121,7 +121,9 @@ test('A45-1: the wizard re-asks an invalid base URL, Discord id, token env name 
   assert.equal(answers.providers[0].baseUrl, 'http://127.0.0.1:11434/v1')
   assert.equal(answers.roles.player.model, 'qwen3:8b')
   assert.equal(answers.discord.tokenEnv, undefined, 'the standard name stays')
-  assert.match(ui.shown(), /'bad name' looks like the key's name|'bad name' cannot be a variable name/)
+  // Görev 40 (E01): explained without repeating the typed value.
+  assert.match(ui.shown(), /That looks like the key's name|That cannot be a variable name/)
+  assert.doesNotMatch(ui.shown(), /'bad name'/)
   assert.equal(answers.discord.guildId, '100000000000002')
   const { config } = buildConfig(answers)
   assert.equal(config.channels.discord.guildId, '100000000000002')

@@ -308,12 +308,14 @@ export async function askAnswers({ ui, prompter, makeT, initialLanguage = 'en', 
   async function envNameField(message, def, onKey) {
     for (;;) {
       const v = await ui.text({ message, defaultValue: def, maskIf: looksLikeKey })
-      if (ENV_NAME.test(v)) return v
+      // Görev 40 (Codex 9 E01): the key check comes first. A key such as AIza… is also a valid variable name; it must
+      // never become the name (summary, config.json, .env). The value itself is never repeated in a message.
       if (looksLikeKey(v)) {
         if (await yes(t('wiz.adv.isKey'), true)) { onKey(v); ui.success(t('wiz.adv.savedAsKey', { masked: maskSecret(v), env: def })); return def }
         continue
       }
-      ui.warn(t(looksLikeKeyName(v) ? 'wiz.adv.isKeyName' : 'wiz.adv.badName', { value: v, def }))
+      if (ENV_NAME.test(v)) return v
+      ui.warn(t(looksLikeKeyName(v) ? 'wiz.adv.isKeyName' : 'wiz.adv.badName', { def }))
     }
   }
 

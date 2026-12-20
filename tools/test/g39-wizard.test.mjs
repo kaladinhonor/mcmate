@@ -154,7 +154,8 @@ test('a console key NAME: in the key field it is explained and asked again; in t
     ENTER, ENTER, ENTER, ENTER, ENTER,
   ])
   assert.equal(r2.code, 0, r2.all)
-  assert.match(r2.ui.shown(), /'mcmate-agent' looks like the key's name on the provider's website\. This field wants the name of the variable in the \.env file, like ANTHROPIC_API_KEY\. Press Enter to keep ANTHROPIC_API_KEY\./)
+  // Görev 40 (E01): the typed value is not repeated in the message.
+  assert.match(r2.ui.shown(), /That looks like the key's name on the provider's website\. This field wants the name of the variable in the \.env file, like ANTHROPIC_API_KEY\. Press Enter to keep ANTHROPIC_API_KEY\./)
   assert.equal(JSON.parse(read(r2.root, 'config.json')).providers.anthropic.apiKeyEnv, 'ANTHROPIC_API_KEY')
 })
 
