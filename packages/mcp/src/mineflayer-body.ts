@@ -65,6 +65,7 @@ export class MineflayerBody implements Body {
   breakSafetyMovementProfile?: InstanceType<typeof Movements>
   cachedRegistrySnapshot?: { version: string; blocks: string[]; items: string[]; entities: string[] }
   lifeState: 'connecting' | 'alive' | 'respawning' = 'connecting'
+  /** The real `spawn` of the current connection (set in body/events.ts, cleared when the connection ends or is reset). /status `connected` needs it. */
   hasSpawned = false
   deathSequence = 0
   lastEatAt?: number
@@ -86,6 +87,8 @@ export class MineflayerBody implements Body {
   connectedAt?: number
   /** Set by the MCP when it stops reconnecting (e.g. stopped_duplicate_login). */
   connectionState = 'connecting'
+  /** Görev 43: proxy join queue of the current connection (body/vanilla-client.ts). */
+  serverQueue?: import('./body/vanilla-client.js').QueueTracker
   densityIds?: { bot: Bot; ids: number[] }
   readonly eventListeners = new Set<(event: WorldEvent) => void>()
   /** Login silence (public_strict): no movement/chat/commands until this time. */

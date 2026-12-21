@@ -175,7 +175,7 @@ test('web: chat reaches the supervisor as source "chat"; the answer comes back t
     assert.equal(ev.user, 'OwnerMc');
     assert.equal(ev.kaynak, 'yazi');
     assert.equal(ev.discordId, undefined);
-    assert.match(ev.istekId, /^[a-f0-9]{10}$/);
+    assert.match(ev.istekId, /^ch-[a-f0-9]{10}$/); // Codex 11 E08: a chat request id names its kind
     // supervisor answers with the same istekId (as it does today) → routed to the web panel, not Discord
     const say = await req(bport, { method: 'POST', path: '/say?bekle=1', body: { text: 'At the base.', channel: 'voice', istekId: ev.istekId } });
     assert.equal(say.status, 200);

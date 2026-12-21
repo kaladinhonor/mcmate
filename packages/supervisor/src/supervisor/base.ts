@@ -664,6 +664,8 @@ export abstract class SupervisorBase {
               connected: m.d?.connected ?? null,
               connectionState: m.d?.connectionState ?? (m.d ? null : 'cevap_yok'),
               activity: m.d?.activity ?? null,
+              // Görev 43/44: proxy join queue (the bot keeps its connection up to MCMATE_QUEUE_WAIT_MIN, default 120 min, while it moves; queue.ageSec = age of the last queue line).
+              ...(m.d?.queue ? { queue: m.d.queue } : {}),
             }
           : { yasSn: null, connectionState: 'henuz_yoklanmadi' }
         : null,

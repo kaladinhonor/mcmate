@@ -654,7 +654,12 @@ function fakeColab({ sessions = '[colab] No active sessions found on server.\n',
         if (code.includes('NODE_V')) return bootstrap === 'ok' ? { code: 0, stdout: `${RESULT_PREFIX}{"ok":true,"timings":{"nodeSec":1}}\n`, stderr: '' } : { code: 0, stdout: 'Connection was lost\n', stderr: '' }
         if (code.includes('colab-remote-agent')) {
           if (code.includes('start-bot')) return { code: 0, stdout: `${RESULT_PREFIX}{"ok":true,"pid":77,"secretNames":["ANTHROPIC_API_KEY"]}\n`, stderr: '' }
-          if (code.includes('\\"init\\"')) return { code: 0, stdout: `${RESULT_PREFIX}{"ok":true,"ackedId":"","ackedFiles":0,"ackedSeq":null,"firstUse":true}\n`, stderr: '' }
+          if (code.includes('\\"init\\"')) {
+            // like the real agent: an uploaded snapshot (--expect-seq/--expect-id) is acked, else a first use (Görev 41 EK2: a first start now uploads a seed)
+            const m = /\\"--expect-seq\\",\\"(\d+)\\",\\"--expect-id\\",\\"([^\\"]*)\\"/.exec(code)
+            if (m) return { code: 0, stdout: `${RESULT_PREFIX}${JSON.stringify({ ok: true, ackedSeq: Number(m[1]), ackedId: m[2] })}\n`, stderr: '' }
+            return { code: 0, stdout: `${RESULT_PREFIX}{"ok":true,"ackedId":"","ackedFiles":0,"ackedSeq":null,"firstUse":true}\n`, stderr: '' }
+          }
           return { code: 0, stdout: `${RESULT_PREFIX}{"ok":true}\n`, stderr: '' }
         }
         return { code: 0, stdout: 'ok\n', stderr: '' }
@@ -780,7 +785,9 @@ test('D: a failure after `new` stops our machine (and only ours)', async (t) => 
   assert.equal(boots.length, 3, 'the bootstrap exec is tried three times')
   assert.ok(d.err.some((l) => l.startsWith('colabRemote.buildFailed')), d.err.join('\n'))
   assert.deepEqual(stopsOf(colab), [['stop', '-s', SESSION]])
-  assert.deepEqual(colab.calls[colab.calls.length - 1].args, ['stop', '-s', SESSION], 'the stop comes last')
+  // Codex 11 E03: after the stop only the session list is read (to confirm the machine is gone)
+  assert.deepEqual(colab.calls.filter((c) => c.args[0] !== 'sessions').at(-1).args, ['stop', '-s', SESSION], 'the stop comes last')
+  assert.equal(colab.calls.at(-1).args[0], 'sessions')
   assert.ok(!colab.calls.some((c) => c.args.includes('--all')))
   assert.deepEqual(fs.readdirSync(d.tmp), [], 'no temp leftovers after a failed start')
   const rj = JSON.parse(fs.readFileSync(path.join(d.root, 'data', 'colab-remote', 'remote', 'remote.json'), 'utf8'))
@@ -806,7 +813,10 @@ test('D: a failed secrets upload still removes the local secrets file and stops 
 
 test('D: usage errors of the command', async (t) => {
   const d = deviceCtx(t)
-  await assert.rejects(cmdColabRemote(d.ctx, { positionals: [], flags: {} }), UsageError)
+  // Görev 41 B3: without a subcommand a short list (exit 2), `start` first
+  assert.equal(await cmdColabRemote(d.ctx, { positionals: [], flags: {} }), 2)
+  assert.ok(d.out.some((l) => l.startsWith('colabRemote.chooseSub')), d.out.join('\n'))
+  assert.match(d.out.find((l) => /^\s+remote /.test(l)) ?? '', /^\s+remote start\s/)
   await assert.rejects(cmdColabRemote(d.ctx, { positionals: ['nope'], flags: {} }), UsageError)
   await assert.rejects(cmdColabRemote(d.ctx, { positionals: ['start', 'extra'], flags: {} }), UsageError)
   await assert.rejects(cmdColabRemote(d.ctx, { positionals: ['start'], flags: { '--interval': '10s' } }), (e) => e.key === 'colabRemote.badInterval')

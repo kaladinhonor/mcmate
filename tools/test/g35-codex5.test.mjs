@@ -4,6 +4,7 @@
 // real command with a fake Colab runner. Temp folders only.
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -239,7 +240,10 @@ function hangingChild() {
 
 test('E05: a CLI call that ignores kill ends as "unclear" after a second, hard limit', async (t) => {
   const child = hangingChild()
-  const run = makeColabRunner({ env: {}, platform: process.platform, spawn: () => child })
+  // Görev 42 (Codex 11 E07): on Windows only a CLI found in an absolute PATH folder is run; give it one
+  const cliEnv = {}
+  if (process.platform === 'win32') { const d = tmpDir(t, 'cli'); fs.writeFileSync(path.join(d, 'colab.exe'), 'MZ'); cliEnv.PATH = d }
+  const run = makeColabRunner({ env: cliEnv, platform: process.platform, spawn: () => child })
   const t0 = Date.now()
   const r = await Promise.race([run(['sessions'], { timeoutMs: 20, killGraceMs: 60 }), new Promise((res) => setTimeout(() => res('still-waiting'), 1500))])
   assert.notEqual(r, 'still-waiting', 'Codex: still waiting 120 ms after the kill')
@@ -251,7 +255,7 @@ test('E05: a CLI call that ignores kill ends as "unclear" after a second, hard l
   // a child that closes after the kill: a plain timeout, not unclear
   const c2 = hangingChild()
   c2.kill = () => { c2.kills++; setTimeout(() => c2.emit('close', null), 5) }
-  const r2 = await makeColabRunner({ env: {}, platform: process.platform, spawn: () => c2 })(['sessions'], { timeoutMs: 20, killGraceMs: 2000 })
+  const r2 = await makeColabRunner({ env: cliEnv, platform: process.platform, spawn: () => c2 })(['sessions'], { timeoutMs: 20, killGraceMs: 2000 })
   assert.equal(r2.error, 'timeout')
   assert.equal(r2.unclear, undefined)
 })
@@ -333,18 +337,23 @@ test('E07: an empty code pack (data-only root, global npm install) is caught bef
 
 test('E07: a packaged install sends its code folder (built, bundled modules only) and the loop runs from the code path', async (t) => {
   const code = tmpDir(t, 'npmcode')
-  put(code, 'package.json', JSON.stringify({ name: 'mcmate', version: '0.2.0', bundleDependencies: ['minecraft-protocol'] }))
+  // Görev 42 E10: the five packages of the private 26.3 stack are bundled in every installed package
+  const STACK = ['minecraft-data', 'mineflayer', 'prismarine-chunk', 'prismarine-physics']
+  put(code, 'package.json', JSON.stringify({ name: 'mcmate', version: '0.2.0', bundleDependencies: ['minecraft-protocol', ...STACK] }))
+  for (const n of STACK) put(code, `node_modules/${n}/package.json`, JSON.stringify({ name: n, version: '1.0.0' }))
   put(code, 'tools/cli.mjs', '// cli')
   put(code, 'tools/mcmate/colab-remote-agent.mjs', '// agent')
   put(code, 'packages/supervisor/dist/main.js', '// built')
   put(code, 'packages/mcp/dist/index.js', '// built')
-  put(code, 'node_modules/minecraft-protocol/package.json', '{}')
+  put(code, 'node_modules/minecraft-protocol/package.json', JSON.stringify({ name: 'minecraft-protocol', version: '1.0.0' }))
   put(code, 'node_modules/minecraft-protocol/data/x.json', '{}')
   put(code, 'node_modules/other-dep/index.js', '// registry dep')
   put(code, '.env', 'X=1')
+  // Görev 42 E09: an installed package names its patched files; packInstall checks them and carries their folders
+  put(code, 'packages/mcp/vendor-patches.json', JSON.stringify({ yamalar: [{ paket: 'minecraft-protocol', dosya: 'data/x.json', yamali: crypto.createHash('sha256').update('{}').digest('hex') }] }))
   const pk = packInstall(code, { kind: 'npm' })
   const paths = unpackTar(zlib.gunzipSync(pk.buf)).map((e) => e.path).sort()
-  assert.deepEqual(paths, ['node_modules/minecraft-protocol/data/x.json', 'node_modules/minecraft-protocol/package.json', 'package.json', 'packages/mcp/dist/index.js', 'packages/supervisor/dist/main.js', 'tools/cli.mjs', 'tools/mcmate/colab-remote-agent.mjs'])
+  assert.deepEqual(paths, ['.mcmate-bundle.json', 'node_modules/minecraft-data/package.json', 'node_modules/minecraft-protocol/data/x.json', 'node_modules/minecraft-protocol/package.json', 'node_modules/mineflayer/package.json', 'node_modules/prismarine-chunk/package.json', 'node_modules/prismarine-physics/package.json', 'package.json', 'packages/mcp/dist/index.js', 'packages/mcp/vendor-patches.json', 'packages/supervisor/dist/main.js', 'tools/cli.mjs', 'tools/mcmate/colab-remote-agent.mjs'])
   assert.deepEqual(codePackProblems('npm', paths), [])
   assert.ok(codePackProblems('npm', paths.filter((p) => !p.startsWith('packages/supervisor/dist/'))).length)
 
@@ -429,6 +438,8 @@ function fakeColab({ sessions = '[colab] No active sessions found on server.\n',
           const r = agentReply?.(a, rec)
           if (r) return ok(r)
           if (a[0] === 'start-bot') return ok({ ok: true, pid: 77, secretNames: [] })
+          // like the real agent: an uploaded snapshot is acked (Görev 41 EK2: a first start uploads a seed)
+          if (a[0] === 'init' && a.includes('--expect-seq')) return ok({ ok: true, ackedSeq: Number(a[a.indexOf('--expect-seq') + 1]), ackedId: a[a.indexOf('--expect-id') + 1] })
           if (a[0] === 'init') return ok({ ok: true, ackedId: '', ackedFiles: 0, ackedSeq: null, firstUse: true })
           return ok({ ok: true })
         }

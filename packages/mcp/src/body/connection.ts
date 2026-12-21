@@ -4,6 +4,9 @@ import type { Bot } from 'mineflayer'
 import { Vec3 as McVec3 } from 'vec3'
 import { randomUUID } from 'node:crypto'
 import { installOwnVelocityFix } from '../own-velocity-fix.js'
+import { applyVanillaProtocolFixes, installSignClaimWhenReady, installVanillaSignEditor, QueueTracker, trackServerQueue } from './vanilla-client.js'
+import { installResourcePack } from './resource-pack.js'
+import { createRequire } from 'node:module'
 import { MeleeController } from '../melee-controller.js'
 import { countsForDensity, manMadeBlockIds } from '../block-protection.js'
 import { installStrictGuardsWhenReady, type StrictGuardHandle } from '../strict-guards.js'
@@ -22,6 +25,76 @@ export function serverLoginText(bot: Pick<Bot, 'on' | 'removeListener'>, listene
   const h = (message: string, position?: string): void => listener(message, position)
   bot.on('messagestr', h as any)
   return () => bot.removeListener('messagestr', h as any)
+}
+
+/** Görev 44 D1: default wait in a server join queue, minutes. */
+export const DEFAULT_QUEUE_WAIT_MIN = 120
+
+/**
+ * Görev 43 C / 44 D1: the hard limit of a login in a server join queue, whole minutes (MCMATE_QUEUE_WAIT_MIN, default 120,
+ * at most 1440). A fraction is rounded to a whole minute, at least 1: the Colab CLI sends the same whole number to the VM,
+ * so 0.4 can no longer become 0 there and fall back to the default. tools/mcmate/colab-remote.mjs queueWaitMin is the twin.
+ */
+export function queueWaitMin(env: NodeJS.ProcessEnv = process.env): number {
+  const raw = Number(env.MCMATE_QUEUE_WAIT_MIN)
+  if (!Number.isFinite(raw) || raw <= 0) return DEFAULT_QUEUE_WAIT_MIN
+  return Math.min(24 * 60, Math.max(1, Math.round(raw)))
+}
+
+export function queueWaitMs(env: NodeJS.ProcessEnv = process.env): number {
+  return queueWaitMin(env) * 60_000
+}
+
+interface SpawnWaitBot {
+  once(event: string, listener: (...args: any[]) => void): unknown
+  removeListener(event: string, listener: (...args: any[]) => void): unknown
+}
+
+/**
+ * Görev 43 C / 44 D1: resolves at the first real `spawn`, and only then. Rejects when the connection errors, ends or is
+ * kicked; when no spawn and no queue line came within `initialMs`; and when the hard limit `queueWaitMs` is over while the
+ * bot is still in the server queue (`QUEUE_TIMEOUT:`, classified as stopped_queue_timeout, never an automatic re-login:
+ * a new login would start at the back of the queue). While queue lines have been seen the bot stays connected: a proxy
+ * waiting world sends no spawn, so a login that is not stuck must not be dropped, or its place in the queue is lost. The
+ * limit is fixed at the start (it does not move with the queue's progress) and the check is exact, not rounded to 20 s.
+ */
+export function waitForSpawn(
+  bot: SpawnWaitBot,
+  queue: Pick<QueueTracker, 'current'>,
+  opts: { queueWaitMs: number; initialMs?: number; now?: () => number; timers?: { set: (fn: () => void, ms: number) => unknown; clear: (h: unknown) => void } }
+): Promise<void> {
+  const now = opts.now ?? Date.now
+  const timers = opts.timers ?? { set: (fn, ms) => setTimeout(fn, ms), clear: (h) => clearTimeout(h as any) }
+  const initialMs = opts.initialMs ?? 20_000
+  const deadline = now() + opts.queueWaitMs
+  return new Promise<void>((resolve, reject) => {
+    let timer: unknown
+    const onSpawn = (): void => { cleanup(); resolve() }
+    const onError = (error: Error): void => { cleanup(); reject(new Error(maskSecrets(error?.message ?? error))) }
+    const onEnd = (reason: string): void => { cleanup(); reject(new Error(maskSecrets(`Connection ended before spawn: ${reason || 'unknown reason'}`))) }
+    const onKicked = (reason: unknown): void => { cleanup(); reject(new Error(maskSecrets(`Kicked before spawn: ${typeof reason === 'string' ? reason : JSON.stringify(reason)}`))) }
+    const arm = (ms: number): void => {
+      timer = timers.set(() => {
+        if (!queue.current()) { cleanup(); reject(new Error('Timed out waiting for initial spawn')); return }
+        const left = deadline - now()
+        if (left > 0) { arm(Math.min(initialMs, left)); return }
+        cleanup()
+        reject(new Error(`QUEUE_TIMEOUT: still in the server queue after ${Math.round(opts.queueWaitMs / 60_000)} min (MCMATE_QUEUE_WAIT_MIN); not logging in again, a new login would start at the back of the queue`))
+      }, ms)
+    }
+    const cleanup = (): void => {
+      timers.clear(timer)
+      bot.removeListener('spawn', onSpawn)
+      bot.removeListener('error', onError)
+      bot.removeListener('end', onEnd)
+      bot.removeListener('kicked', onKicked)
+    }
+    arm(initialMs)
+    bot.once('spawn', onSpawn)
+    bot.once('error', onError)
+    bot.once('end', onEnd)
+    bot.once('kicked', onKicked)
+  })
 }
 
 export async function connect(body: MineflayerBody): Promise<void> {
@@ -44,6 +117,11 @@ export async function connect(body: MineflayerBody): Promise<void> {
   let authFailure: Error | undefined
   // Gorev 13: same Microsoft title as tools/ms-login.cjs (Java, no title auth); see ms-title.ts.
   const msTitle = (body.options.auth ?? 'offline') === 'microsoft' ? msTitleOptions() : undefined
+  // Görev 43 A: the 26.3 SpawnInfo fields as vanilla writes them (varint), on the minecraft-data copy minecraft-protocol compiles.
+  try {
+    const protocolRequire = createRequire(nodeRequire.resolve('minecraft-protocol'))
+    applyVanillaProtocolFixes(body.options.version, (v) => protocolRequire('minecraft-data')(v)?.protocol)
+  } catch (error) { console.error(`[mcp-conn] protocol fix not applied: ${maskSecrets(error)}`) }
   const bot = mineflayer.createBot({
     ...(msTitle ? { authTitle: msTitle.authTitle, deviceType: msTitle.deviceType, flow: msTitle.flow } : {}),
     host: body.options.host,
@@ -76,6 +154,32 @@ export async function connect(body: MineflayerBody): Promise<void> {
   if (msTitle && !applyMsTitleToClient((bot as any)._client, msTitle)) console.error('[auth] uyari: Microsoft authflow bulunamadi; title ayari uygulanamadi')
   // P12: own velocity from 26.x lpVec3 motion packets (mineflayer divides it by 8000 again).
   installOwnVelocityFix(bot)
+  // Görev 43 B: answer the sign editor like a vanilla client (text unchanged). Görev 44 B2: a sign the bot writes itself
+  // (bot.updateSign) is its own answer: the pending automatic close of that sign is cancelled.
+  let signsAnswered = 0
+  const signEditor = installVanillaSignEditor((bot as any)._client, { onSent: () => { if (++signsAnswered === 1) console.error('[mcp-conn] sign editor closed unchanged (vanilla behaviour)') } })
+  // G�rev 45: bot.updateSign does not exist yet (mineflayer loads its plugins on the next tick): wrapped once they are ready.
+  installSignClaimWhenReady(bot as any, signEditor)
+  // Gorev 48: a server resource pack is accepted, downloaded and discarded like a vanilla client does (mineflayer's own
+  // configuration-state auto-answer is replaced). Unanswered, a verification plugin kicks after ~5 s ("Kaynak paketi dogrulanamadi").
+  const resourcePacks = installResourcePack(bot as any, (bot as any)._client, {
+    version: body.options.version ?? '26.3',
+    // Gorev 50: pack downloads go to public addresses only, checked at connect time. A game server on a private or
+    // loopback address may serve its own pack: only the address of this Minecraft connection is allowed as well.
+    allowAddresses: () => [(bot as any)._client?.socket?.remoteAddress],
+    // Explicit user allowlist (host names whose addresses may be private), comma separated.
+    allowHosts: String(process.env.MCMATE_RESOURCE_PACK_ALLOW_HOSTS ?? '').split(',').map((h) => h.trim()).filter(Boolean),
+    log: (line) => console.error(`[mcp-conn] ${line}`)
+  })
+  bot.once('end', () => resourcePacks())
+  // Görev 43 C: a proxy join queue in a waiting world is not the game yet. Görev 44 D4: it ends only with the real `spawn`
+  // or with the end of the connection (end / kick), which also drops body.serverQueue; never by a respawn or by silence.
+  const queue = new QueueTracker()
+  body.serverQueue = queue
+  trackServerQueue(bot as any, queue, {
+    log: (line) => console.error(`[mcp-conn] ${line}`),
+    onEnd: () => { if (body.serverQueue === queue) body.serverQueue = undefined }
+  })
   // Gorev 7 D devri: hooks that must see the very first packets (setback storm guard) attach here.
   try { body.options.onBotCreated?.(bot) } catch { /* a guard must not break the login */ }
   // Dialogs (show_dialog) arrive during configuration, before spawn: hook the raw client now.
@@ -149,24 +253,9 @@ export async function connect(body: MineflayerBody): Promise<void> {
     })
   }
   try {
-    await new Promise<void>((resolve, reject) => {
-      const onSpawn = (): void => { cleanup(); resolve() }
-      const onError = (error: Error): void => { cleanup(); reject(new Error(maskSecrets(error?.message ?? error))) }
-      const onEnd = (reason: string): void => { cleanup(); reject(new Error(maskSecrets(`Connection ended before spawn: ${reason || 'unknown reason'}`))) }
-      const onKicked = (reason: unknown): void => { cleanup(); reject(new Error(maskSecrets(`Kicked before spawn: ${typeof reason === 'string' ? reason : JSON.stringify(reason)}`))) }
-      const timer = setTimeout(() => { cleanup(); reject(new Error('Timed out waiting for initial spawn')) }, 20_000)
-      const cleanup = (): void => {
-        clearTimeout(timer)
-        bot.removeListener('spawn', onSpawn)
-        bot.removeListener('error', onError)
-        bot.removeListener('end', onEnd)
-        bot.removeListener('kicked', onKicked)
-      }
-      bot.once('spawn', onSpawn)
-      bot.once('error', onError)
-      bot.once('end', onEnd)
-      bot.once('kicked', onKicked)
-    })
+    // Görev 43 C / 44 D1: a proxy waiting world sends no spawn; while queue lines have been seen the login is not stuck
+    // and the connection is kept (a reconnect would start again at the back). Hard limit: waitForSpawn.
+    await waitForSpawn(bot as any, queue, { queueWaitMs: queueWaitMs() })
     body.connectedAt = Date.now()
     body.connectionState = 'connected'
     const quietMs = body.options.profile?.strict ? body.options.profile.limits.loginQuietMs : 0
@@ -214,6 +303,8 @@ export async function connect(body: MineflayerBody): Promise<void> {
 export function resetBotState(body: MineflayerBody): void {
   try { (body.strictGuards as StrictGuardHandle | undefined)?.uninstall() } catch { /* best effort */ }
   body.strictGuards = undefined
+  // G�rev 45: the real-spawn signal of the connection that is being reset (/status connected needs it).
+  body.hasSpawned = false
   body.densityIds = undefined
   body.closingDoor = false
   body.doorsToClose.clear()

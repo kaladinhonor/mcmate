@@ -135,3 +135,22 @@ test('Codex 8: an answer to a chat request whose target was dropped (500 newer r
     assert.deepEqual((await s.panel()).filter((x) => x.from === 'bot').map((x) => x.text), ['oyun olayı']);
   } finally { await s.kapat(); }
 });
+
+test('Codex 11 E08: a chat request id carries its kind; an answer to it never reaches the owner panel, even after 20 000 newer requests', async () => {
+  const s = await kur({ web: true, telegram: true });
+  try {
+    const gw = s.gw;
+    // a real Telegram request through the gateway: its id is minted there
+    const r0 = await gw.handle('telegram', { channel: 'telegram', userRef: 'telegram:9', replyTo: 'telegram:9', text: 'bot selam', isDirect: true });
+    assert.ok(r0.istekId, JSON.stringify(r0));
+    // push it out of both bounded memories (reply targets and chat ids)
+    for (let i = 0; i < 20_001; i++) gw.remember(`req-y${i}`, 'telegram:456');
+    assert.equal(gw.wasChatRequest(r0.istekId), true, 'the id itself says it was a chat request');
+    const r = await s.say({ text: 'çok geç cevap', channel: 'text', istekId: r0.istekId });
+    assert.equal(r.status, 410, JSON.stringify(r.json));
+    assert.deepEqual((await s.panel()).filter((x) => x.from === 'bot'), [], 'nothing on the owner panel');
+    // a game-event turn id is still a notice and reaches the panel
+    const g = await s.say({ text: 'oyun olayı', channel: 'text', istekId: 'oyun-0003' });
+    assert.equal(g.status, 200, JSON.stringify(g.json));
+  } finally { await s.kapat(); }
+});

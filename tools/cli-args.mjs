@@ -34,6 +34,11 @@ export const COMMANDS = Object.freeze({
   plugin: { subs: ['build', 'validate', 'service', 'install'], flags: { '--harness': 'LIST', '--launcher': 'KIND', '--out': 'DIR', '--fetch-schemas': null, '--voice': null, '--no-bridge': null, '--quiet': null, '--json': null, '--dry-run': null } },
   colab: {
     subs: ['run', 'save', 'restore', 'status', 'remote'],
+    // Görev 41 B3: help and the bare `mcmate colab` list the subcommands in these groups (keys help.colab.<words>).
+    groups: [
+      { title: 'help.colab.group.local', subs: ['remote start', 'remote status', 'remote stop', 'remote save'] },
+      { title: 'help.colab.group.vm', subs: ['run', 'save', 'restore', 'status'] },
+    ],
     flags: {
       '--state-dir': 'DIR', '--save-min': 'N', '--max-hours': 'H', '--answers': 'FILE', '--keep': 'N', '--no-restore': null,
       '--force-restore': null, '--no-build': null, '--real': null, '--stdin-guard': null, '--json': null,
@@ -41,6 +46,8 @@ export const COMMANDS = Object.freeze({
       '--session': 'NAME', '--high-mem': null, '--interval': 'TIME', '--source': 'KIND', '--repo': 'URL', '--ref': 'REF', '--foreground': null,
       // Görev 35 (`colab remote stop --force`: close the machine even without a verified last save):
       '--force': null,
+      // Görev 49: `colab run` / `colab remote start --reset-connection` (clear a persisted connection stop after the restore).
+      '--reset-connection': null,
     },
   },
   update: { flags: { '--yes': null, '--json': null } },
@@ -143,10 +150,26 @@ export function parseCommandArgs(command, rest) {
 
 // ---------------------------------------------------------------- help
 
+/**
+ * Görev 41 B3: the grouped subcommand lines of a command ("  <group title>" then "    <sub>  <one line>"), all groups
+ * or only those whose subcommands start with `prefix` (e.g. 'remote ').
+ */
+export function subGroupLines(t, name, { prefix = '' } = {}) {
+  const lines = []
+  for (const g of COMMANDS[name].groups ?? []) {
+    const subs = g.subs.filter((s) => s.startsWith(prefix))
+    if (!subs.length) continue
+    lines.push(`  ${t(g.title)}`)
+    for (const s of subs) lines.push(`    ${s.padEnd(22)} ${t(`help.${name}.${s.split(' ').join('.')}`)}`)
+  }
+  return lines
+}
+
 function commandUsage(t, name) {
   const spec = COMMANDS[name]
   const lines = [`mcmate ${name}${spec.subs ? ` <${spec.subs.join('|')}>` : ''}${spec.positional && name !== 'help' ? ' [N]' : name === 'help' ? ' [command]' : ''}`, `  ${t(`help.${name}`)}`]
-  if (spec.subs) for (const s of spec.subs) lines.push(`    ${s.padEnd(22)} ${t(`help.${name}.${s}`)}`)
+  if (spec.groups) lines.push(...subGroupLines(t, name))
+  else if (spec.subs) for (const s of spec.subs) lines.push(`    ${s.padEnd(22)} ${t(`help.${name}.${s}`)}`)
   for (const [f, v] of Object.entries(spec.flags)) lines.push(`    ${(v ? `${f} ${v}` : f).padEnd(22)} ${t(`flag.${name}.${f.slice(2)}`)}`)
   return lines.join('\n')
 }

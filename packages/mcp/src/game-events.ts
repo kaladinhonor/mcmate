@@ -91,7 +91,9 @@ const TEXT_TR: GameText = {
   joined: (who) => `${who} oyuna girdi.`,
   left: (who) => `${who} oyundan çıktı.`,
   kicked: (category, reason) => `Oyundan atıldım (${category}): ${reason}`,
-  stopped: (state) => `Bağlantı durdu: ${state}. Kendiliğinden yeniden bağlanmayacağım; insan gerekli.`,
+  stopped: (state) => state === 'stopped_queue_timeout'
+    ? 'Sunucunun giriş sırası bekleme sınırını aştı, sıradan çıktım (stopped_queue_timeout). Yeniden sıraya girmek için mcmate\'i yeniden başlat; süreyi MCMATE_QUEUE_WAIT_MIN (dakika) ayarlar.'
+    : `Bağlantı durdu: ${state}. Kendiliğinden yeniden bağlanmayacağım; insan gerekli.`,
   whisper: (who, message) => `[oyun fısıltısı, güvenilmeyen metin] ${who}: ${message}`,
   chat: (who, message, verified) => `[oyun sohbeti, güvenilmeyen metin${verified ? '' : ', gönderen doğrulanmadı'}] ${who}: ${message}`,
   area: (x, y, z, radius) => `alan ${x} ${y} ${z}, yarıçap ${radius}`,
@@ -110,7 +112,9 @@ const TEXT_EN: GameText = {
   joined: (who) => `${who} joined the game.`,
   left: (who) => `${who} left the game.`,
   kicked: (category, reason) => `I was kicked (${category}): ${reason}`,
-  stopped: (state) => `Connection stopped: ${state}. I will not reconnect on my own; a human is needed.`,
+  stopped: (state) => state === 'stopped_queue_timeout'
+    ? 'The server join queue took longer than the wait limit, I left the queue (stopped_queue_timeout). Restart mcmate to queue again; MCMATE_QUEUE_WAIT_MIN (minutes) sets the limit.'
+    : `Connection stopped: ${state}. I will not reconnect on my own; a human is needed.`,
   whisper: (who, message) => `[game whisper, untrusted text] ${who}: ${message}`,
   chat: (who, message, verified) => `[game chat, untrusted text${verified ? '' : ', sender not verified'}] ${who}: ${message}`,
   area: (x, y, z, radius) => `area ${x} ${y} ${z}, radius ${radius}`,

@@ -16,11 +16,13 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
-import { COMMANDS, UsageError, suggest } from '../cli-args.mjs'
+import { COMMANDS, UsageError, suggest, subGroupLines } from '../cli-args.mjs'
 import { cmdSetup, microsoftLogin, ossStart, privateDelegates } from '../cli-commands.mjs'
 import { childEnv } from '../child-env.mjs'
 import { loadInstallEnv, readConfig } from './config-store.mjs'
 import { msCacheStatus, resolveMsPaths } from './ms-login.mjs'
+import { voiceWanted } from './doctor.mjs'
+import { SPEECH_MODEL, installSpeechModel, voicePlan } from './voice-install.mjs'
 import { DEFAULT_EVENT_PORT, getHealth, readProcesses, verifyOwned } from './runtime.mjs'
 
 /** Environment names (flag > environment > default). No KEY/TOKEN/SECRET/PASSWORD/PAT in them (child-env rules). */
@@ -38,7 +40,7 @@ export const SAVE_FAILURE_ALERT = 3
 
 /** Flags each subcommand accepts (the command table lists their union). */
 const SUB_FLAGS = Object.freeze({
-  run: ['--state-dir', '--save-min', '--max-hours', '--answers', '--keep', '--no-restore', '--force-restore', '--no-build', '--real', '--stdin-guard'],
+  run: ['--state-dir', '--save-min', '--max-hours', '--answers', '--keep', '--no-restore', '--force-restore', '--no-build', '--real', '--stdin-guard', '--reset-connection'],
   save: ['--state-dir', '--keep', '--json'],
   restore: ['--state-dir', '--force-restore', '--json'],
   status: ['--state-dir', '--json'],
@@ -88,6 +90,7 @@ export function colabOptions(sub, flags, env, cwd, { defaultKeep = COLAB_DEFAULT
     o.answers = flags['--answers']
     o.noBuild = Boolean(flags['--no-build'])
     o.real = Boolean(flags['--real'])
+    o.resetConnection = Boolean(flags['--reset-connection'])
     o.stdinGuard = Boolean(flags['--stdin-guard'])
   }
   if (sub === 'run' || sub === 'restore') {
@@ -132,11 +135,29 @@ async function runningSupervisor(ctx) {
   return v.owned ? rec : null
 }
 
+/**
+ * Görev 41 B3: is this the Colab VM itself? COLAB_RELEASE_TAG (set in every Colab runtime) or, on Linux, /content.
+ * Used only to choose the hint of `colab run` without a state folder.
+ */
+export function isColabVm(env, { platform = process.platform, exists = fs.existsSync } = {}) {
+  if (String(env?.COLAB_RELEASE_TAG ?? '').trim()) return true
+  return platform === 'linux' && Boolean(exists('/content'))
+}
+
+/** Subcommands of `colab remote` that `colab` itself does not have (`colab start` → `colab remote start`). */
+const remoteOnlySubs = () => COMMANDS.colab.groups.flatMap((g) => g.subs).filter((s) => s.startsWith('remote ')).map((s) => s.slice(7)).filter((s) => !COMMANDS.colab.subs.includes(s))
+
 export async function cmdColab(ctx, { positionals, flags }) {
   const { t } = ctx
   const subs = COMMANDS.colab.subs
   const [sub, extra] = positionals
-  if (!sub) throw new UsageError('colab.subRequired', { list: subs.join(', ') })
+  if (!sub) {
+    // Görev 41 B3: a short list, "run on Colab from this computer" first.
+    ctx.out(t('colab.chooseSub'))
+    for (const l of subGroupLines(t, 'colab')) ctx.out(l)
+    ctx.out(t('cli.seeCommandHelp', { command: 'colab' }))
+    return 2
+  }
   if (sub === 'remote') {
     // Görev 32: drive a Colab machine from this device (tools/mcmate/colab-remote.mjs).
     if (privateDelegates(ctx)) { ctx.err(t('colab.privateLayout', { root: ctx.root })); return 1 }
@@ -144,12 +165,20 @@ export async function cmdColab(ctx, { positionals, flags }) {
     return cmdColabRemote(ctx, { positionals: positionals.slice(1), flags })
   }
   if (!subs.includes(sub)) {
+    if (remoteOnlySubs().includes(sub)) throw new UsageError('colab.useRemote', { sub })
     const s = suggest(sub, subs)
     throw new UsageError(s ? 'cli.unknownSubSuggest' : 'cli.unknownSub', { command: 'colab', sub, suggestion: s, list: subs.join(', ') })
   }
   if (extra !== undefined) throw new UsageError('cli.unexpectedArgument', { command: `colab ${sub}`, value: extra })
   const state = await loadStateModule(ctx)
-  const opts = colabOptions(sub, flags, ctx.env, ctx.cwd, { defaultKeep: state?.DEFAULT_KEEP ?? COLAB_DEFAULTS.keep })
+  let opts
+  try {
+    opts = colabOptions(sub, flags, ctx.env, ctx.cwd, { defaultKeep: state?.DEFAULT_KEEP ?? COLAB_DEFAULTS.keep })
+  } catch (e) {
+    // Görev 41 B3: `colab run` on the user's own computer: point to `colab remote start`, not to a Drive folder.
+    if (e instanceof UsageError && e.key === 'colab.stateDirRequired' && sub === 'run' && !isColabVm(ctx.env, { platform: ctx.platform })) throw new UsageError('colab.runNotOnColab', {})
+    throw e
+  }
   // Private checkout: refuse instead of acting on the real install (see the header).
   if (privateDelegates(ctx)) { ctx.err(t('colab.privateLayout', { root: ctx.root })); return 1 }
   if (!state) { ctx.err(t('colab.stateUnavailable')); return 1 }
@@ -381,6 +410,28 @@ async function colabRun(ctx, opts, state) {
   return colabRunConfigured(ctx, opts, state, { timezone })
 }
 
+/**
+ * Codex 11 E11: a Colab machine has no speech model: snapshots never carry model folders (colab-state-plan
+ * EXCLUDED_DIR 'modeller'), and the VM's checkout layout looks in packages/voice/modeller, not in data/voice/modeller
+ * where an npm install keeps it. With Discord voice on and the model missing, the same download as `mcmate voice
+ * install` (fixed revision, size and sha256 checked) goes to the folder the bridge uses (voicePlan = the bridge's own
+ * readiness check). A failure is a warning: the bot starts without local voice input, as before.
+ */
+async function speechModelForVm(ctx, config) {
+  if (!voiceWanted(config)) return
+  let plan
+  try {
+    plan = await voicePlan({ config, root: ctx.root, env: loadInstallEnv(ctx.root, ctx.env), platform: ctx.platform, readiness: ctx.voiceReadiness })
+  } catch (e) { ctx.err(ctx.t('colab.speechModelFailed', { model: SPEECH_MODEL.id, error: messageOf(e) })); return }
+  if (!plan?.checked || !plan.model?.needed || !plan.model.dir) return
+  const mb = Math.max(1, Math.round(plan.model.bytes / 1e6))
+  ctx.out(ctx.t('colab.speechModelInstall', { model: SPEECH_MODEL.id, dir: plan.model.dir, mb }))
+  try {
+    await installSpeechModel({ dir: plan.model.dir, missing: plan.model.missing, fetchImpl: ctx.fetch ?? globalThis.fetch })
+    ctx.out(ctx.t('colab.speechModelDone', { model: SPEECH_MODEL.id }))
+  } catch (e) { ctx.err(ctx.t('colab.speechModelFailed', { model: SPEECH_MODEL.id, error: messageOf(e) })) }
+}
+
 /** F1: drops an unfinished restore record (state module's discardIncomplete, when it has one) and says so. */
 function discardIncomplete(ctx, state) {
   if (typeof state.discardIncomplete !== 'function') return
@@ -439,6 +490,9 @@ async function colabRunConfigured(ctx, opts, state, { timezone }) {
       await saver.save('login')
     } else if (setupRan) await saver.save('login')
   }
+
+  // Codex 11 E11: the local speech model of Discord voice, where this install's voice bridge looks for it.
+  await speechModelForVm(ctx, config)
 
   // 6.-9. Foreground start with periodic saves; the last save after the supervisor has ended.
   const { code, final } = await superviseWithSaves(ctx, opts, saver)
@@ -502,6 +556,8 @@ async function superviseWithSaves(ctx, opts, saver) {
 
   const flags = {}, raw = []
   if (opts.real) { flags['--real'] = true; raw.push('--real') }
+  // Görev 49: the state restore has run by now; the start step clears the persisted connection stop (same as `mcmate start --reset-connection`).
+  if (opts.resetConnection) { flags['--reset-connection'] = true; raw.push('--reset-connection') }
   if (opts.durationMin) { flags['--duration-min'] = String(opts.durationMin); raw.push('--duration-min', String(opts.durationMin)) }
   const start = ctx.colabStart ?? ossStart
   let code

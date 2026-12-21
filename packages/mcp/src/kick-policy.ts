@@ -27,6 +27,12 @@ export type KickCategory =
   | 'suspected_kick'
   /** Gorev 10: the bot logged out by itself before an anti-cheat kick (self-quit.ts). Never rejoins by itself. */
   | 'selfquit'
+  /**
+   * Görev 44 D1: the hard limit of the wait in a server join queue (MCMATE_QUEUE_WAIT_MIN) is over and the bot never
+   * spawned. Never rejoins by itself (a new login starts at the back of the queue, so the wait would be lost); not a
+   * permanent stop: a human starting the MCP again (optionally with a longer limit) is the way on.
+   */
+  | 'queue_timeout'
   | 'transient'
 
 export interface KickClassification {
@@ -52,8 +58,8 @@ export const CATEGORY_RETRY: Partial<Record<KickCategory, { minDelayMs: number; 
  * deletes the connection state file: someone else uses the shared account,
  * bans, captcha/failed bot verification, the owner's account, anti-cheat,
  * staff kicks and whitelists. Rate limits, idle kicks, version or auth
- * problems and the reconnect limit are not permanent (the login budget still
- * applies across restarts).
+ * problems, the reconnect limit and the queue timeout (stopped_queue_timeout,
+ * Görev 44) are not permanent (the login budget still applies across restarts).
  */
 export const PERMANENT_STOP_STATES = [
   'stopped_duplicate_login', 'stopped_banned', 'stopped_verification', 'stopped_forbidden_account',
@@ -110,6 +116,11 @@ const rules: Array<{ category: Exclude<KickCategory, 'transient'>; test: RegExp;
   {
     category: 'forbidden_account',
     test: /FORBIDDEN_ACCOUNT/
+  },
+  {
+    // Görev 44 D1: our own error text (body/connection.ts waitForSpawn), not a server message; first so no server rule reads it.
+    category: 'queue_timeout',
+    test: /\bQUEUE_TIMEOUT:/
   },
   {
     category: 'duplicate_login',
@@ -183,7 +194,8 @@ const stopStates: Record<StopCategory, string> = {
   verification: 'stopped_verification',
   forbidden_account: 'stopped_forbidden_account',
   config: 'stopped_config',
-  selfquit: 'stopped_selfquit'
+  selfquit: 'stopped_selfquit',
+  queue_timeout: 'stopped_queue_timeout'
 }
 
 export function classifyKick(reason: unknown): KickClassification {

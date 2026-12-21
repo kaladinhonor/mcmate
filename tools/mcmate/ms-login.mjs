@@ -139,6 +139,25 @@ export async function microsoftLogin({
   throw new MsLoginError('attempts')
 }
 
+/** Codex 11 E06: env names of the structured sign-in event file (set by the Colab remote agent for the bot it starts). */
+export const LOGIN_EVENTS_ENV = 'MCMATE_LOGIN_EVENTS'
+export const LOGIN_RUN_ENV = 'MCMATE_LOGIN_RUN'
+
+/**
+ * Writes one sign-in event ({ state: 'pending', link, code, url, expires } | { state: 'done' } | { state: 'failed' })
+ * to the file named by MCMATE_LOGIN_EVENTS, tagged with MCMATE_LOGIN_RUN, replacing the previous one (temp file +
+ * rename, mode 0600). No file named: nothing. Never throws (a sign-in does not fail over its status file).
+ */
+export function writeLoginEvent(env, ev) {
+  const f = env?.[LOGIN_EVENTS_ENV]
+  if (typeof f !== 'string' || !f) return
+  const tmp = `${f}.${process.pid}.tmp`
+  try {
+    fs.writeFileSync(tmp, JSON.stringify({ run: String(env[LOGIN_RUN_ENV] ?? ''), at: new Date().toISOString(), ...ev }), { mode: 0o600 })
+    fs.renameSync(tmp, f)
+  } catch { try { fs.rmSync(tmp, { force: true }) } catch { /* gone */ } }
+}
+
 /**
  * CLI step shared by `mcmate login --microsoft` and the setup wizard. Prints localized lines through `out`.
  * Returns an exit code (0 ok, 1 failed).
@@ -146,7 +165,7 @@ export async function microsoftLogin({
 export async function runMicrosoftLogin({ t, out, err, root, config, env, defaults, auth, loginOptions = {}, link = (u) => u, open = null }) {
   const paths = resolveMsPaths({ root, config, env, defaults })
   const a = auth ?? loadPrismarineAuth(root)
-  if (!a) { err(t('msLogin.unavailable')); return 1 }
+  if (!a) { err(t('msLogin.unavailable')); writeLoginEvent(env, { state: 'failed' }); return 1 }
   const cache = msCacheStatus(paths.cacheDir, paths.userKey)
   out(t(cache.present ? 'msLogin.usingCache' : 'msLogin.start', { dir: paths.cacheDir }))
   try {
@@ -157,14 +176,17 @@ export async function runMicrosoftLogin({ t, out, err, root, config, env, defaul
       // opened in the browser when the user said yes. The code is shown on its own as well.
       onCode: (c) => {
         out(t('msLogin.code', { url: c.verificationUri, code: c.userCode, link: link(c.linkUri), expires: c.expiresAt }))
+        writeLoginEvent(env, { state: 'pending', link: c.linkUri, code: c.userCode, url: c.verificationUri, expires: c.expiresAt })
         if (open && c.attempt === 1) open(c.linkUri)
       },
       onRetry: (r) => out(t('msLogin.retry', { attempt: r.attempt, message: r.message })),
       ...loginOptions,
     })
     out(t('msLogin.done', { name: r.name, dir: paths.cacheDir }))
+    writeLoginEvent(env, { state: 'done' })
     return 0
   } catch (e) {
+    writeLoginEvent(env, { state: 'failed' })
     err(t(e instanceof MsLoginError ? `msLogin.error.${e.code}` : 'msLogin.error.attempts'))
     return 1
   }

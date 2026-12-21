@@ -9,6 +9,12 @@ import { uyandirmaCikar } from '../text.js';
 import { channelEventError, parseReplyTo, cleanText, maskSecrets } from './contract.js';
 import { chatIdentity } from './identity.js';
 
+/**
+ * Codex 11 E08: the explicit kind of a chat request id (`ch-` + random hex). Voice requests and game-event turns never
+ * use it, so a /say whose istekId has it is a channel answer, never a notice for the owner's panel.
+ */
+export const CHAT_REQUEST_PREFIX = 'ch-';
+export const isChatRequestId = (id) => typeof id === 'string' && id.startsWith(CHAT_REQUEST_PREFIX);
 const UNSUPPORTED_VOICE = 'Voice notes are not supported here yet; please type your message.';
 
 export class ChannelGateway {
@@ -117,9 +123,9 @@ export class ChannelGateway {
     return !!r && this.now() - r.t > this.replyTtlMs;
   }
 
-  /** Codex 8: was this istekId ever a chat request (its reply target may be gone)? */
+  /** Codex 8 / 11 E08: was this istekId a chat request (its kind prefix, or remembered; its reply target may be gone)? */
   wasChatRequest(istekId) {
-    return !!istekId && !!this.chatIds?.has(istekId);
+    return !!istekId && (isChatRequestId(istekId) || !!this.chatIds?.has(istekId));
   }
 
   /** Task 20 C14: is replyTo a non-Discord chat target (running or not)? */
@@ -204,7 +210,9 @@ export class ChannelGateway {
     }
     if (!text) return { yol: 'dropped', reason: 'empty' };
     const kim = chatIdentity(this.settings(), e.userRef, e.displayName);
-    const istekId = yeniIstekId();
+    // Codex 11 E08: the id of a chat request names its kind (CHAT_REQUEST_PREFIX), so an answer to it is told apart
+    // from a notice by the id alone, however many newer requests pushed it out of the bounded memories below.
+    const istekId = `${CHAT_REQUEST_PREFIX}${yeniIstekId()}`;
     this.remember(istekId, e.replyTo);
     const f = this.flow();
     const deps = {
