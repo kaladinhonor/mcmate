@@ -434,7 +434,7 @@ export class Remote {
       const r = await this.exec(script ?? agentScript(args), { timeoutSec })
       const res = parseAgentResult(r.stdout)
       if (res) return i ? { ...res, retried: i } : res
-      last = { ok: false, code: 'transport', error: shortText(r) || r.error || `exit ${r.code}`, kind: classifyCliFailure(r) }
+      last = { ok: false, code: 'transport', retried: i, error: shortText(r) || r.error || `exit ${r.code}`, kind: classifyCliFailure(r) }
       if (last.kind === 'cli-missing' || last.kind === 'not-signed-in') break
     }
     return last
@@ -1133,12 +1133,13 @@ function closedRecord(rec, res, at) {
 
 /**
  * Görev 46 (Codex 14 A): a start-bot call that did not return a positive result (a lost connection after the command was
- * sent, an agent error). True only when the bot certainly never ran: the call never reached the VM (no Colab CLI, not signed
- * in), or the agent's status says no bot was ever started (no pid) and the supervisor does not answer. Anything else
+ * sent, an agent error). True only when the bot certainly never ran: the first call had no CLI executable,
+ * or the agent's status says no bot was ever started (no pid) and the supervisor does not answer. Anything else
  * (no answer to the status either) means the bot may be running and writing: the failed start then saves like a stop.
  */
 async function botNeverRan(remote, sres) {
-  if (sres?.code === 'transport' && (sres.kind === 'cli-missing' || sres.kind === 'not-signed-in')) return true
+  // A later failure cannot rule out an earlier launch. Auth text alone does not prove delivery failed.
+  if (sres?.code === 'transport' && sres.kind === 'cli-missing' && sres.retried === 0) return true
   const st = await remote.agent(['status', '--work', VM.work], { timeoutSec: 60 })
   return Boolean(st?.ok && st.bot && st.bot.pid == null && st.bot.running === false && st.health?.ms == null)
 }
