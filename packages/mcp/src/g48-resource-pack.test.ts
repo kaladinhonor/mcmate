@@ -242,7 +242,7 @@ test('Görev 48: legacy resource_pack_send (no uuid) is answered with the hash',
   assert.ok(r.client.writes.every((w: any) => w.params.hash === SHA1 && w.params.uuid === undefined))
 })
 
-test('Görev 48: pack URLs on loopback / private hosts are refused unless the game server is private too', async () => {
+test('Görev 48: pack URLs on loopback / private hosts are refused unless it is the address of the game server', async () => {
   for (const host of ['127.0.0.1', 'localhost', '10.1.2.3', '192.168.0.9', '172.20.0.1', '169.254.169.254', '[::1]', '[fd00::1]', 'srv.localhost']) {
     const r = rig(() => ok(PACK))
     r.client.emit('add_resource_pack', pack({ url: `http://${host}:8080/p.zip` }))
@@ -250,7 +250,8 @@ test('Görev 48: pack URLs on loopback / private hosts are refused unless the ga
     assert.deepEqual(results(r.client), [3, 2], host)
     assert.equal(r.calls.length, 0, host)
   }
-  const allowed = rig(() => ok(PACK), { allowPrivateHosts: true })
+  // Görev 50: besides public addresses, only the game server's own address (here loopback) is allowed.
+  const allowed = rig(() => ok(PACK), { allowAddresses: () => ['127.0.0.1'] })
   allowed.client.emit('add_resource_pack', pack({ url: 'http://127.0.0.1:8080/p.zip' }))
   await allowed.handle.idle()
   assert.deepEqual(results(allowed.client), [3, 4, 0])

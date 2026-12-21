@@ -5,7 +5,7 @@ import { Vec3 as McVec3 } from 'vec3'
 import { randomUUID } from 'node:crypto'
 import { installOwnVelocityFix } from '../own-velocity-fix.js'
 import { applyVanillaProtocolFixes, installSignClaimWhenReady, installVanillaSignEditor, QueueTracker, trackServerQueue } from './vanilla-client.js'
-import { installResourcePack, isPrivateHost } from './resource-pack.js'
+import { installResourcePack } from './resource-pack.js'
 import { createRequire } from 'node:module'
 import { MeleeController } from '../melee-controller.js'
 import { countsForDensity, manMadeBlockIds } from '../block-protection.js'
@@ -164,7 +164,11 @@ export async function connect(body: MineflayerBody): Promise<void> {
   // configuration-state auto-answer is replaced). Unanswered, a verification plugin kicks after ~5 s ("Kaynak paketi dogrulanamadi").
   const resourcePacks = installResourcePack(bot as any, (bot as any)._client, {
     version: body.options.version ?? '26.3',
-    allowPrivateHosts: isPrivateHost(body.options.host),
+    // Gorev 50: pack downloads go to public addresses only, checked at connect time. A game server on a private or
+    // loopback address may serve its own pack: only the address of this Minecraft connection is allowed as well.
+    allowAddresses: () => [(bot as any)._client?.socket?.remoteAddress],
+    // Explicit user allowlist (host names whose addresses may be private), comma separated.
+    allowHosts: String(process.env.MCMATE_RESOURCE_PACK_ALLOW_HOSTS ?? '').split(',').map((h) => h.trim()).filter(Boolean),
     log: (line) => console.error(`[mcp-conn] ${line}`)
   })
   bot.once('end', () => resourcePacks())

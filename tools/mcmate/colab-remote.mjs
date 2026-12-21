@@ -960,6 +960,18 @@ export function queueWaitMin(env = {}) {
 
 export function queueWaitMs(env = {}) { return queueWaitMin(env) * 60_000 }
 
+/**
+ * Görev 50 (Codex 17 B): stops that are saved with the state and block every later login until --reset-connection. Twin
+ * of PERMANENT_STOP_STATES / isPermanentStop in minecraft-agent-mcp src/kick-policy.ts (the CLI does not load the MCP
+ * build; tools/test/g50-stop-twin.test.mjs checks the two lists match). Transient stops (stopped_queue_timeout,
+ * stopped_reconnect_limit, ...) end with the next start and get no reset hint.
+ */
+export const PERMANENT_STOP_STATES = Object.freeze([
+  'stopped_duplicate_login', 'stopped_banned', 'stopped_verification', 'stopped_forbidden_account',
+  'stopped_anticheat', 'stopped_kicked', 'stopped_whitelist', 'stopped_selfquit'
+])
+export const isPermanentStop = (state) => !!state && PERMANENT_STOP_STATES.includes(String(state))
+
 /** Görev 43: "647/711, ~11 dk" from the MCP's queue field. */
 export function queueText(q) {
   if (!q || typeof q.position !== 'number') return null
@@ -1409,7 +1421,7 @@ async function startMachine(ctx, o, secretValues) {
     // Codex 11 E09: in the game only when the supervisor's /health says mcp.connected; a stopped MCP is a failure.
     const gw = info.login === 'pending' ? { result: 'unverified', state: 'login-pending' } : await watchGame(ctx, remote, queueWaitMs({ ...installEnv, ...ctx.env }))
     if (gw.result === 'bot-exited') { ctx.err(t('colabRemote.botExited', { session: o.session })); return 1 }
-    if (gw.result === 'stopped') { ctx.err(t('colabRemote.gameStopped', { state: gw.state ?? '-', problems: (gw.problems ?? []).join(', ') || '-' })); if (/^stopped/.test(String(gw.state ?? ''))) ctx.err(t('colabRemote.gameStoppedReset')); return 1 }
+    if (gw.result === 'stopped') { ctx.err(t('colabRemote.gameStopped', { state: gw.state ?? '-', problems: (gw.problems ?? []).join(', ') || '-' })); if (isPermanentStop(gw.state)) ctx.err(t('colabRemote.gameStoppedReset')); return 1 }
     if (gw.result === 'connected') ctx.out(t('colabRemote.gameConnected'))
     else ctx.err(t('colabRemote.gameUnverified', { state: gw.state ?? '-', minutes: Math.round((gw.queued ? queueWaitMs({ ...installEnv, ...ctx.env }) : GAME_WATCH.waitMs) / 60_000) }))
     info.game = gw.result
