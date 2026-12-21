@@ -12,7 +12,7 @@
 //   reset                             the device has no base for us: the next delta is a full transfer
 //   wait --max-sec N                  returns as soon as an important file (ledgers, notes) changed, or after N s
 //   status                            bot process, supervisor health, acked list, last delta
-//   start-bot --state-dir D [--max-hours H] [--answers F] [--real] [--secrets F]
+//   start-bot --state-dir D [--max-hours H] [--answers F] [--real] [--reset-connection] [--secrets F]
 //                                     starts `mcmate colab run` detached (its own saves stay on the VM); the secrets
 //                                     file (NAME=value lines) is read into the bot's environment and deleted at once
 //   stop-bot [--wait-sec N]           SIGTERM to `colab run` (safe exit + its own last save), waits for the exit
@@ -330,6 +330,7 @@ export async function runAgent(argv, { root = DEFAULT_ROOT, env = process.env, n
       if (flags['--max-hours']) args.push('--max-hours', String(flags['--max-hours']))
       if (flags['--answers']) args.push('--answers', String(flags['--answers']))
       if (flags['--real']) args.push('--real')
+      if (flags['--reset-connection']) args.push('--reset-connection')
       const log = fs.openSync(path.join(work, 'bot.log'), 'a')
       // Codex 11 E06: the sign-in events of this start go to a file of their own, tagged with this start's run id.
       const runId = randomUUID()

@@ -83,6 +83,7 @@
   "flag.colab.ref": "remote start: --source git için dal, etiket ya da commit (varsayılan main)",
   "flag.colab.foreground": "remote start: eşitleme döngüsü bu terminalde kalsın (Ctrl+C güvenle durdurur)",
   "flag.colab.force": "remote stop: son kayıt doğrulanamasa da makineyi kapat (kayıp bildirilir, çıkış 1); remote start: kapandığı doğrulanmamış eski oturum varken de başlat (eski kayıt saklanır)",
+  "flag.colab.reset-connection": "run / remote start: bot başlamadan önce kaydedilmiş kalıcı bağlantı durdurmasını (ör. sunucunun doğrulama atmasından sonra) temizler",
 
   "flag.global.lang": "arayüz dili (en, tr)",
   "flag.global.root": "kurulum klasörü (varsayılan: bu çalışma kopyası ya da MCMATE_ROOT)",
@@ -687,6 +688,7 @@
   "colabRemote.stackMismatch": "Colab makinesindeki Minecraft 26.3 kitaplıkları mcmate paketindekilerle aynı değil ({checked} paket denetlendi; {problems}). Bot başlatılmadı, makine kapatılıyor. Bunu bildir: makinede düzeltilecek bir şey değil, paketleme hatası.",
   "colabRemote.gameConnected": "Bot oyunda (MCP sunucusu bağlı diyor).",
   "colabRemote.gameStopped": "Bot oyuna girmedi: Minecraft bağlantısı durdu ({state}; sorunlar: {problems}). Kendiliğinden düzelmez; başlatma başarısız, makine kapatılıyor.",
+  "colabRemote.gameStoppedReset": "Bu durdurma durumla birlikte kaydedilir; sonraki her başlatma da bağlanmayı reddeder. Nedeni giderdikten sonra şununla yeniden deneyin: mcmate colab remote start --reset-connection",
   "colabRemote.gameQueued": "Bot sunucunun giriş sırasında: {queue} (sunucunun tahmini ~{eta} dk, genelde daha uzun sürer). En çok {minutes} dk bekleniyor.{ageNote}",
   "colabRemote.gameUnverified": "Botun oyunda olduğu {minutes} dk içinde doğrulanamadı (son durum: {state}). Makine çalışmaya devam ediyor; `mcmate colab remote status` ile bak.",
   "colabRemote.seedFailed": "Bu bilgisayarın durumu Colab makinesi için paketlenemedi ({error}). Onsuz başlatılıyor; bot Microsoft girişi isteyebilir.",

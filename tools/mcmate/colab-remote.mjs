@@ -71,7 +71,7 @@ export const VM = Object.freeze({
 export const NODE_VERSION = '24.24.0'
 export const DEFAULTS = Object.freeze({ session: 'mcmate', intervalMs: 5 * 60_000, maxHours: 11.5, waitSliceSec: 25, stopWaitSec: 300 })
 export const REMOTE_FLAGS = Object.freeze({
-  start: ['--state-dir', '--session', '--high-mem', '--interval', '--source', '--repo', '--ref', '--answers', '--real', '--max-hours', '--foreground', '--keep', '--json', '--force'],
+  start: ['--state-dir', '--session', '--high-mem', '--interval', '--source', '--repo', '--ref', '--answers', '--real', '--reset-connection', '--max-hours', '--foreground', '--keep', '--json', '--force'],
   status: ['--state-dir', '--json'],
   stop: ['--state-dir', '--force', '--json'],
   save: ['--state-dir', '--json'],
@@ -119,6 +119,7 @@ export function remoteOptions(sub, flags, env, cwd, root) {
     o.ref = flags['--ref'] ? String(flags['--ref']) : 'main'
     o.answers = flags['--answers'] ? path.resolve(cwd, String(flags['--answers'])) : null
     o.real = Boolean(flags['--real'])
+    o.resetConnection = Boolean(flags['--reset-connection'])
     o.maxHours = flags['--max-hours'] !== undefined ? Number(flags['--max-hours']) : DEFAULTS.maxHours
     if (!(o.maxHours >= 0 && o.maxHours <= 24)) throw new UsageError('colab.invalidNumber', { name: '--max-hours', value: String(flags['--max-hours']), min: 0, max: 24 })
     o.foreground = Boolean(flags['--foreground'])
@@ -1376,6 +1377,7 @@ async function startMachine(ctx, o, secretValues) {
     const startArgs = ['start-bot', '--state-dir', VM.state, '--work', VM.work, '--max-hours', String(o.maxHours)]
     if (answers) startArgs.push('--answers', `${VM.work}/answers.json`)
     if (o.real) startArgs.push('--real')
+    if (o.resetConnection) startArgs.push('--reset-connection')
     if (names.length) {
       const body = names.map((n) => `${n}=${String(secretValue(n)).replace(/[\r\n]/g, '')}`).join('\n') + '\n'
       const tf = tmpFile(ctx, 'mcmate-secrets.env', body, 0o600)
@@ -1407,7 +1409,7 @@ async function startMachine(ctx, o, secretValues) {
     // Codex 11 E09: in the game only when the supervisor's /health says mcp.connected; a stopped MCP is a failure.
     const gw = info.login === 'pending' ? { result: 'unverified', state: 'login-pending' } : await watchGame(ctx, remote, queueWaitMs({ ...installEnv, ...ctx.env }))
     if (gw.result === 'bot-exited') { ctx.err(t('colabRemote.botExited', { session: o.session })); return 1 }
-    if (gw.result === 'stopped') { ctx.err(t('colabRemote.gameStopped', { state: gw.state ?? '-', problems: (gw.problems ?? []).join(', ') || '-' })); return 1 }
+    if (gw.result === 'stopped') { ctx.err(t('colabRemote.gameStopped', { state: gw.state ?? '-', problems: (gw.problems ?? []).join(', ') || '-' })); if (/^stopped/.test(String(gw.state ?? ''))) ctx.err(t('colabRemote.gameStoppedReset')); return 1 }
     if (gw.result === 'connected') ctx.out(t('colabRemote.gameConnected'))
     else ctx.err(t('colabRemote.gameUnverified', { state: gw.state ?? '-', minutes: Math.round((gw.queued ? queueWaitMs({ ...installEnv, ...ctx.env }) : GAME_WATCH.waitMs) / 60_000) }))
     info.game = gw.result

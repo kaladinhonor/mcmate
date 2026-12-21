@@ -46,6 +46,8 @@ export const COMMANDS = Object.freeze({
       '--session': 'NAME', '--high-mem': null, '--interval': 'TIME', '--source': 'KIND', '--repo': 'URL', '--ref': 'REF', '--foreground': null,
       // Görev 35 (`colab remote stop --force`: close the machine even without a verified last save):
       '--force': null,
+      // Görev 49: `colab run` / `colab remote start --reset-connection` (clear a persisted connection stop after the restore).
+      '--reset-connection': null,
     },
   },
   update: { flags: { '--yes': null, '--json': null } },

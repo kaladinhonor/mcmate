@@ -40,7 +40,7 @@ export const SAVE_FAILURE_ALERT = 3
 
 /** Flags each subcommand accepts (the command table lists their union). */
 const SUB_FLAGS = Object.freeze({
-  run: ['--state-dir', '--save-min', '--max-hours', '--answers', '--keep', '--no-restore', '--force-restore', '--no-build', '--real', '--stdin-guard'],
+  run: ['--state-dir', '--save-min', '--max-hours', '--answers', '--keep', '--no-restore', '--force-restore', '--no-build', '--real', '--stdin-guard', '--reset-connection'],
   save: ['--state-dir', '--keep', '--json'],
   restore: ['--state-dir', '--force-restore', '--json'],
   status: ['--state-dir', '--json'],
@@ -90,6 +90,7 @@ export function colabOptions(sub, flags, env, cwd, { defaultKeep = COLAB_DEFAULT
     o.answers = flags['--answers']
     o.noBuild = Boolean(flags['--no-build'])
     o.real = Boolean(flags['--real'])
+    o.resetConnection = Boolean(flags['--reset-connection'])
     o.stdinGuard = Boolean(flags['--stdin-guard'])
   }
   if (sub === 'run' || sub === 'restore') {
@@ -555,6 +556,8 @@ async function superviseWithSaves(ctx, opts, saver) {
 
   const flags = {}, raw = []
   if (opts.real) { flags['--real'] = true; raw.push('--real') }
+  // Görev 49: the state restore has run by now; the start step clears the persisted connection stop (same as `mcmate start --reset-connection`).
+  if (opts.resetConnection) { flags['--reset-connection'] = true; raw.push('--reset-connection') }
   if (opts.durationMin) { flags['--duration-min'] = String(opts.durationMin); raw.push('--duration-min', String(opts.durationMin)) }
   const start = ctx.colabStart ?? ossStart
   let code
