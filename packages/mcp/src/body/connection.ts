@@ -5,6 +5,7 @@ import { Vec3 as McVec3 } from 'vec3'
 import { randomUUID } from 'node:crypto'
 import { installOwnVelocityFix } from '../own-velocity-fix.js'
 import { applyVanillaProtocolFixes, installSignClaimWhenReady, installVanillaSignEditor, QueueTracker, trackServerQueue } from './vanilla-client.js'
+import { installResourcePack, isPrivateHost } from './resource-pack.js'
 import { createRequire } from 'node:module'
 import { MeleeController } from '../melee-controller.js'
 import { countsForDensity, manMadeBlockIds } from '../block-protection.js'
@@ -159,6 +160,14 @@ export async function connect(body: MineflayerBody): Promise<void> {
   const signEditor = installVanillaSignEditor((bot as any)._client, { onSent: () => { if (++signsAnswered === 1) console.error('[mcp-conn] sign editor closed unchanged (vanilla behaviour)') } })
   // G�rev 45: bot.updateSign does not exist yet (mineflayer loads its plugins on the next tick): wrapped once they are ready.
   installSignClaimWhenReady(bot as any, signEditor)
+  // Gorev 48: a server resource pack is accepted, downloaded and discarded like a vanilla client does (mineflayer's own
+  // configuration-state auto-answer is replaced). Unanswered, a verification plugin kicks after ~5 s ("Kaynak paketi dogrulanamadi").
+  const resourcePacks = installResourcePack(bot as any, (bot as any)._client, {
+    version: body.options.version ?? '26.3',
+    allowPrivateHosts: isPrivateHost(body.options.host),
+    log: (line) => console.error(`[mcp-conn] ${line}`)
+  })
+  bot.once('end', () => resourcePacks())
   // Görev 43 C: a proxy join queue in a waiting world is not the game yet. Görev 44 D4: it ends only with the real `spawn`
   // or with the end of the connection (end / kick), which also drops body.serverQueue; never by a respawn or by silence.
   const queue = new QueueTracker()
